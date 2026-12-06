@@ -110,7 +110,7 @@ FK engine. The self-test checks that drawn TCP positions match the backend FK.
 
 ### 4.2 Simulation, IK target
 ```
-drag target ─ui→ ws {type:"ik.solve", ee:"tool", target:{xyz}}
+drag target ─ui→ ws {type:"ik.solve", ee:"tool", target:{xyz, rpy?}}
   → session → kinematics.ik.solve_ik(model, target, seed=last commanded q)
   → IKResult{q, error, clamped} → ws ik.result; SimulatedJoints.command(q) → state → viewer
 ```

@@ -166,15 +166,16 @@ class RobotSession:
 
     def _solve_ik(self, msg: s.IkSolve, re: str | None) -> list[BaseModel]:
         model, source = self._robot()
-        if msg.target.rpy is not None:
+        if msg.target.rpy is not None and model.ik.orientation != "full":
             raise SessionError(
                 "BAD_MESSAGE",
-                "orientation targets (target.rpy) are not supported yet",
-                hint="Leave out rpy; the robot file's ik.orientation sets the tool orientation",
+                f"'{model.name}' solves IK with orientation '{model.ik.orientation}', "
+                "so target.rpy can't be used",
+                hint="Leave out rpy, or set ik.orientation: full in the robot file",
             )
         ee = self._end_effector(model, msg.ee)
         seed = source.read().q_cmd
-        res = self._kin.solve_ik(model, msg.target.xyz, seed, ee)
+        res = self._kin.solve_ik(model, msg.target.xyz, seed, ee, msg.target.rpy)
         reply = s.IkResultMessage(
             re=re,
             ok=res.ok,

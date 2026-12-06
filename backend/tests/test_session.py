@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -197,13 +198,20 @@ def test_ik_unknown_end_effector(session: RobotSession) -> None:
     assert "did you mean 'tip'" in err.message
 
 
-def test_ik_orientation_targets_are_not_supported_yet(session: RobotSession) -> None:
-    load(session)
+def test_rpy_needs_full_orientation(session: RobotSession) -> None:
+    load(session)  # two_link_arm: orientation none
     [err] = session.handle(
         msg({"type": "ik.solve", "target": {"xyz": [0, 0, 0], "rpy": [0, 0, 0]}})
     )
     assert err.code == "BAD_MESSAGE"
     assert "rpy" in err.message
+
+
+def test_rpy_is_passed_to_the_solver(session: RobotSession, kin: FakeKinematics) -> None:
+    load(session)
+    session.model = replace(session.model, ik=replace(session.model.ik, orientation="full"))
+    session.handle(msg({"type": "ik.solve", "target": {"xyz": [0, 0, 0], "rpy": [0.1, 0, 0]}}))
+    assert kin.rpys == [(0.1, 0.0, 0.0)]
 
 
 def test_ik_unavailable(session: RobotSession, kin: FakeKinematics) -> None:

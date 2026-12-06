@@ -86,7 +86,8 @@ class IkTarget(BaseModel):
 
     xyz: Vec3
     rpy: Vec3 | None = None
-    """Reserved: orientation targets are not supported yet (``BAD_MESSAGE``)."""
+    """Tool orientation (fixed-axis roll, pitch, yaw), only for robots with
+    ``ik.orientation: full``; otherwise ``BAD_MESSAGE``."""
 
 
 class IkSolve(_Request):

@@ -81,14 +81,16 @@ commands sent before the drop are not replayed (`frontend/src/api/ws.ts`).
 |---|---|---|
 | `joints.command` | `{q: [..]}` | Clamped to limits, then the joints move there (see below); `state` messages |
 | `joints.home` | `{}` | Moves to the home pose; `state` messages |
-| `ik.solve` | `{ee?: "tool", target: {xyz: [x,y,z]}, apply?: true}` | `ik.result`; then, if `apply` (the default), the robot moves to `q` and `state` messages follow. `ee` defaults to the robot's first end effector. The seed is the last commanded pose |
+| `ik.solve` | `{ee?: "tool", target: {xyz: [x,y,z], rpy?: [r,p,y]}, apply?: true}` | `ik.result`; then, if `apply` (the default), the robot moves to `q` and `state` messages follow. `ee` defaults to the robot's first end effector. The seed is the last commanded pose |
 | `fk.compute` | `{q: [..]}` | `fk.result {links: {name: [16 floats]}, ee: {name: [16 floats]}}`: row-major 4×4 world transforms. Doesn't move the robot |
 | `path.play` | 📋 `{kind: "circle" \| "box" \| "lissajous", ee, speed}` | Streams `state`; `path.done`. Until paths come from the robot description, the browser plays them by sending `ik.solve` |
 | `path.stop` | 📋 `{}` | — |
 
-`target.rpy` (an orientation target) is reserved: it is refused with
-`BAD_MESSAGE` for now, and the robot file's `ik.orientation` decides the tool
-orientation.
+`target.rpy` (the tool orientation, fixed-axis roll-pitch-yaw) is only used by
+robots with `ik.orientation: full`; other robots refuse it with `BAD_MESSAGE`,
+because their robot file already fixes the orientation (`none` or `tool_down`).
+A robot whose solver can't be used (an unknown plugin, or a robot the plugin
+doesn't fit) answers `IK_UNAVAILABLE` with the reason.
 
 ```json
 { "v":1, "type":"ik.result", "re":"c-7",
@@ -174,7 +176,7 @@ sequenceDiagram
 | `UNSUPPORTED_VERSION` | Missing or unknown `v` |
 | `NO_ROBOT` | A command arrived before `session.load_robot` |
 | `ROBOT_NOT_FOUND` / `ROBOT_INVALID` | Missing or invalid file (`details` lists the robots, or the file's problems) |
-| `IK_UNAVAILABLE` | The robot's IK solver can't be used |
+| `IK_UNAVAILABLE` | The robot's IK solver can't be used (unknown solver, or the robot doesn't fit it) |
 | — | An unreachable IK target is not an error: `ik.result` has `ok: false` and the closest pose |
 | `LIMIT_VIOLATION` | A command is outside the joint limits (clamped in sim, rejected in hw) |
 | `COLLISION` | A hardware command would collide; rejected |

@@ -19,7 +19,8 @@ Vec3 = tuple[float, float, float]
 
 
 class KinematicsUnavailable(Exception):
-    """The robot's IK solver can't be used. Reported as ``IK_UNAVAILABLE``."""
+    """The robot's IK solver can't be used (unknown solver, or a robot it
+    doesn't fit). Reported as ``IK_UNAVAILABLE``."""
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,14 @@ class Poses:
 class Kinematics(Protocol):
     def poses(self, model: RobotModel, q: Sequence[float]) -> Poses: ...
 
-    def solve_ik(self, model: RobotModel, target_xyz: Vec3, seed: Sequence[float], ee: str) -> Any:
+    def solve_ik(
+        self,
+        model: RobotModel,
+        target_xyz: Vec3,
+        seed: Sequence[float],
+        ee: str,
+        target_rpy: Vec3 | None = None,
+    ) -> Any:
         """Returns an ``IKResult`` (``kinematics.ik``)."""
         ...
 
@@ -55,9 +63,19 @@ class DefaultKinematics:
             ee={name: _flat(m) for name, m in fk.end_effectors.items()},
         )
 
-    def solve_ik(self, model: RobotModel, target_xyz: Vec3, seed: Sequence[float], ee: str) -> Any:
+    def solve_ik(
+        self,
+        model: RobotModel,
+        target_xyz: Vec3,
+        seed: Sequence[float],
+        ee: str,
+        target_rpy: Vec3 | None = None,
+    ) -> Any:
         try:
-            from robotic_simulator.kinematics.ik import solve_ik
+            from robotic_simulator.kinematics.ik import IkError, solve_ik
         except ModuleNotFoundError as exc:  # until Phase 1.5 Step 4 lands
             raise KinematicsUnavailable("inverse kinematics is not available yet") from exc
-        return solve_ik(model, target_xyz, seed, ee=ee)
+        try:
+            return solve_ik(model, target_xyz, seed, ee=ee, target_rpy=target_rpy)
+        except IkError as exc:
+            raise KinematicsUnavailable(str(exc)) from exc

@@ -164,7 +164,7 @@ export interface IkSolve extends WsRequestBase {
   type: 'ik.solve';
   /** End effector; the robot's first one when absent. */
   ee?: string;
-  /** `rpy` is reserved: orientation targets are refused for now. */
+  /** `rpy`: tool orientation, only for robots with `ik.orientation: full`. */
   target: { xyz: Vec3; rpy?: Vec3 };
   /** Also move the robot to the solution (default true). */
   apply?: boolean;
