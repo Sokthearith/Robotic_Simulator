@@ -41,9 +41,14 @@ emergency stopping needs the physical switch.
 6. **Following error:** if the actual position lags the target beyond a
    threshold, the device treats it as a stall or collision and disables.
 7. **Collision check before commanding (backend):** in hardware mode, targets
-   that collide with the robot itself or the floor are rejected. (v4's check
-   is visual only and runs in the browser. Moving it to the backend is a
-   Phase 2 task.)
+   that collide with the robot itself or the floor are rejected.
+   ✅ The check runs in the backend since Phase 2:
+   `robotic_simulator.collision.check(model, fk)`. It is v4's check, driven by
+   the robot file's `collision` block, and it finds exactly v4's contacts on
+   the v4 sweep and the browser's contacts at 2,000+ recorded poses
+   (`backend/tests/test_collision.py`). One check of the 6-DOF arm takes about
+   2 ms. 📋 Rejecting hardware targets with it comes with motion on hardware
+   in Phase 3. The browser keeps its own copy for display only.
 8. **Homing and zeroing** are explicit actions. The software never assumes an
    incremental encoder's position at power-up.
 9. **First motion after enable is slow:** the speed is capped at 25% until
