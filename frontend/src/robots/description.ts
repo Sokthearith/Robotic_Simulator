@@ -97,9 +97,9 @@ export interface CollisionJson {
   floor: boolean;
   /**
    * Joint values the self-test's interference sweep tries, one list per
-   * moving joint in `joint_order` (SI). Not served yet: see `sweepGrid`.
+   * moving joint in `joint_order` (SI). The sweep is their product.
    */
-  sweep?: number[][];
+  sweep: number[][];
 }
 
 export interface RobotModelJson {
@@ -175,23 +175,4 @@ export function checkerOptions(model: RobotModelJson): CheckerOptions {
     floor: model.collision.floor,
     skipPair: (a, b) => skip.has(key(a, b)),
   };
-}
-
-/** Steps per joint in the default sweep, when the model doesn't list values. */
-export const DEFAULT_SWEEP_STEPS = 5;
-
-/**
- * The self-test's interference sweep: joint values per moving joint (SI).
- * Uses `collision.sweep` when the model has it, else evenly spaced values
- * across each joint's range.
- */
-export function sweepGrid(model: RobotModelJson): number[][] {
-  if (model.collision.sweep) return model.collision.sweep;
-  return movingJoints(model).map((joint) => {
-    const [lo, hi] = jointRange(joint);
-    const n = DEFAULT_SWEEP_STEPS;
-    // A continuous joint wraps around, so -π and +π would be the same pose.
-    const span = joint.type === 'continuous' ? ((hi - lo) * (n - 1)) / n : hi - lo;
-    return Array.from({ length: n }, (_, i) => lo + (span * i) / (n - 1));
-  });
 }

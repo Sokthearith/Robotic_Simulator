@@ -14,7 +14,7 @@ import type { PartData } from '../../src/collision/interference';
 import { InterferenceChecker } from '../../src/collision/interference';
 import { buildLegacyRobot } from '../../src/robots';
 import type { RobotModelJson } from '../../src/robots/description';
-import { DEFAULT_SWEEP_STEPS, checkerOptions, fromSi, movingJoints, sweepGrid, toSi } from '../../src/robots/description';
+import { checkerOptions, fromSi, movingJoints, toSi } from '../../src/robots/description';
 import { applyOrigin, buildRobot } from '../../src/viewer/buildRobot';
 import { golden } from './golden';
 
@@ -300,18 +300,10 @@ describe('description helpers', () => {
     fromSi(joints, q).forEach((v, i) => expect(v).toBeCloseTo(qUi[i]!, 12));
   });
 
-  it('sweeps evenly between the limits when the model lists no values', () => {
-    const model = fixture('two_link_arm');
-    const grid = sweepGrid({ ...model, collision: { ...model.collision, sweep: undefined } });
-    expect(grid).toHaveLength(2);
-    expect(grid[0]).toHaveLength(DEFAULT_SWEEP_STEPS);
-    expect(grid[0]![0]).toBeCloseTo((-150 * Math.PI) / 180, 12);
-    expect(grid[0]!.at(-1)).toBeCloseTo((150 * Math.PI) / 180, 12);
-  });
-
-  it('uses the sweep values of the model when it has them', () => {
-    const model = fixture('two_link_arm');
-    const sweep = [[0], [-1, 0, 1]];
-    expect(sweepGrid({ ...model, collision: { ...model.collision, sweep } })).toBe(sweep);
+  it('serves a sweep grid for every robot, also for joints the file does not list', () => {
+    const model = fixture('two_link_arm'); // lists none: 5 steps per joint
+    expect(model.collision.sweep.map((v) => v.length)).toEqual([5, 5]);
+    expect(model.collision.sweep[0]![0]).toBeCloseTo((-150 * Math.PI) / 180, 12);
+    expect(fixture('articulated').collision.sweep.map((v) => v.length)).toEqual([1, 9, 9, 4, 9, 2]);
   });
 });

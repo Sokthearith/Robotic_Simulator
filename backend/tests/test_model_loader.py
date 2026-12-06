@@ -91,6 +91,30 @@ def test_home_defaults_to_nearest_limit_when_zero_is_outside() -> None:
     assert load(text).home == (0.0, pytest.approx(0.02))
 
 
+def sweep(spec: str) -> str:
+    """MINI with a ``collision.sweep`` block (it starts on line 31)."""
+    return edit('home: {q2: "150mm"}\n', f'home: {{q2: "150mm"}}\ncollision:\n  sweep: {spec}\n')
+
+
+def test_sweep_values_steps_and_default() -> None:
+    model = load(sweep('{q1: ["-90deg", 0, "0.5rad"], q2: {steps: 4}}'))
+    q1, q2 = model.collision.sweep
+    assert q1 == pytest.approx((-math.pi / 2, 0.0, 0.5))
+    assert q2 == pytest.approx((0.0, 0.1, 0.2, 0.3))
+    # Not listed: 5 steps from lower to upper.
+    q1, q2 = load().collision.sweep
+    assert q1 == pytest.approx([math.radians(a) for a in (-135, -67.5, 0, 67.5, 135)])
+    assert q2 == pytest.approx((0.0, 0.075, 0.15, 0.225, 0.3))
+    assert load().to_json()["collision"]["sweep"] == load().collision.sweep
+
+
+def test_sweep_of_a_continuous_joint_covers_one_turn_without_repeating() -> None:
+    text = edit('    limits: {lower: "-135deg", upper: "135deg"}\n', "")
+    text = edit("type: revolute", "type: continuous", text)
+    q1, _ = load(text).collision.sweep
+    assert q1 == pytest.approx([f * math.pi for f in (-1, -0.6, -0.2, 0.2, 0.6)])
+
+
 def test_json_matches_the_spec_shape() -> None:
     data = load().to_json()
     assert data["schema"] == "robot-description/0.1"
@@ -282,6 +306,36 @@ CASES = {
         edit("    axis: [0, 0, -2]\n", "    axis: [0, 0, -2]\n    display: {unit: deg}\n"),
         "robots/mini.yaml:26: joint 'q2': display.unit: a prismatic joint is shown in mm or m,"
         " not deg",
+    ),
+    "sweep for a fixed joint": (
+        edit(
+            "end_effectors:",
+            "  - {name: q3, type: fixed, parent: quill, child: tip}\nend_effectors:",
+        )
+        .replace("  - name: quill\n", "  - name: quill\n  - name: tip\n")
+        .replace('home: {q2: "150mm"}\n', 'home: {q2: "150mm"}\ncollision:\n  sweep: {q3: [0]}\n'),
+        "robots/mini.yaml:33: collision.sweep: 'q3' is fixed, so it has no value",
+    ),
+    "sweep for an unknown joint": (
+        sweep("{q3: [0]}"),
+        "robots/mini.yaml:31: collision.sweep: 'q3' is not a moving joint",
+    ),
+    "sweep value outside the limits": (
+        sweep('{q2: [0, "400mm"]}'),
+        "robots/mini.yaml:31: collision.sweep.q2[1]: 400mm is outside the limits of 'q2'"
+        " (0mm .. 300mm)",
+    ),
+    "sweep value with the wrong unit": (
+        sweep('{q2: ["10deg"]}'),
+        "robots/mini.yaml:31: '10deg' is an angle, but a length is needed here",
+    ),
+    "empty sweep list": (
+        sweep("{q2: []}"),
+        "robots/mini.yaml:31: collision.sweep: give 'q2' at least one value, or {steps: n}",
+    ),
+    "sweep with one step": (
+        sweep("{q2: {steps: 1}}"),
+        "robots/mini.yaml:31: collision.sweep.q2.steps: input should be greater than or equal to 2",
     ),
     "no end effector": (
         edit("  - {name: tool, parent: quill, origin: {xyz: [0, 0, -0.1]}}\n", "  []\n").replace(

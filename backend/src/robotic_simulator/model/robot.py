@@ -113,6 +113,9 @@ class CollisionConfig:
     ignore_adjacent: bool = True
     ignore_pairs: tuple[tuple[str, str], ...] = ()
     floor: bool = True
+    sweep: tuple[tuple[float, ...], ...] = ()
+    """Joint values the self-test's interference sweep tries: one tuple per
+    moving joint, in ``joint_order``, SI. The sweep is their product."""
 
 
 @dataclass(frozen=True)
