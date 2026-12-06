@@ -66,27 +66,47 @@ def split_capabilities(caps: Capabilities, seq: SequenceCounter) -> list[Capabil
 class CapabilitiesCollector:
     """Merges the ``CAPABILITIES`` replies to one ``GET_CAPABILITIES``.
 
-    ``add(reply)`` returns the merged message once the last reply (no
-    ``more``) arrives, else None. Raises ``ValueError`` for a reply that
-    doesn't belong: another ``re``, or device-level fields that differ.
+    ``add(reply)`` returns the merged message when it is complete, else None.
+    Complete means a last reply (no ``more``) has arrived and, when
+    ``channels`` (the count from ``HELLO_ACK``) is given, every channel has.
+
+    It survives a retry: ``GET_CAPABILITIES`` is idempotent, so after a lost
+    line the host resends it with the same ``s`` and every reply to both
+    requests has the same ``re``. A channel that arrives twice is kept once,
+    and channels missing from the first answer are filled in by the second.
+    Without ``channels``, a lost *first* line can't be noticed, so pass it.
+
+    Raises ``ValueError`` for a reply that doesn't belong: another ``re``,
+    device-level fields that differ, two different entries for one channel,
+    or more channels than ``channels``.
     """
 
-    def __init__(self, re: int) -> None:
+    def __init__(self, re: int, channels: int | None = None) -> None:
         self.re = re
-        self._parts: list[Capabilities] = []
+        self.expected = channels
+        self._first: Capabilities | None = None
+        self._channels: dict[int, ChannelCapabilities] = {}
+        self._last_seen = False
 
     def add(self, reply: Capabilities) -> Capabilities | None:
         if reply.re != self.re:
             raise ValueError(f"CAPABILITIES re={reply.re}, expected re={self.re}")
-        if self._parts:
-            first = self._parts[0]
-            for name in _DEVICE_FIELDS:
-                if getattr(reply, name) != getattr(first, name):
-                    raise ValueError(f"CAPABILITIES parts disagree on {name}")
-        self._parts.append(reply)
-        if reply.more:
+        if self._first is None:
+            self._first = reply
+        for name in _DEVICE_FIELDS:
+            if getattr(reply, name) != getattr(self._first, name):
+                raise ValueError(f"CAPABILITIES parts disagree on {name}")
+        for channel in reply.channels:
+            if self._channels.setdefault(channel.ch, channel) != channel:
+                raise ValueError(f"CAPABILITIES parts disagree on channel {channel.ch}")
+        if self.expected is not None and len(self._channels) > self.expected:
+            raise ValueError(
+                f"CAPABILITIES has {len(self._channels)} channels; HELLO_ACK said {self.expected}"
+            )
+        self._last_seen = self._last_seen or not reply.more
+        if not self._last_seen:
             return None
-        channels = [c for p in self._parts for c in p.channels]
-        if len({c.ch for c in channels}) != len(channels):
-            raise ValueError("CAPABILITIES parts repeat a channel")
-        return self._parts[0].model_copy(update={"channels": channels, "more": None})
+        if self.expected is not None and len(self._channels) < self.expected:
+            return None  # a line was lost; the retry's answer fills the gap
+        channels = sorted(self._channels.values(), key=lambda c: c.ch)
+        return self._first.model_copy(update={"channels": channels, "more": None})
