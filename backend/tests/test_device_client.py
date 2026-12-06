@@ -22,7 +22,13 @@ from robotic_simulator.hardware.devices.client import (
     ProtocolMismatch,
     RequestTimeout,
 )
-from robotic_simulator.hardware.protocol import Json0Decoder, Message, Received, encode
+from robotic_simulator.hardware.protocol import (
+    Json0Decoder,
+    Message,
+    Received,
+    encode,
+    split_capabilities,
+)
 from robotic_simulator.hardware.protocol.json0 import frame
 from robotic_simulator.hardware.protocol.messages import (
     Ack,
@@ -198,40 +204,58 @@ async def test_a_reply_in_another_wire_version_is_a_protocol_mismatch(link: Any)
     assert client.closed
 
 
-def test_replies_in_parts_are_merged() -> None:
-    # ADR-0009: CAPABILITIES may come in parts with "more": true. The codec
-    # adds the field; the merge only needs replies that carry it.
-    from robotic_simulator.hardware.devices.client import _merge
-
-    class Part(Capabilities):
-        more: bool | None = None
-
-    def ch(n: int) -> ChannelCapabilities:
-        return ChannelCapabilities(
-            ch=n,
-            motor=["stepper"],
-            encoder=["quadrature"],
-            control=["position"],
-            telemetry=["pos"],
-            max_rate_hz=1000,
-        )
-
-    first = Part(
-        s=1,
-        re=7,
-        watchdog_ms=250,
+def six_channels(m: Message, s: int, seq: SequenceCounter) -> list[Capabilities]:
+    caps = Capabilities(
+        s=0,
+        re=m.s,
+        watchdog_ms=WATCHDOG_MS,
         max_telemetry_hz=500,
-        features=["x"],
-        channels=[ch(0), ch(1)],
-        more=True,
+        features=["set_zero"],
+        channels=[
+            ChannelCapabilities(
+                ch=k,
+                motor=["stepper_closed_loop"],
+                encoder=["quadrature", "as5047_spi"],
+                control=["position", "velocity"],
+                telemetry=["pos", "vel", "err", "out"],
+                max_rate_hz=1000,
+            )
+            for k in range(6)
+        ],
     )
-    middle = Part(s=2, re=7, watchdog_ms=1, max_telemetry_hz=1, channels=[ch(1), ch(2)], more=True)
-    last = Part(s=3, re=7, watchdog_ms=1, max_telemetry_hz=1, channels=[ch(3)])
-    merged = _merge([first, middle], last)
-    assert [c.ch for c in merged.channels] == [0, 1, 2, 3]  # type: ignore[attr-defined]
-    assert merged.watchdog_ms == 250 and merged.features == ["x"]  # type: ignore[attr-defined]
-    assert merged.more is None  # type: ignore[attr-defined]
-    assert _merge([], last) is last
+    return split_capabilities(caps, seq)
+
+
+async def test_capabilities_in_several_lines_are_merged(link: Any) -> None:
+    # ADR-0009: six channels don't fit in one 512-byte line.
+    host, device = link
+    device.replies["GET_CAPABILITIES"] = lambda m, s: six_channels(m, s, device.seq)
+    client = await connected(host)
+    caps = client.info.capabilities  # type: ignore[union-attr]
+    assert [c.ch for c in caps.channels] == [0, 1, 2, 3, 4, 5]
+    assert caps.more is None and caps.features == ["set_zero"]
+    await client.close()
+
+
+async def test_a_lost_part_is_recovered_by_the_retry(link: Any) -> None:
+    # The first answer loses its last part, so the request times out and is
+    # sent again with the same s. The parts of both answers then share one
+    # re; the merge keeps one entry per channel.
+    host, device = link
+    answers: list[int] = []
+
+    def flaky(m: Message, s: int) -> list[Capabilities]:
+        parts = six_channels(m, s, device.seq)
+        answers.append(len(parts))
+        return parts[:-1] if len(answers) == 1 else parts
+
+    device.replies["GET_CAPABILITIES"] = flaky
+    client = await connected(host)
+    assert len(answers) == 2 and answers[0] >= 2
+    caps = client.info.capabilities  # type: ignore[union-attr]
+    assert [c.ch for c in caps.channels] == [0, 1, 2, 3, 4, 5]
+    assert client.stats["retries"] == 1
+    await client.close()
 
 
 # ---------------------------------------------------------------------------
