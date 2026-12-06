@@ -83,7 +83,7 @@ abstraction.
 | Module | Owns | Inputs → Outputs | Depends on | Tested by | Protocol / HAL impact | Status |
 |---|---|---|---|---|---|---|
 | `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | ✅ Phase 1.5 Step 2 |
-| `kinematics.fk` | Forward kinematics | `RobotModel`, joint vector → transform per link, per end effector | `model`, `math3d` | Golden values from v4; property tests | None | 📋 (v4 has robot-specific FK) |
+| `kinematics.fk`, `kinematics.jacobian` | Forward kinematics and the geometric Jacobian | `RobotModel`, joint vector → `FkResult` (transform per link and per end effector, world frame per moving joint); + end-effector name → 6×n Jacobian | `model`, numpy | Equal to the v4 FK on 1,000 random poses; reference tree walk; branched test robot; Jacobian vs finite differences | None | ✅ Phase 1.5 Steps 3–4 (🟡 not used by the API until Step 5) |
 | `kinematics.ik` | IK solvers | model, target, seed, options → `IKResult` | `fk`, Jacobian | IK→FK round trip; v4 path baselines | None | 📋 (v4 has robot-specific IK) |
 | `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
 | `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | 📋 Phase 1.5 (sim), Phase 3 (hw) |

@@ -106,7 +106,7 @@ frontend. **Depends on:** `math3d`. **Protocol / HAL impact:** reserves the
 ## Step 3: Generic FK and mesh builder
 
 ### Tasks
-- [ ] `kinematics/fk.py`: walk the tree → world transform per link and per end effector (numpy, vectorised where useful)
+- [x] `kinematics/fk.py`: walk the tree → world transform per link and per end effector (numpy, vectorised where useful)
 - [ ] `frontend/src/viewer/buildRobot.ts`: description → `THREE.Group` tree, with shapes from §3 of the spec and the Y-up root rotation
 - [ ] Generic joint update: revolute → `quaternion.setFromAxisAngle(axis, q)`; prismatic → `position = origin + axis·q`
 - [ ] Delete the legacy robot builders and the hardcoded `updateRobot3DMesh`
@@ -124,7 +124,7 @@ frontend. **Depends on:** `math3d`. **Protocol / HAL impact:** reserves the
 ## Step 4: Generic IK
 
 ### Tasks
-- [ ] `kinematics/jacobian.py`: revolute column `[a × (p_ee − p_j); a]`, prismatic column `[a; 0]`
+- [x] `kinematics/jacobian.py`: revolute column `[a × (p_ee − p_j); a]`, prismatic column `[a; 0]`
 - [ ] `kinematics/ik_dls.py`: the v4 DLS generalised (seeds, damping, step limit, joint clamping, optional orientation: `none`, `tool_down` or `full`)
 - [ ] Workspace pre-projection (`keepout_cylinders`, `floor_clearance`) from the `ik.workspace` block
 - [ ] `kinematics/plugins/scara_analytic.py`: the v4 analytic solver behind the plugin registry
