@@ -128,16 +128,47 @@ polished, so window 3 can start DLS earlier.
    Window 3's PR includes window 1's commits and window 4's includes window 3's; say so in the
    body. **Don't merge any PR.**
 3. Log `DONE <sha> <PR url>` on the status board.
-4. Final message: the PR link, what's done, and what's left.
+4. Don't end here: go straight to the helper queue below.
+
+## After your own job is done: keep going until Phase 1.5 is finished
+
+Don't stop after your PR. Take the next free task from this queue, and repeat until
+the queue is empty **and** the final integration shows `DONE`.
+
+**Claiming a task:** run `mkdir /home/den/Documents/RS-status/claims/<ID>`. mkdir is atomic: if
+it fails, another window has the task, so move on to the next one. Log `CLAIMED <ID>` and later
+`DONE <ID> <sha>` in your status file.
+
+| ID | Task | Branch (create it from) | Can start when |
+|---|---|---|---|
+| H1 | `robots/planar_3dof.yaml` (3 revolute joints in a plane + an end effector) and `backend/tests/test_planar_3dof.py`: it loads, FK matches a hand calculation, and IK reaches 50 random reachable targets within 0.1 mm. **No code changes outside these two files.** If one seems needed, the platform isn't generic yet: log it as BLOCKED with the reason. | feat/p15-planar3dof (from feat/p15-step4-ik when window 3 is DONE; build the YAML and FK checks earlier from feat/p15-step3-fk) | now |
+| H2 | `backend/tests/test_doc_examples.py`: every YAML robot example in docs/ROBOT_DESCRIPTION.md and docs/GETTING_STARTED.md must load with the real loader. Fix the docs (not the loader) where they're wrong. | feat/p15-doc-examples (from origin/main) | now |
+| H3 | `tools/bench_kinematics.py`: median and p95 time of FK, the Jacobian and IK for each robot, as a pass/fail check of the plan's "6-DOF IK < 5 ms median"; plus a finite-difference Jacobian check test if window 1 hasn't added one | feat/p15-bench (from feat/p15-step4-ik) | w3 DONE |
+| H4 | Review every DONE branch against its plan acceptance list and CLAUDE.md. **Read-only:** post findings with `gh pr review <PR> --comment`, and append a summary to /home/den/Documents/RS-status/reviews.md. The owning window (or the final integration) fixes them. | none | any DONE |
+| H5 | Once `feat/p15-final` exists: check it out in a temporary `git worktree add`, run every check including the browser self-test on your own ports, and report the results in reviews.md and on the final PR | none | w4 logs FINAL_PUSHED |
+
+**Rules for helpers:**
+- Only create or edit the files the task names. Never edit another window's files; ask
+  through review comments instead.
+- Same checks, ports and PR rules as your main job. Open one PR per task and don't merge it.
+- Keep each task small. If it grows, log what's left and move on.
+
+**When to stop:** when every task is DONE or claimed by someone else, **and** w4 has logged
+`DONE` for the final integration PR, write `FINISHED` to your status file and give your final
+summary.
 
 ## Final integration (window 4 only, after w1, w2 and w3 all show DONE)
 1. Create branch `feat/p15-final` from your Step 5 branch, and `git merge feat/p15-step3-viewer`
    (window 2's work). Window 1's and window 3's work are already included through your rebase.
+   Also merge every helper branch (H1–H3) whose task shows DONE on the board. If H1 is DONE,
+   use its robots/planar_3dof.yaml as the acceptance robot instead of writing a new one.
 2. Do the remaining plan items: switch the app to the generic builder, FK and IK; delete the
    legacy builders and the legacy engines' use in the API; remove /api/ik and /api/fk; add
    `robots/planar_3dof.yaml` with **zero code changes** as the phase acceptance test; tick the
    plan; set Phase 1.5 to ✅ in docs/ROADMAP.md.
-3. Run all checks, including the browser self-test. Push, and open the PR
-   "Phase 1.5: final integration". Log `DONE` again with that PR's URL.
+3. Run all checks, including the browser self-test. Push, log `FINAL_PUSHED <sha>` (so a
+   helper can verify it, task H5), and open the PR "Phase 1.5: final integration". Log
+   `DONE FINAL <PR url>`. Then continue with the helper queue like everyone else.
 
-Merge order for the human: PR 1 → 2 → 3 → 4 → final. Each one is a fast follow-up of the last.
+For the human: the final PR contains every other branch. Merging it alone brings in all the
+work, and the other PRs can then be closed (GitHub may mark them merged by itself).
