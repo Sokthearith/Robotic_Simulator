@@ -50,7 +50,7 @@ Robotic_Simulator/
 │   │   ├── math3d.py            Transform, rotations (numpy-backed)
 │   │   ├── model/               description schema, loader, unit parsing
 │   │   ├── kinematics/          fk.py, jacobian.py, ik.py, ik_dls.py, workspace.py, plugins/scara_analytic.py
-│   │   ├── collision/
+│   │   ├── collision/           shapes.py, checker.py (self + floor contacts)
 │   │   ├── joints/              source.py, simulated.py, hardware.py
 │   │   ├── hardware/            transports/, protocol/, devices/, mapping.py
 │   │   ├── session/
@@ -86,7 +86,7 @@ abstraction.
 | `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | ✅ Phase 1.5 Step 2 |
 | `kinematics.fk`, `kinematics.jacobian` | Forward kinematics and the geometric Jacobian | `RobotModel`, joint vector → `FkResult` (transform per link and per end effector, world frame per moving joint); + end-effector name → 6×n Jacobian | `model`, numpy | Equal to the v4 FK on 1,000 random poses; reference tree walk; branched test robot; Jacobian vs finite differences | None | ✅ Phase 1.5 Steps 3–4; used by `WS /ws` (Step 5) |
 | `kinematics.ik` | IK: `solve_ik`, the solver registry, workspace projection, the `dls` solver and the `scara_analytic` plugin | model, target, seed (+ end effector, optional rpy) → `IKResult` | `fk`, `jacobian`, `model`, numpy | v4 path baselines; every v4 SCARA IK step; IK→FK round trip on 1,000 random targets per robot | None | ✅ Phase 1.5 Step 4; used by `WS /ws` (Step 5) |
-| `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
+| `collision` | Self and floor checks (environment later) | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 🟡 backend check done (P2-T7); `state.collision` in P2-T6, gating hardware targets in Phase 3 |
 | `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | ✅ `JointStateSource`, `SimulatedJoints` (Step 5); 📋 `HardwareJoints` (Phase 3) |
 | `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | ✅ `RobotSession` per WebSocket (Step 5) |
 | `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | ✅ `GET /api/robots[/{name}]` (Step 2) and `WS /ws` (Step 5); the v4 REST endpoints are gone (final integration); `path.*` and hardware messages 📋 |
