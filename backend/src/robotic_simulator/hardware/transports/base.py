@@ -14,6 +14,11 @@ Contract for every transport:
 - ``close()`` is idempotent. After it, or after the other end goes away,
   ``read()`` and ``write()`` raise ``TransportClosed``. A ``read()`` waiting
   at that moment wakes up with ``TransportClosed`` too.
+- **One reader at a time:** a link has one task that loops on ``read()``
+  (the device client or FakeDevice). Writers may be many.
+- ``closed`` tells whether the link is closed, not whether bytes are left:
+  the loopback peer may still hold unread bytes. A reader loops on
+  ``read()`` until it raises, and doesn't check ``closed`` first.
 - ``describe()`` is a JSON-safe summary for the UI and logs.
 """
 
