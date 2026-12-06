@@ -32,14 +32,16 @@ Behaviour (DEVICE_PROTOCOL.md §3-6):
   stop, so carrying them out after it would restart the motion. Each one is
   answered ``NACK STOPPED`` (none for ``ack: false``).
 - **Watchdog**, armed by the first valid message. If no valid message
-  arrives for ``watchdog_ms``, each enabled channel does its ``stop_mode``,
-  the device reports ``FAULT WATCHDOG`` once, and it turns telemetry off
-  (the host is gone, so it stops streaming). The next valid message re-arms
-  it. ``HELLO`` also turns telemetry off, so a new session starts clean.
+  arrives for ``watchdog_ms``, each enabled channel does its ``stop_mode``
+  and latches ``WATCHDOG``, the device reports ``FAULT WATCHDOG`` once, and
+  it turns telemetry off (the host is gone, so it stops streaming). The next
+  valid message re-arms it; motion needs ``CLEAR_FAULT`` and ``ENABLE``.
+  ``HELLO`` also turns telemetry off, so a new session starts clean.
 - **Faults** (§6) are reported with ``FAULT`` at once.
   - ``LIMIT`` (driving past ``limits.min``/``max``) does a decel stop.
   - ``FOLLOWING_ERROR``, ``ENCODER`` and the driver faults disable the channel.
   - ``ESTOP`` disables every channel.
+  - ``WATCHDOG``: see above.
   All of these latch. While a fault is latched, motion is refused with the
   fault's code. After ``CLEAR_FAULT``, motion needs ``ENABLE`` again.
   ``ESTOP`` can be cleared only once the input is released.
@@ -510,6 +512,9 @@ class FakeDevice:
             for c in self.channels:
                 if c.enabled:
                     c.stop(c.stop_mode)
+                    # Latched (SAFETY.md rules 1 and 4): a link that comes back
+                    # doesn't resume motion by itself.
+                    c.fault = c.fault or "WATCHDOG"
             self._set_telemetry(0, [])
             self._send(
                 m.Fault(

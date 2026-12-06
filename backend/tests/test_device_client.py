@@ -2,8 +2,8 @@
 
 ``ScriptedDevice`` is a minimal device side written for these tests: it
 decodes host lines with the real codec, records them with arrival times and
-answers from a table, or stays silent. FakeDevice (P2-T3) is the full device
-simulator; the client is also tested against it once both have landed.
+answers from a table, or stays silent. The last section runs the client
+against FakeDevice (P2-T3), the full device simulator.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from robotic_simulator.hardware.devices.client import (
     ProtocolMismatch,
     RequestTimeout,
 )
+from robotic_simulator.hardware.devices.fake import start_fake_device
 from robotic_simulator.hardware.protocol import (
     Json0Decoder,
     Message,
@@ -44,6 +45,7 @@ from robotic_simulator.hardware.protocol.messages import (
     Nack,
     SequenceCounter,
     SetPosition,
+    SetTelemetry,
     Status,
     Telemetry,
 )
@@ -535,3 +537,100 @@ async def test_a_closed_link_fails_waiting_requests_and_is_lost(link: Any) -> No
     with pytest.raises(ClientClosed):
         await client.status()
     await client.close()  # idempotent
+
+
+# ---------------------------------------------------------------------------
+# Against FakeDevice (P2-T3), the reference device
+# ---------------------------------------------------------------------------
+@pytest.fixture
+async def fake_pair(request: pytest.FixtureRequest) -> Any:
+    """``(client, device, events)``: a connected client on a FakeDevice."""
+    options = getattr(request, "param", {})
+    host, device = await start_fake_device(**options)
+    events: dict[str, list[Any]] = {"fault": [], "telemetry": []}
+    client = DeviceClient(
+        host, on_fault=events["fault"].append, on_telemetry=events["telemetry"].append
+    )
+    t0 = time.perf_counter()
+    await client.connect()
+    events["handshake_s"] = [time.perf_counter() - t0]
+    yield client, device, events
+    await client.close()
+    await device.close()
+
+
+@pytest.mark.parametrize(
+    "fake_pair", [{"channels": n} for n in (1, 2, 6, 7)], indirect=True, ids=lambda p: str(p)
+)
+async def test_fake_handshake_is_fast_for_any_channel_count(fake_pair: Any) -> None:
+    # 6 and 7 channels need CAPABILITIES over several lines (ADR-0009).
+    client, device, events = fake_pair
+    n = len(device.channels)
+    assert events["handshake_s"][0] < 0.05
+    assert client.info.hello.channels == n
+    assert [c.ch for c in client.info.capabilities.channels] == list(range(n))
+
+
+@pytest.mark.parametrize("fake_pair", [{"watchdog_ms": 150}], indirect=True)
+async def test_fake_heartbeats_keep_the_watchdog_quiet(fake_pair: Any) -> None:
+    client, device, events = fake_pair
+    await asyncio.sleep(0.6)  # four watchdog periods with nothing but heartbeats
+    assert events["fault"] == []
+    assert client.link == "ok"
+    beats = [x for x in device.received if x.message.t == "HEARTBEAT"]
+    assert len(beats) >= 10
+
+
+async def test_fake_dropped_replies_are_retried_for_idempotent_messages_only(
+    fake_pair: Any,
+) -> None:
+    client, device, _ = fake_pair
+    device.drop_replies(2, types={"GET_STATUS"})
+    assert (await client.status()).state
+    assert client.stats["retries"] == 2
+    device.drop_replies(3, types={"GET_STATUS"})
+    with pytest.raises(RequestTimeout):
+        await client.status()
+    n = len(device.received)
+    device.drop_replies(1, types={"ENABLE"})
+    with pytest.raises(RequestTimeout, match="tried 1 time"):
+        await client.request(Enable, ch=0)
+    assert [x.message.t for x in device.received[n:]].count("ENABLE") == 1
+
+
+async def test_fake_slow_replies_time_out_at_the_ack_timeout(fake_pair: Any) -> None:
+    client, device, _ = fake_pair
+    device.reply_delay = 0.15
+    t0 = time.perf_counter()
+    with pytest.raises(RequestTimeout):
+        await client.request(Enable, ch=0)
+    assert 0.08 <= time.perf_counter() - t0 <= 0.12
+
+
+async def test_fake_stop_reaches_the_device_first(fake_pair: Any) -> None:
+    client, device, _ = fake_pair
+    n = len(device.received)
+    for k in range(50):
+        client.send(SetPosition, ch=0, pos=k / 100, ack=False)
+    await client.stop()
+    assert device.received[n].message.t == "STOP"
+
+
+async def test_fake_telemetry_faults_and_refusals_reach_the_client(fake_pair: Any) -> None:
+    client, device, events = fake_pair
+    await client.request(SetTelemetry, rate_hz=100, fields=["pos", "vel"])
+    await asyncio.sleep(0.5)
+    assert 45 <= len(events["telemetry"]) <= 55
+    device.inject_fault("ENCODER", 0)
+    await asyncio.sleep(0.02)
+    assert [f.code for f in events["fault"]] == ["ENCODER"]
+    with pytest.raises(Nacked) as exc:
+        await client.request(Enable, ch=0)
+    assert exc.value.code == "ENCODER"
+
+
+async def test_fake_device_gone_means_link_lost(fake_pair: Any) -> None:
+    client, device, _ = fake_pair
+    await device.close()
+    await asyncio.sleep(0.02)
+    assert client.closed and client.link == "lost"
