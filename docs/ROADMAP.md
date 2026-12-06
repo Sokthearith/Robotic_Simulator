@@ -87,8 +87,8 @@ ROS 2 bridge · robot editor UI · more robots and boards.
 | # | Question | Needed by | Status |
 |---|---|---|---|
 | 1 | Backend framework: FastAPI ([ADR-0005](adr/0005-backend-fastapi-websocket.md)) | Phase 1.5 Step 1 | ✅ Accepted |
-| 2 | Device protocol v0 framing ([ADR-0007](adr/0007-device-protocol-v0-framing.md)) | Phase 2 | Proposed |
+| 2 | Device protocol v0 framing ([ADR-0007](adr/0007-device-protocol-v0-framing.md)) | Phase 2 | ✅ Accepted: JSON lines + CRC-16 |
 | 3 | Project license: MIT or Apache-2.0 (software), and CERN-OHL for the PCB? | Before the first public release | Open |
-| 4 | Serial I/O model: asyncio (`pyserial-asyncio`) or threads | Phase 2 | Open |
+| 4 | Serial I/O model ([ADR-0008](adr/0008-serial-io-asyncio.md)) | Phase 2 | ✅ Accepted: asyncio |
 | 5 | A UI framework for the robot editor, or stay framework-free | Phase 6 | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |

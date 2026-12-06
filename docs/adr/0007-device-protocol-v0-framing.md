@@ -1,6 +1,6 @@
 # ADR-0007: Device protocol v0 uses JSON lines with CRC-16, with a binary v1 later
 
-- **Status:** Proposed (to be confirmed at the start of Phase 2)
+- **Status:** Accepted (chosen by the project owner on 2026-12-06)
 - **Date:** 2026-12-06
 
 ## Context
@@ -16,7 +16,7 @@ should be able to watch traffic in a plain serial monitor.
 3. **Binary from day one** (COBS + packed structs or CBOR + CRC). Compact and
    fast, but needs tooling to debug.
 
-## Decision (proposed)
+## Decision
 Option 2 for protocol **v0**, with the message *model* (types, fields, units,
 sequence numbers, ACK/NACK) defined independently of the encoding. A binary
 **v1** encoding (COBS framing + CBOR or packed structs + CRC-16) can then be
