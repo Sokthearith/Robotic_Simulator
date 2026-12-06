@@ -72,23 +72,16 @@ def forward_kinematics(model: RobotModel, q: Sequence[float]) -> FkResult:
     frames: list[JointFrame | None] = [None] * plan.n
     for step in plan.steps:
         t_joint = links[step.parent] @ step.origin
-        rot = t_joint[:3, :3]
         if step.index is None:  # fixed
             t_child = t_joint
         else:
-            v = qv[step.index]
-            t_child = t_joint.copy()
-            if step.type == "prismatic":
-                t_child[:3, 3] += rot @ (step.axis * v)
-            else:
-                t_child[:3, :3] = rot @ _axis_angle(step.axis_xyz, v)
+            t_child = _frozen(t_joint @ _motion(step, qv[step.index]))
             frames[step.index] = JointFrame(
                 name=step.name,
                 type=step.type,  # type: ignore[arg-type]
                 origin=_frozen(t_joint[:3, 3].copy()),
-                axis=_frozen(rot @ step.axis),
+                axis=_frozen(t_joint[:3, :3] @ step.axis),
             )
-            _frozen(t_child)
         _frozen(t_joint)
         links[step.child] = t_child
     end_effectors = {ee.name: _frozen(links[ee.parent] @ ee.origin) for ee in plan.end_effectors}
@@ -131,6 +124,30 @@ _IDENTITY.flags.writeable = False
 def _frozen(a: np.ndarray) -> np.ndarray:
     a.flags.writeable = False
     return a
+
+
+def _motion(step: _Step, value: float) -> np.ndarray:
+    """The (4, 4) joint motion: a turn about, or a slide along, the joint axis."""
+    x, y, z = step.axis_xyz
+    if step.type == "prismatic":
+        return np.array(
+            (
+                1.0, 0.0, 0.0, x * value,
+                0.0, 1.0, 0.0, y * value,
+                0.0, 0.0, 1.0, z * value,
+                0.0, 0.0, 0.0, 1.0,
+            )
+        ).reshape(4, 4)  # fmt: skip
+    c, s = math.cos(value), math.sin(value)
+    t = 1.0 - c
+    return np.array(
+        (
+            t * x * x + c, t * x * y - s * z, t * x * z + s * y, 0.0,
+            t * x * y + s * z, t * y * y + c, t * y * z - s * x, 0.0,
+            t * x * z - s * y, t * y * z + s * x, t * z * z + c, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        )
+    ).reshape(4, 4)  # fmt: skip
 
 
 def _axis_angle(axis: tuple[float, float, float], angle: float) -> np.ndarray:
