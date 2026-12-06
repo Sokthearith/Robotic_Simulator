@@ -5,8 +5,9 @@ behaviour of docs/DEVICE_PROTOCOL.md for one board:
 
 - **Handshake** (``connect``): ``HELLO`` → ``HELLO_ACK``, then
   ``GET_CAPABILITIES`` → ``CAPABILITIES``. A reply in several parts
-  (``more: true`` on all but the last, ADR-0009) is merged into one, and
-  each part restarts the ACK timeout. A board that speaks another
+  (``more: true`` on all but the last, ADR-0009) is merged into one by
+  ``CapabilitiesCollector``, and each part restarts the ACK timeout. A lost
+  part is filled in by the retry's answer. A board that speaks another
   protocol version fails the handshake with ``ProtocolMismatch`` and the
   link is closed (§5 "Version mismatch").
 - **Requests** (``request``): every message gets the next sequence number
@@ -39,12 +40,13 @@ import logging
 import time
 from collections import Counter, deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
 
 from robotic_simulator.hardware.protocol import (
     IDEMPOTENT_TYPES,
     PROTOCOL_VERSION,
+    CapabilitiesCollector,
     DebugLine,
     Dropped,
     Json0Decoder,
@@ -116,30 +118,10 @@ class DeviceInfo:
 class _Pending:
     t: str
     future: asyncio.Future[Message]
-    parts: list[Message] = field(default_factory=list)
-    """Earlier replies with ``more: true`` (ADR-0009), merged into the last one."""
+    collector: CapabilitiesCollector | None = None
+    """Merges a ``CAPABILITIES`` reply sent in parts (ADR-0009)."""
     last_part: float = float("-inf")
-    """When the latest of ``parts`` arrived: each part restarts the ACK timeout (§5)."""
-
-
-def _merge(parts: list[Message], last: Message) -> Message:
-    """One reply from a reply sent in parts (ADR-0009).
-
-    Device-level fields come from the first part; ``channels`` lists are
-    joined in order, keeping the first entry for each ``ch`` (a retried
-    request may be answered twice).
-    """
-    if not parts:
-        return last
-    first, *_ = parts
-    channels: list[Any] = []
-    seen: set[int] = set()
-    for part in (*parts, last):
-        for c in getattr(part, "channels", ()):
-            if c.ch not in seen:
-                seen.add(c.ch)
-                channels.append(c)
-    return first.model_copy(update={"channels": channels, "more": None})
+    """When the latest part arrived: each part restarts the ACK timeout (§5)."""
 
 
 class DeviceClient:
@@ -199,6 +181,8 @@ class DeviceClient:
         self._trouble_until = float("-inf")
         self._failures = 0
         self._probing = False
+        self._device_channels: int | None = None
+        """The channel count from ``HELLO_ACK``: a ``CAPABILITIES`` reply is complete with all."""
         self._background: set[asyncio.Task[None]] = set()
 
     # -- state ----------------------------------------------------------------
@@ -239,6 +223,7 @@ class DeviceClient:
                     f"the device speaks protocol {hello.protocol}; this program speaks "
                     f"{PROTOCOL_VERSION}. Update the firmware or the program so they match."
                 )
+            self._device_channels = hello.channels
             caps = await self.request(GetCapabilities)
         except BaseException:
             await self.close()
@@ -306,7 +291,10 @@ class DeviceClient:
             raise ClientClosed("the device link is closed")
         loop = asyncio.get_running_loop()
         future: asyncio.Future[Message] = loop.create_future()
-        self._pending[message.s] = _Pending(message.t, future)
+        pending = _Pending(message.t, future)
+        if isinstance(message, GetCapabilities):
+            pending.collector = CapabilitiesCollector(message.s, channels=self._device_channels)
+        self._pending[message.s] = pending
         line = encode(message)
         urgent = message.t == "STOP"
         tries = 1 + (self.retries if message.t in IDEMPOTENT_TYPES else 0)
@@ -316,7 +304,7 @@ class DeviceClient:
                     self.stats["retries"] += 1
                 sent_at = self._clock()
                 self._enqueue(line, urgent)
-                reply = await self._await_reply(future, self._pending[message.s], sent_at)
+                reply = await self._await_reply(future, pending, sent_at)
                 if reply is None:
                     self.stats["timeouts"] += 1
                     self._trouble()
@@ -447,11 +435,10 @@ class DeviceClient:
         if re is not None:
             pending = self._pending.get(re)
             if pending is not None and not pending.future.done():
-                if getattr(message, "more", None):
-                    pending.parts.append(message)
-                    pending.last_part = self._clock()
+                if pending.collector is not None and isinstance(message, Capabilities):
+                    self._collect(pending, pending.collector, message)
                 else:
-                    pending.future.set_result(_merge(pending.parts, message))
+                    pending.future.set_result(message)
                 return
             if not isinstance(message, Feedback):
                 self.stats["unmatched"] += 1
@@ -465,6 +452,21 @@ class DeviceClient:
             self._call(self.on_feedback, message)
         else:
             self.stats["unmatched"] += 1
+
+    def _collect(
+        self, pending: _Pending, collector: CapabilitiesCollector, part: Capabilities
+    ) -> None:
+        try:
+            merged = collector.add(part)
+        except ValueError as exc:
+            pending.future.set_exception(
+                DeviceError(f"the device described itself inconsistently: {exc}")
+            )
+            return
+        if merged is None:  # more to come, or a lost line the retry will fill in
+            pending.last_part = self._clock()
+        else:
+            pending.future.set_result(merged)
 
     @staticmethod
     def _call(callback: Callable[[Any], None] | None, arg: object) -> None:

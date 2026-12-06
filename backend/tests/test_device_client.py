@@ -18,6 +18,7 @@ import pytest
 from robotic_simulator.hardware.devices.client import (
     ClientClosed,
     DeviceClient,
+    DeviceError,
     Nacked,
     ProtocolMismatch,
     RequestTimeout,
@@ -59,6 +60,7 @@ class ScriptedDevice:
     def __init__(self, end: LoopbackTransport, *, protocol: int = 0) -> None:
         self.end = end
         self.protocol = protocol
+        self.channels = 1
         self.decoder = Json0Decoder(accept="host")
         self.seq = SequenceCounter()
         self.received: list[tuple[float, Message]] = []
@@ -73,7 +75,7 @@ class ScriptedDevice:
                     fw="0.0.1",
                     protocol=self.protocol,
                     uid="T1",
-                    channels=1,
+                    channels=self.channels,
                     encodings=["json0"],
                 )
             ],
@@ -229,6 +231,7 @@ def six_channels(m: Message, s: int, seq: SequenceCounter) -> list[Capabilities]
 async def test_capabilities_in_several_lines_are_merged(link: Any) -> None:
     # ADR-0009: six channels don't fit in one 512-byte line.
     host, device = link
+    device.channels = 6
     device.replies["GET_CAPABILITIES"] = lambda m, s: six_channels(m, s, device.seq)
     client = await connected(host)
     caps = client.info.capabilities  # type: ignore[union-attr]
@@ -249,6 +252,7 @@ async def test_a_lost_part_is_recovered_by_the_retry(link: Any) -> None:
         answers.append(len(parts))
         return parts[:-1] if len(answers) == 1 else parts
 
+    device.channels = 6
     device.replies["GET_CAPABILITIES"] = flaky
     client = await connected(host)
     assert len(answers) == 2 and answers[0] >= 2
@@ -256,6 +260,37 @@ async def test_a_lost_part_is_recovered_by_the_retry(link: Any) -> None:
     assert [c.ch for c in caps.channels] == [0, 1, 2, 3, 4, 5]
     assert client.stats["retries"] == 1
     await client.close()
+
+
+async def test_a_lost_first_part_is_noticed_and_recovered(link: Any) -> None:
+    # Without the first part the rest looks complete; HELLO_ACK's channel
+    # count shows it isn't, and the retry fills it in.
+    host, device = link
+    answers: list[int] = []
+
+    def first_lost(m: Message, s: int) -> list[Capabilities]:
+        parts = six_channels(m, s, device.seq)
+        answers.append(len(parts))
+        return parts[1:] if len(answers) == 1 else parts
+
+    device.channels = 6
+    device.replies["GET_CAPABILITIES"] = first_lost
+    client = await connected(host)
+    assert len(answers) == 2
+    caps = client.info.capabilities  # type: ignore[union-attr]
+    assert [c.ch for c in caps.channels] == [0, 1, 2, 3, 4, 5]
+    assert caps.watchdog_ms == WATCHDOG_MS
+    await client.close()
+
+
+async def test_capabilities_that_disagree_with_hello_fail_the_handshake(link: Any) -> None:
+    host, device = link
+    device.channels = 2  # but CAPABILITIES lists six
+    device.replies["GET_CAPABILITIES"] = lambda m, s: six_channels(m, s, device.seq)
+    client = DeviceClient(host)
+    with pytest.raises(DeviceError, match="inconsistently: .*HELLO_ACK said 2"):
+        await client.connect()
+    assert client.closed
 
 
 async def test_each_part_restarts_the_ack_timeout(link: Any) -> None:
@@ -273,6 +308,7 @@ async def test_each_part_restarts_the_ack_timeout(link: Any) -> None:
 
         asyncio.ensure_future(trickle())
 
+    device.channels = 6
     device.replies["GET_CAPABILITIES"] = slow
     client = await connected(host)
     assert device.types().count("GET_CAPABILITIES") == 1
@@ -289,6 +325,7 @@ async def test_a_part_does_not_extend_the_wait_forever(link: Any) -> None:
     def stalls(m: Message, s: int) -> list[Capabilities]:
         return six_channels(m, s, device.seq)[:1]
 
+    device.channels = 6
     device.replies["GET_CAPABILITIES"] = stalls
     client = DeviceClient(host, retries=0)
     t0 = time.perf_counter()
