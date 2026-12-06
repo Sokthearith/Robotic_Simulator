@@ -8,6 +8,7 @@ Baselines come from ``tools/make_v4_baselines.py``, which runs the frozen
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,21 @@ GOLDEN = json.loads(
     (Path(__file__).parent / "golden" / "v4_fk_ik.json").read_text(encoding="utf-8")
 )
 ENGINES: dict[str, Any] = {"articulated": LegacyArticulatedEngine, "scara": LegacyScaraEngine}
+
+# Python 3.12 made the built-in sum() of floats compensated (Neumaier), and
+# the v4 DLS solver uses sum(). The golden file comes from 3.12+, so on 3.11
+# the unrounded joint vector differs by float noise (measured <= 7e-14 rad).
+# The API results (rounded, what clients see) still match exactly everywhere.
+SAME_SUM_AS_GOLDEN = sys.version_info >= (3, 12)
+Q_TOL_PY311 = 1e-12  # rad or m
+
+
+def assert_same_q(q: list[float], expected: list[float], where: str) -> None:
+    message = f"{where}: joint vector differs"
+    if SAME_SUM_AS_GOLDEN:
+        assert q == expected, message
+    else:
+        assert q == pytest.approx(expected, rel=0, abs=Q_TOL_PY311), message
 
 
 def _ik_cases():
@@ -41,7 +57,7 @@ def test_fk_matches_v4(robot: str) -> None:
     assert len(cases) > 200
     for i, case in enumerate(cases):
         result = engine.set_joints_ui(case["q_ui"])
-        assert engine.q == case["q"], f"case {i}: joint vector differs"
+        assert_same_q(engine.q, case["q"], f"case {i}")
         assert result == case["result"], f"case {i}: result differs"
 
 
@@ -51,5 +67,5 @@ def test_ik_matches_v4(robot: str, sequence: str) -> None:
     steps = GOLDEN["robots"][robot]["ik"][sequence]
     for i, step in enumerate(steps):
         result = engine.solve_ik(Vec3(*step["target"]))
-        assert engine.q == step["q"], f"step {i}: joint vector differs"
+        assert_same_q(engine.q, step["q"], f"step {i}")
         assert result == step["result"], f"step {i}: result differs"

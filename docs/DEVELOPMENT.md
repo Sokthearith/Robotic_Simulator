@@ -85,6 +85,9 @@ If `robotic-simulator` isn't on your `PATH` (venv not activated), point to it:
   file** by `python tools/make_v4_baselines.py`. It holds 446 FK cases and
   1,390 IK steps (the three v4 paths plus random and out-of-reach targets).
   Re-running the script must give a byte-identical file.
+  API results must match it exactly on every Python version. The unrounded
+  joint vectors match exactly on Python 3.12+; on 3.11 they may differ by
+  float noise (< 1e-12), because 3.12 changed how `sum()` adds floats.
 - The browser self-test (`/?selftest=1`) is compared with
   `legacy/v4/robot_visualizer_4_selftest.json` by
   `frontend/tests/e2e/selftest.spec.ts`.
