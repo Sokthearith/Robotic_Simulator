@@ -130,10 +130,13 @@ backend, `split_capabilities` and `CapabilitiesCollector`
 | ACK timeout | 100 ms over serial, 300 ms over Wi-Fi. For a multi-line `CAPABILITIES` it restarts with each line |
 | Retries | 2, only for idempotent messages (`CONFIGURE_JOINT`, `SET_*`, `GET_*`, `STOP`) |
 | Streaming setpoints | `SET_POSITION` at 50–200 Hz may run with `ack: false`. Loss is detected through telemetry. |
-| Watchdog | No valid message (a `HEARTBEAT` counts) within `watchdog_ms` → device performs `stop_mode` and reports `FAULT WATCHDOG` |
+| Watchdog | Armed by the first valid message. No valid message (a `HEARTBEAT` counts) within `watchdog_ms` → each enabled channel performs its `stop_mode`, the device reports `FAULT WATCHDOG` **once** and turns telemetry off. The next valid message re-arms it |
 | Heartbeat | The host sends one every `watchdog_ms / 3` when no other traffic |
-| STOP priority | The device processes `STOP` before any queued message |
+| STOP priority | The device processes `STOP` before any queued message. Motion messages for the stopped channels (`SET_POSITION`, `SET_VELOCITY`, `ENABLE`) that were queued before it are discarded and answered `NACK STOPPED`, since carrying them out would restart the motion |
 | Version mismatch | The device replies `NACK UNSUPPORTED_VERSION` to unknown `v`; the host disconnects with a clear message |
+| New session | `HELLO` turns telemetry off, so every session starts clean |
+| No reply | A line with a bad CRC or bad framing gets no reply: the host's timeout and retry handle it. A message sent with `ack: false` gets neither `ACK` nor `NACK` |
+| Line size | `STATUS` and `TELEMETRY` must fit one line, which limits a device to about 7 channels with every telemetry field; `CAPABILITIES` may use several lines (§4) |
 
 ## 6. Fault codes
 
@@ -148,7 +151,27 @@ backend, `split_capabilities` and `CapabilitiesCollector`
 | `CONFIG` | Invalid configuration | NACK, stay disabled |
 
 "Latch" means the fault stays until the host sends `CLEAR_FAULT`, and
-motion needs `ENABLE` again.
+motion needs `ENABLE` again. While a fault is latched, motion is refused with
+`NACK` and the fault's code.
+
+### NACK codes
+
+A `NACK` carries one of the fault codes above, or one of these:
+
+| Code | When |
+|---|---|
+| `UNSUPPORTED_VERSION` | `v` isn't 0, or `HELLO` doesn't list protocol 0 (§5) |
+| `UNKNOWN_TYPE` | `t` isn't a host→device message |
+| `INVALID` | Right type, wrong or missing fields (§2 receiving rules) |
+| `NOT_ENABLED` | Motion on a disabled channel, including after `CLEAR_FAULT` and before `ENABLE` |
+| `STOPPED` | A queued motion message discarded by `STOP` (§5) |
+| `CONFIG` | Also: a channel that doesn't exist, a telemetry rate above `max_telemetry_hz`, or `CONFIGURE_JOINT` on an enabled channel |
+
+`UNKNOWN_TYPE`, `INVALID` and `UNSUPPORTED_VERSION` need the line's `s` for
+`re`; when `s` can't be read, there is no reply.
+
+FakeDevice (`hardware/devices/fake.py`) implements all of this and is the
+reference until the firmware exists.
 
 ## 7. Example session
 
