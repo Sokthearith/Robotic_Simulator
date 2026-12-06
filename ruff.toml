@@ -1,0 +1,18 @@
+# One ruff config for all Python in the repo (backend/, tools/).
+line-length = 100
+target-version = "py311"
+# legacy: frozen reference implementation, never edited. *.md: code samples in docs
+# are hand-aligned for reading.
+extend-exclude = ["legacy", "*.md"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[lint.isort]
+known-first-party = ["robotic_simulator"]
+
+[lint.per-file-ignores]
+# Copied verbatim from legacy/v4 so the golden tests compare like with like.
+# Rewritten in Phase 1.5 Steps 3-4; until then they keep v4's typing style.
+"backend/src/robotic_simulator/math3d.py" = ["UP006", "UP035", "UP045"]
+"backend/src/robotic_simulator/kinematics/legacy_*.py" = ["UP006", "UP035", "UP045", "E501", "B905"]

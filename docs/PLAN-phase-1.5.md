@@ -10,8 +10,8 @@
 
 | Step | What | Status |
 |---|---|---|
-| 1 | Restructure + upgrade, with no behaviour change | 📋 next |
-| 2 | Robot description + convert the two robots | 📋 |
+| 1 | Restructure + upgrade, with no behaviour change | ✅ done (branch `refactor/phase-1.5-step-1`) |
+| 2 | Robot description + convert the two robots | 📋 next |
 | 3 | Generic FK + generic mesh builder | 📋 |
 | 4 | Generic IK | 📋 |
 | 5 | Joint-state source, sessions, WebSocket | 📋 |
@@ -27,24 +27,34 @@ geometry are unchanged, and **v4 conventions (Y-up) are kept** so results
 compare one-to-one.
 
 ### Tasks
-- [ ] **Backend package** `backend/` (`pyproject.toml`, Python ≥ 3.11, ruff, pytest)
-  - [ ] `math3d.py` ← v4 `Vec3`, `Mat4`, `solve_linear` (verbatim first)
-  - [ ] `kinematics/legacy_articulated.py`, `legacy_scara.py` ← v4 engines (verbatim, renamed)
-  - [ ] FastAPI app serving `GET /api/config`, `POST /api/ik`, `POST /api/fk` exactly as v4 ([ADR-0005](adr/0005-backend-fastapi-websocket.md), accepted)
-  - [ ] CLI entry point `robotic-simulator` (opens the browser like v4, with `--no-browser`, `--port`)
-- [ ] **Golden baselines** `tools/make_v4_baselines.py`: runs the *legacy* engines on fixed joint vectors and IK targets and writes `backend/tests/golden/v4_fk_ik.json`
-- [ ] **Frontend** `frontend/` (Vite + TS strict, [ADR-0004](adr/0004-frontend-vite-typescript.md))
-  - [ ] Port the v4 script into modules: `viewer/`, `robots/legacyArticulated.ts`, `robots/legacyScara.ts`, `collision/`, `ui/`, `api/`, `selftest/`
-  - [ ] Three.js current version + OrbitControls from `three/addons`; re-tune lights for the new colour management
-  - [ ] Tailwind v4 + Lucide + fonts from npm (no CDN). Apply the [UI design](UI_DESIGN.md) tokens
-  - [ ] Vite proxy `/api` → `:8000`
-- [ ] **Self-test automation:** Playwright opens `/?selftest=1` and compares to `legacy/v4/robot_visualizer_4_selftest.json`
-- [ ] GitHub Actions CI: ruff, pytest, `tsc --noEmit`, eslint, vitest, Playwright
+- [x] **Backend package** `backend/` (`pyproject.toml`, Python ≥ 3.11, ruff, pytest)
+  - [x] `math3d.py` ← v4 `Vec3`, `Mat4`, `solve_linear` (verbatim first)
+  - [x] `kinematics/legacy_articulated.py`, `legacy_scara.py` ← v4 engines (verbatim, renamed)
+  - [x] FastAPI app serving `GET /api/config`, `POST /api/ik`, `POST /api/fk` exactly as v4, plus `POST /api/report` for the self-test ([ADR-0005](adr/0005-backend-fastapi-websocket.md), accepted)
+  - [x] CLI entry point `robotic-simulator` (opens the browser like v4, with `--no-browser`, `--port`)
+- [x] **Golden baselines** `tools/make_v4_baselines.py`: runs the *legacy* engines on fixed joint vectors and IK targets and writes `backend/tests/golden/v4_fk_ik.json`
+- [x] **Frontend** `frontend/` (Vite + TS strict, [ADR-0004](adr/0004-frontend-vite-typescript.md))
+  - [x] Port the v4 script into modules: `viewer/`, `robots/legacyArticulated.ts`, `robots/legacyScara.ts`, `collision/`, `ui/`, `api/`, `selftest/`, and `app/` (state, main loop, paths)
+  - [x] Three.js current version + OrbitControls from `three/addons`; re-tune lights for the new colour management
+  - [x] Tailwind v4 + Lucide + fonts from npm (no CDN). Apply the [UI design](UI_DESIGN.md) tokens
+  - [x] Vite proxy `/api` → `:8000`
+- [x] **Self-test automation:** Playwright opens `/?selftest=1` and compares to `legacy/v4/robot_visualizer_4_selftest.json`
+- [x] GitHub Actions CI: ruff, pytest, `tsc --noEmit`, eslint, vitest, Playwright
 
 ### Acceptance
 - pytest: legacy engines in the package match the golden file **exactly**
 - Self-test: FK deviation < 0.001 mm, path errors and interference counts equal to the v4 report
 - The app looks and behaves like v4 (plus the new styling), and works offline
+
+### Result (2026-12-06)
+- ✅ pytest: 446 FK cases and 1,390 IK steps from the v4 file match exactly (`backend/tests/test_legacy_golden.py`).
+- ✅ Playwright self-test: drawn vs backend FK < 0.001 mm; part counts, home contacts,
+  all 17 sweep pair counts, and every path's max error / clamped / interference count equal the v4 report.
+- ✅ Vitest: the drawn TCP matches the golden FK on every in-limit case; TS paths match the Python port.
+- ✅ Smoke test: no requests leave localhost (no CDN), both themes, both robots, both modes.
+- 🟡 CI workflow written (`.github/workflows/ci.yml`); it first runs when the branch is pushed.
+- Lights were re-tuned for three.js r187 (v4 intensities × π for physically based units;
+  the point light keeps v4's linear falloff). `PCFSoftShadowMap` was removed upstream, so `PCFShadowMap` is used.
 
 ### Module notes
 **Owner:** all modules (moves only). **Protocol / HAL impact:** none.

@@ -1,8 +1,9 @@
 # 🏗️ Architecture
 
-> Status: **design**. It describes the target system. The code today is the
-> v4 prototype in `legacy/v4/` ([audit](V4_AUDIT.md)). Each module below is
-> marked with its status.
+> Status: **design**. It describes the target system. Since Phase 1.5 Step 1
+> the code has this layout, but still runs the two v4 robots with their v4
+> engines and meshes ([audit](V4_AUDIT.md)); Steps 2–5 make them generic.
+> Each module below is marked with its status.
 
 ## 1. Layers
 
@@ -53,11 +54,14 @@ Robotic_Simulator/
 │   │   ├── hardware/            transports/, protocol/, devices/, mapping.py
 │   │   ├── session/
 │   │   ├── api/                 app.py, ws.py, schemas.py
+│   │   ├── cli.py               `robotic-simulator` command
 │   │   └── web/                 built frontend (copied at release)
 │   └── tests/
 ├── frontend/                    Vite + TypeScript
 │   ├── src/
+│   │   ├── app/                 app state, main loop, auto paths
 │   │   ├── viewer/              scene, robot builder from description, materials
+│   │   ├── robots/              v4 hand-built robots (removed in Step 3)
 │   │   ├── ui/                  panels, sliders, HUD, theme
 │   │   ├── api/                 WebSocket client, typed messages
 │   │   ├── collision/           visual interference highlight (display only)
@@ -84,13 +88,13 @@ abstraction.
 | `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
 | `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | 📋 Phase 1.5 (sim), Phase 3 (hw) |
 | `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | 📋 Phase 1.5 |
-| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 v4 has HTTP only |
+| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 FastAPI serving the v4 REST endpoints (Step 1); WebSocket in Step 5 |
 | `hardware.transports` | Byte streams: serial, TCP, loopback | bytes ↔ bytes | pyserial | Loopback tests | Transport only | 📋 Phase 2 |
 | `hardware.protocol` | Framing, CRC, versioning, codec | bytes ↔ typed messages | — | Codec fuzz tests | **Defines the protocol** | 📋 Phase 2 |
 | `hardware.devices` | `DeviceClient`: handshake, requests, ACKs, telemetry, `FakeDevice` | messages ↔ device state | protocol, transports | Against `FakeDevice` | Uses the protocol | 📋 Phase 2 |
 | `hardware.mapping` | Joint ↔ channel conversion (gear ratio, offset, direction) | joint units ↔ actuator units | `model` | Unit tests | **Defines the HAL boundary** | 📋 Phase 3 |
-| `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | 🟡 v4 has hardcoded meshes |
-| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 |
+| `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | 🟡 ported to TS (Step 1); meshes still hand-built per robot |
+| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI ported to TS with the design tokens (Step 1) |
 | `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | 📋 Phase 3 |
 
 ## 4. Key data flows

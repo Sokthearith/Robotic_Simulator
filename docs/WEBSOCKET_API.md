@@ -1,8 +1,10 @@
 # 🔌 Browser ↔ Backend API
 
-> Status: 📋 **draft**. v4 has only `GET /api/config`, `POST /api/ik` and
-> `POST /api/fk` over plain HTTP. This API replaces them in Phase 1.5
-> (simulation messages) and Phase 2 (hardware messages).
+> Status: 📋 **draft**. Today (Phase 1.5 Step 1) the FastAPI backend serves
+> only the v4 REST endpoints, unchanged: `GET /api/config`, `POST /api/ik`,
+> `POST /api/fk`, and `POST /api/report` for the self-test (types in
+> `frontend/src/api/messages.ts`). This API replaces them in Phase 1.5
+> Step 5 (simulation messages) and Phase 2 (hardware messages).
 > Server stack: [ADR-0005](adr/0005-backend-fastapi-websocket.md).
 
 The backend listens on **`127.0.0.1:8000`** (localhost only).

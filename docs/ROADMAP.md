@@ -6,7 +6,7 @@ _Last updated: 2026-12-06_
 
 ```mermaid
 flowchart LR
-    P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>📋 next"]
+    P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>🚧 in progress"]
     P15 --> P2["2 · Local hardware comms<br/>📋"]
     P2 --> P3["3 · ESP32 + custom PCB<br/>📋"]
     P3 --> P4["4 · Universal hardware<br/>📋"]
@@ -21,7 +21,7 @@ flowchart LR
 
 | Item | Status |
 |---|---|
-| 3D visualizer, dark and light themes | ✅ v4 |
+| 3D visualizer, dark and light themes | ✅ Vite + TypeScript port of v4 (Phase 1.5 Step 1) |
 | Robot movement and animation (circle, box, Lissajous paths) | ✅ v4 |
 | Forward kinematics | 🟡 v4, hardcoded per robot |
 | Inverse kinematics (DLS for 6-DOF, analytical SCARA) | 🟡 v4, hardcoded per robot |
@@ -29,15 +29,15 @@ flowchart LR
 | Interference checking | 🟡 v4, visual only, in the browser |
 | Reusable robot description | 📋 → Phase 1.5 |
 
-## Phase 1.5: Foundation · 📋 next ([detailed plan](PLAN-phase-1.5.md))
+## Phase 1.5: Foundation · 🚧 in progress ([detailed plan](PLAN-phase-1.5.md))
 
 Make what v4 does **generic**, so any robot comes from a file, before any
 hardware work starts.
 
 | Step | Item | Status |
 |---|---|---|
-| 1 | Repo layout, FastAPI backend package, Vite + TS frontend port, regression tests | 📋 |
-| 2 | Robot description format + the two v4 robots converted (Z-up) | 📋 |
+| 1 | Repo layout, FastAPI backend package, Vite + TS frontend port, regression tests | ✅ |
+| 2 | Robot description format + the two v4 robots converted (Z-up) | 📋 next |
 | 3 | Generic FK (Python) + generic mesh builder (TS) | 📋 |
 | 4 | Generic IK (DLS + SCARA plugin) | 📋 |
 | 5 | Joint-state source, sessions, WebSocket state stream | 📋 |

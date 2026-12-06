@@ -3,33 +3,15 @@
 How to set up, build, test and contribute. For the *why*, see
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
-> Everything below the "Today" section is 📋 **planned**. It becomes true
-> when Phase 1.5 Step 1 lands. Update this file in that same pull request.
+> Status: ✅ live since Phase 1.5 Step 1. Firmware tooling (PlatformIO)
+> arrives in Phase 3.
 
-## Today
-
-Only the frozen prototype runs:
-
-```bash
-python3 legacy/v4/robot_visualizer_4.py --no-browser --port 8000
-```
-
-Self-test with a JSON report:
-
-```bash
-python3 legacy/v4/robot_visualizer_4.py --report /tmp/v4_selftest.json
-```
-
-Then open `http://localhost:8000/?selftest=1`.
-
----
-
-## Prerequisites (📋 from Step 1)
+## Prerequisites
 
 | Tool | Version | Who needs it |
 |---|---|---|
 | Python | ≥ 3.11 | Everyone |
-| Node.js + npm | ≥ 20 LTS | Frontend contributors only |
+| Node.js + npm | ≥ 20 LTS | Frontend contributors, and anyone running from a git checkout (to build the UI once) |
 | PlatformIO | latest | Firmware contributors (Phase 3) |
 | git | any recent | Everyone |
 
@@ -44,10 +26,12 @@ pip install -e "backend[dev]"
 ```
 
 ```bash
-npm --prefix frontend install
+npm --prefix frontend ci
 ```
 
-## Run in development (two terminals)
+## Run
+
+**Development** (two terminals; the UI reloads instantly on save):
 
 ```bash
 robotic-simulator --no-browser --reload
@@ -58,17 +42,54 @@ npm --prefix frontend run dev
 ```
 
 Open http://localhost:5173. Vite forwards `/api` and `/ws` to the backend on
-:8000 and reloads instantly on save.
+:8000. If :8000 is busy the backend picks the next free port and warns you;
+the Vite proxy then can't reach it, so free :8000 or set `BACKEND_URL`.
+
+**Like an end user** (one process, no Node at run time):
+
+```bash
+npm --prefix frontend run build
+```
+
+```bash
+robotic-simulator
+```
+
+The build is copied into `backend/src/robotic_simulator/web/` (git-ignored),
+and the backend serves it at http://localhost:8000. Without a build, `/`
+shows a page explaining these two options.
+
+`robotic-simulator --help` lists the options: `--port`, `--host` (default
+`127.0.0.1`), `--no-browser`, `--reload`, and `--report FILE` to save the
+browser self-test report.
 
 ## Test
 
 | What | Command |
 |---|---|
-| Python lint and format | `ruff check backend && ruff format --check backend` |
-| Python tests | `pytest backend` |
+| Python lint and format | `ruff check . && ruff format --check .` |
+| Python tests (incl. v4 golden baselines) | `pytest backend` |
 | TypeScript types | `npm --prefix frontend run typecheck` |
+| Frontend lint | `npm --prefix frontend run lint` |
 | Frontend unit tests | `npm --prefix frontend test` |
 | Browser self-test (Playwright) | `npm --prefix frontend run test:e2e` |
+
+The Playwright run starts the backend and Vite itself. The first time,
+install its browser: `cd frontend && npx playwright install chromium`.
+If `robotic-simulator` isn't on your `PATH` (venv not activated), point to it:
+`ROBOTIC_SIMULATOR_CMD=../.venv/bin/robotic-simulator`.
+
+### Regression baselines
+
+- `backend/tests/golden/v4_fk_ik.json` is generated from the **frozen v4
+  file** by `python tools/make_v4_baselines.py`. It holds 446 FK cases and
+  1,390 IK steps (the three v4 paths plus random and out-of-reach targets).
+  Re-running the script must give a byte-identical file.
+- The browser self-test (`/?selftest=1`) is compared with
+  `legacy/v4/robot_visualizer_4_selftest.json` by
+  `frontend/tests/e2e/selftest.spec.ts`.
+- `frontend/tests/unit/robots.test.ts` checks the drawn TCP against the
+  golden FK without a browser.
 
 ### Test layers
 
@@ -95,8 +116,25 @@ npm --prefix frontend run build
 python -m build backend
 ```
 
-The frontend build is copied into `backend/src/robotic_simulator/web/`, so
-users only need `pip install` and never Node.
+(`pip install build` first.) The frontend build is copied into `backend/src/robotic_simulator/web/` and
+packed into the wheel, so users only need `pip install` and never Node.
+
+## The v4 reference prototype
+
+`legacy/v4/` is frozen: never edit it. It still runs on its own (it loads
+Three.js from a CDN, so it needs internet):
+
+```bash
+python3 legacy/v4/robot_visualizer_4.py --no-browser --port 8000
+```
+
+Its self-test report (the regression baseline) came from:
+
+```bash
+python3 legacy/v4/robot_visualizer_4.py --report /tmp/v4_selftest.json
+```
+
+then opening `http://localhost:8000/?selftest=1`.
 
 ## Conventions
 

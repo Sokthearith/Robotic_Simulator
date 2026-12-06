@@ -53,11 +53,11 @@ flowchart LR
 
 | Feature | Status |
 |---|---|
-| 3D visualizer, themes, animation | ✅ prototype (v4) |
-| FK, IK, manual joint control | 🟡 v4: 2 hardcoded robots (6-DOF arm, SCARA) |
+| 3D visualizer, themes, animation | ✅ Vite + TypeScript app, works offline |
+| FK, IK, manual joint control | 🟡 in the Python backend, but 2 hardcoded robots (6-DOF arm, SCARA) |
 | Collision checking | 🟡 v4: visual only |
 | Any robot from a YAML file | 📋 Phase 1.5, **next** |
-| Python backend + WebSocket API | 📋 Phase 1.5 – 2 |
+| Python backend (FastAPI) | 🟡 serves the v4 REST API; WebSocket 📋 Phase 1.5 |
 | Serial discovery and device handshake | 📋 Phase 2 |
 | ESP32 firmware + custom stepper PCB | 📋 Phase 3 |
 | STM32 / RP2040 / Arduino | 📋 Phase 4 |
@@ -66,20 +66,24 @@ flowchart LR
 
 ✅ implemented · 🟡 partial · 📋 planned · 🔮 future. Details are in the [roadmap](docs/ROADMAP.md).
 
-## 🚀 Quick start (v4 prototype)
+## 🚀 Quick start
 
-You need Python 3.9+ and an internet connection (the prototype loads Three.js from a CDN).
+You need Python 3.11+ and, to build the UI once from a git checkout, Node.js 20+.
 
 ```bash
-git clone https://github.com/Sokthearith/Robotic_Simulator.git
+git clone https://github.com/Sokthearith/Robotic_Simulator.git && cd Robotic_Simulator
 ```
 
 ```bash
-cd Robotic_Simulator
+python3 -m venv .venv && source .venv/bin/activate && pip install -e backend
 ```
 
 ```bash
-python3 legacy/v4/robot_visualizer_4.py
+npm --prefix frontend ci && npm --prefix frontend run build
+```
+
+```bash
+robotic-simulator
 ```
 
 Your browser opens http://localhost:8000. Drag the sliders, move the IK

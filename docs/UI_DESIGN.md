@@ -4,8 +4,9 @@
 > without reading anything. Advanced tools appear only when someone asks for
 > them.
 >
-> Status: 📋 **design direction**. It is applied when the v4 UI is ported to
-> Vite + TypeScript in Phase 1.5 Step 1 and extended in later phases.
+> Status: 🟡 **partly applied**. Phase 1.5 Step 1 applied the colour tokens,
+> fonts, Lucide icons, focus ring and reduced-motion rule to the ported v4
+> layout. The layout in §2 and the components in §5 come in later phases.
 
 ---
 

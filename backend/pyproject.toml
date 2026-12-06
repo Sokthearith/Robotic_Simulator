@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "robotic-simulator"
+dynamic = ["version"]
+description = "Describe a robot, simulate it in 3D, connect the real one."
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx2>=2.0",
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+robotic-simulator = "robotic_simulator.cli:main"
+
+[tool.hatch.version]
+path = "src/robotic_simulator/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/robotic_simulator"]
+# The built frontend is git-ignored but must ship in the wheel.
+artifacts = ["src/robotic_simulator/web/**"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

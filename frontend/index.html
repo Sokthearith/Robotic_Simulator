@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Robotic Simulator</title>
+  </head>
+  <body class="select-none">
+    <div id="canvas-container" class="absolute inset-0 h-screen w-full"></div>
+
+    <header class="pointer-events-none absolute top-4 right-4 left-4 z-20 flex items-center justify-between">
+      <div class="panel pointer-events-auto flex items-center gap-3 rounded-xl border-l-4 border-l-primary px-4 py-3">
+        <div class="rounded-lg bg-primary/15 p-2 text-primary">
+          <i data-lucide="bot" class="h-5 w-5"></i>
+        </div>
+        <div>
+          <h1 class="flex items-center gap-2 text-sm font-bold tracking-wide uppercase">
+            Robotic Simulator
+            <span class="rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary normal-case">
+              <span aria-hidden="true">●</span> Simulation
+            </span>
+          </h1>
+          <p class="text-xs text-muted">World frame: X right, Y up, Z towards you (v4 convention)</p>
+        </div>
+      </div>
+
+      <div class="pointer-events-auto flex items-center gap-3">
+        <button id="btn-theme-toggle" type="button" aria-label="Switch colour theme"
+          class="panel flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 transition-transform hover:scale-105 active:scale-95">
+          <span id="theme-icon-sun" class="text-warn"><i data-lucide="sun" class="icon"></i></span>
+          <span id="theme-icon-moon" class="hidden text-primary"><i data-lucide="moon" class="icon"></i></span>
+          <span id="theme-text" class="text-xs font-bold">Light mode</span>
+        </button>
+
+        <div class="panel flex items-center gap-4 rounded-xl px-4 py-2">
+          <label for="select-robot-type" class="flex items-center gap-2">
+            <i data-lucide="cpu" class="icon text-primary"></i>
+            <span class="text-xs font-semibold">Robot</span>
+          </label>
+          <select id="select-robot-type"
+            class="cursor-pointer rounded-lg border border-primary/40 bg-surface-2 px-3 py-1.5 text-xs font-bold text-primary focus:outline-none"></select>
+          <div class="border-l border-line pl-4 text-xs text-muted">
+            Latency <span id="hud-latency" class="num font-bold text-primary">-- ms</span>
+          </div>
+          <div class="border-l border-line pl-4 text-xs text-muted">
+            IK error <span id="hud-error" class="num font-bold text-live">0.00 mm</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <aside class="panel scroll-thin pointer-events-auto absolute top-24 bottom-4 left-4 z-10 flex w-96 flex-col overflow-y-auto rounded-2xl p-4">
+      <div class="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg/60 p-1" role="group" aria-label="Control mode">
+        <button id="btn-mode-ik" type="button" class="seg" aria-pressed="true">
+          <i data-lucide="target" class="icon"></i> Move the tool (IK)
+        </button>
+        <button id="btn-mode-fk" type="button" class="seg" aria-pressed="false">
+          <i data-lucide="sliders-horizontal" class="icon"></i> Move joints (FK)
+        </button>
+      </div>
+
+      <section id="panel-ik" class="space-y-4">
+        <div class="flex items-center justify-between">
+          <span class="section-title flex items-center gap-1.5 !text-primary">
+            <i data-lucide="crosshair" class="icon"></i> Tool target (world frame)
+          </span>
+          <span class="text-xs text-muted">metres</span>
+        </div>
+
+        <div class="card rounded-xl p-3">
+          <div class="mb-1 flex justify-between text-xs">
+            <label for="slider-target-x" class="flex items-center gap-1.5 font-semibold text-axis-x">
+              <span class="h-2 w-2 rounded-full bg-axis-x"></span> X (right / left)
+            </label>
+            <span id="val-target-x" class="num font-bold">+0.26 m</span>
+          </div>
+          <input type="range" id="slider-target-x" min="-0.60" max="0.60" step="0.01" value="0.26" />
+        </div>
+
+        <div class="card rounded-xl p-3">
+          <div class="mb-1 flex justify-between text-xs">
+            <label for="slider-target-y" class="flex items-center gap-1.5 font-semibold text-axis-y">
+              <span class="h-2 w-2 rounded-full bg-axis-y"></span> Y (height)
+            </label>
+            <span id="val-target-y" class="num font-bold">+0.15 m</span>
+          </div>
+          <input type="range" id="slider-target-y" min="0.02" max="0.70" step="0.01" value="0.15" />
+        </div>
+
+        <div class="card rounded-xl p-3">
+          <div class="mb-1 flex justify-between text-xs">
+            <label for="slider-target-z" class="flex items-center gap-1.5 font-semibold text-axis-z">
+              <span class="h-2 w-2 rounded-full bg-axis-z"></span> Z (depth / front)
+            </label>
+            <span id="val-target-z" class="num font-bold">+0.30 m</span>
+          </div>
+          <input type="range" id="slider-target-z" min="-0.60" max="0.60" step="0.01" value="0.30" />
+        </div>
+
+        <div class="border-t border-line pt-3">
+          <div class="section-title mb-2 flex items-center gap-1.5">
+            <i data-lucide="route" class="icon text-primary"></i> Play a path
+          </div>
+          <div class="grid grid-cols-2 gap-2" role="group" aria-label="Automatic path">
+            <button id="btn-path-off" type="button" class="seg" aria-pressed="true">Off (manual)</button>
+            <button id="btn-path-lissajous" type="button" class="seg" aria-pressed="false">3D Lissajous</button>
+            <button id="btn-path-circle" type="button" class="seg" aria-pressed="false">Circle</button>
+            <button id="btn-path-box" type="button" class="seg" aria-pressed="false">Pick and place</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-fk" class="hidden space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="section-title flex items-center gap-1.5 !text-primary">
+            <i data-lucide="rotate-cw" class="icon"></i> Joint positions (FK)
+          </span>
+          <span class="text-xs text-muted" id="fk-unit-label">degrees and mm</span>
+        </div>
+        <div id="joint-sliders-container" class="space-y-2"></div>
+      </section>
+
+      <section class="mt-auto border-t border-line pt-4">
+        <div class="section-title mb-2 flex items-center justify-between">
+          <span id="telemetry-title">Joint state</span>
+          <span class="num text-xs text-primary" id="telemetry-labels">Q1..Q4</span>
+        </div>
+        <div id="joint-telemetry-grid" class="grid grid-cols-3 gap-2"></div>
+      </section>
+    </aside>
+
+    <!-- HUD: TCP / reach / interference -->
+    <div class="panel absolute right-4 bottom-4 z-10 w-80 space-y-1.5 rounded-xl px-4 py-3 text-xs" aria-live="polite">
+      <div class="flex justify-between"><span class="text-muted">TCP (world)</span><span id="hud-tcp" class="num font-bold">--</span></div>
+      <div class="flex justify-between"><span class="text-muted">Target reach</span><span id="hud-reach" class="num font-bold">--</span></div>
+      <div class="flex justify-between"><span class="text-muted">Interference</span><span id="hud-coll" class="num font-bold">--</span></div>
+      <div id="hud-coll-detail" class="text-xs leading-snug whitespace-pre-line text-danger"></div>
+    </div>
+
+    <pre id="selftest-output" class="panel num absolute top-24 right-4 z-30 hidden max-h-[70vh] max-w-xl overflow-auto rounded-xl p-3 !text-xs"></pre>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

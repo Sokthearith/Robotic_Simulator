@@ -41,8 +41,8 @@ Pick the path that fits you.
 | [DEVICE_PROTOCOL](DEVICE_PROTOCOL.md) | Draft | Backend ↔ device messages, framing, faults |
 | [HARDWARE_ABSTRACTION](HARDWARE_ABSTRACTION.md) | Design | Joint API, mapping, firmware interfaces |
 | [SAFETY](SAFETY.md) | Requirements | Safety layers and rules |
-| [UI_DESIGN](UI_DESIGN.md) | Direction | Visual and interaction design |
-| [DEVELOPMENT](DEVELOPMENT.md) | Planned | Tooling and workflow |
+| [UI_DESIGN](UI_DESIGN.md) | Partly applied | Visual and interaction design |
+| [DEVELOPMENT](DEVELOPMENT.md) | Live | Tooling and workflow |
 | [GETTING_STARTED](GETTING_STARTED.md) | Partly live | Beginner guide |
 | [GLOSSARY](GLOSSARY.md) | Living | Terms |
 | [V4_AUDIT](V4_AUDIT.md) | Snapshot | Prototype review |

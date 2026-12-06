@@ -63,11 +63,16 @@ Read [`docs/README.md`](docs/README.md) first. The project goals are in
 
 ## Commands
 
-Today only the legacy prototype runs:
+Full list in [DEVELOPMENT.md](docs/DEVELOPMENT.md). Setup: `python3 -m venv .venv`,
+`.venv/bin/pip install -e "backend[dev]"`, `npm --prefix frontend ci`.
 
 ```bash
-python3 legacy/v4/robot_visualizer_4.py --no-browser
+.venv/bin/robotic-simulator --no-browser --reload   # backend on :8000
+npm --prefix frontend run dev                       # UI on :5173, proxies /api
+.venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest backend
+npm --prefix frontend run typecheck && npm --prefix frontend run lint && npm --prefix frontend test
+ROBOTIC_SIMULATOR_CMD=../.venv/bin/robotic-simulator npm --prefix frontend run test:e2e
 ```
 
-The commands for the new layout are in [DEVELOPMENT.md](docs/DEVELOPMENT.md).
-They are 📋 planned until Phase 1.5 Step 1 lands.
+The v4 golden baselines come from `python tools/make_v4_baselines.py` (runs the
+frozen `legacy/v4` file). If a change alters a golden value, explain why.
