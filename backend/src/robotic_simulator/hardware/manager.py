@@ -1,0 +1,509 @@
+"""DeviceManager: the backend's one registry of connected devices.
+
+Every hardware action from the WebSocket API goes through here
+(docs/HARDWARE_ABSTRACTION.md §3, docs/SAFETY.md §2):
+
+- **Connect** (``connect``): opens the transport (``serial``, or ``fake`` for
+  an in-process FakeDevice), runs the ``DeviceClient`` handshake, then sends
+  ``STOP`` with ``mode: disable`` so the motors start disabled whatever state
+  the board was left in (rule 1), and starts telemetry with every field all
+  channels support. ``tcp`` is Phase 4.
+- **One controller per device** (rule 10): the session that connects controls
+  the device. Every other attached session observes: it receives all events
+  and gets ``HW_BUSY`` for control actions (``disconnect``, ``clear_fault``).
+  When the controller leaves, control is free and the next session that asks
+  (``control``) takes it.
+- **STOP is never refused** (rule 10): ``stop`` works from any session,
+  controller or observer, for one device or all of them. It doesn't wait for
+  any other manager operation, and ``DeviceClient`` puts it ahead of every
+  queued message.
+- **STOP before letting go** (rule 5): ``disconnect``, the controlling session
+  detaching, the last session detaching and ``shutdown`` each send
+  ``STOP`` with ``mode: disable`` before the link is closed. The device
+  watchdog covers a link that is already gone.
+- **Events** go to every attached session's listener: ``DeviceChanged``,
+  ``LinkChanged``, ``TelemetryFrame`` and ``FaultRaised``. A failing
+  listener is logged and doesn't affect the others.
+
+The manager makes no motion decisions. In Phase 2 it never sends motion at
+all; ``HardwareJoints`` (Phase 3) will use ``control`` to get the client.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import itertools
+import logging
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from robotic_simulator.hardware.devices.client import (
+    DeviceClient,
+    DeviceError,
+    DeviceInfo,
+    LinkState,
+    Nacked,
+    ProtocolMismatch,
+    RequestTimeout,
+)
+from robotic_simulator.hardware.devices.fake import FakeDevice, start_fake_device
+from robotic_simulator.hardware.protocol.messages import (
+    ClearFault,
+    Fault,
+    SetTelemetry,
+    StopMode,
+    Telemetry,
+    TelemetryField,
+)
+from robotic_simulator.hardware.transports.base import Transport, TransportError
+from robotic_simulator.hardware.transports.serial import DEFAULT_BAUD, SerialTransport
+
+log = logging.getLogger(__name__)
+
+HwErrorCode = Literal[
+    "BAD_MESSAGE", "NOT_AVAILABLE", "HW_NOT_CONNECTED", "HW_BUSY", "HW_FAULT", "HW_TIMEOUT"
+]
+"""The WebSocket error codes (docs/WEBSOCKET_API.md §6) the manager raises."""
+
+TELEMETRY_FIELDS: tuple[TelemetryField, ...] = ("pos", "vel", "cur", "err", "out")
+"""Requested in this order, keeping only the fields every channel supports."""
+TELEMETRY_HZ = 50
+"""Default telemetry rate for the UI (status bar, graphs); capped by the device's maximum."""
+STOP_TIMEOUT_S = 0.5
+"""How long ``STOP`` may take, retries included, before it's reported as ``HW_TIMEOUT``."""
+STATUS_PERIOD_S = 1.0
+"""How often each device's ``LinkChanged`` (link state and round trip) is repeated."""
+
+
+class HardwareError(Exception):
+    """A hardware action failed. ``code`` is a WebSocket error code; the message is for the user."""
+
+    def __init__(self, code: HwErrorCode, message: str) -> None:
+        super().__init__(message)
+        self.code: HwErrorCode = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class ConnectSpec:
+    """What ``hw.connect`` asks for."""
+
+    transport: Literal["serial", "tcp", "fake"]
+    port: str | None = None
+    """Serial port, e.g. ``/dev/ttyUSB0``, ``COM3`` or a pseudo-terminal."""
+    baud: int = DEFAULT_BAUD
+    host: str | None = None
+    """``tcp`` only (Phase 4)."""
+    channels: int = 2
+    """``fake`` only: how many simulated channels."""
+
+
+# --------------------------------------------------------------------------
+# Events
+@dataclass(frozen=True)
+class DeviceChanged:
+    """A device connected or disconnected, or its controller or faults changed (``hw.device``)."""
+
+    device: str
+    status: Literal["connected", "disconnected"]
+    transport: dict[str, Any]
+    info: dict[str, Any] | None
+    """``HELLO_ACK`` fields: ``device``, ``board``, ``fw``, ``protocol``, ``uid``, ``channels``."""
+    capabilities: dict[str, Any] | None
+    """``CAPABILITIES`` fields: ``watchdog_ms``, ``max_telemetry_hz``, ``features``,
+    ``channels``."""
+    controller: str | None
+    faults: dict[int | None, str]
+    """Latched faults by channel (``None``: the whole device), until ``clear_fault``."""
+    telemetry: tuple[TelemetryField, ...]
+    """The fields in every ``TelemetryFrame`` channel, empty if telemetry is off."""
+    reason: str | None = None
+    """Why it disconnected."""
+
+
+@dataclass(frozen=True)
+class LinkChanged:
+    """Link health (``hw.status``): on every change and every ``STATUS_PERIOD_S``."""
+
+    device: str
+    link: LinkState
+    rtt_ms: float | None
+
+
+@dataclass(frozen=True)
+class TelemetryFrame:
+    """One ``TELEMETRY`` line (``hw.telemetry``). ``t`` is the device clock in seconds."""
+
+    device: str
+    t: float
+    channels: tuple[dict[str, float], ...]
+
+
+@dataclass(frozen=True)
+class FaultRaised:
+    """A ``FAULT`` from the device (``hw.fault``). It stays latched until ``clear_fault``."""
+
+    device: str
+    channel: int | None
+    code: str
+    message: str
+
+
+HwEvent = DeviceChanged | LinkChanged | TelemetryFrame | FaultRaised
+Listener = Callable[[HwEvent], None]
+
+
+# --------------------------------------------------------------------------
+@dataclass(eq=False)
+class ManagedDevice:
+    """One connected device. Read it; change it only through the manager."""
+
+    id: str
+    spec: ConnectSpec
+    client: DeviceClient
+    transport: dict[str, Any]
+    info: DeviceInfo | None = None
+    controller: str | None = None
+    faults: dict[int | None, str] = field(default_factory=dict)
+    telemetry: tuple[TelemetryField, ...] = ()
+    fake: FakeDevice | None = None
+    """The in-process FakeDevice behind a ``fake`` connection (tests use its hooks)."""
+    closing: bool = False
+    status_task: asyncio.Task[None] | None = None
+
+    @property
+    def port(self) -> str | None:
+        return self.spec.port if self.spec.transport == "serial" else None
+
+    def snapshot(
+        self, status: Literal["connected", "disconnected"] = "connected", reason: str | None = None
+    ) -> DeviceChanged:
+        info = caps = None
+        if self.info is not None:
+            info = self.info.hello.model_dump(
+                mode="json", include={"device", "board", "fw", "protocol", "uid", "channels"}
+            )
+            caps = self.info.capabilities.model_dump(
+                mode="json", include={"watchdog_ms", "max_telemetry_hz", "features", "channels"}
+            )
+        return DeviceChanged(
+            device=self.id,
+            status=status,
+            transport=dict(self.transport),
+            info=info,
+            capabilities=caps,
+            controller=self.controller,
+            faults=dict(self.faults),
+            telemetry=self.telemetry,
+            reason=reason,
+        )
+
+
+class DeviceManager:
+    def __init__(
+        self,
+        *,
+        telemetry_hz: int = TELEMETRY_HZ,
+        stop_timeout: float = STOP_TIMEOUT_S,
+        status_period: float | None = STATUS_PERIOD_S,
+        client_options: Mapping[str, Any] | None = None,
+        open_serial: Callable[[str, int], Awaitable[Transport]] = SerialTransport.open,
+    ) -> None:
+        self.telemetry_hz = telemetry_hz
+        self.stop_timeout = stop_timeout
+        self.status_period = status_period
+        self.client_options = dict(client_options or {})
+        """Passed to every ``DeviceClient`` (e.g. ``ack_timeout``)."""
+        self._open_serial = open_serial
+        self._devices: dict[str, ManagedDevice] = {}
+        self._listeners: dict[str, Listener] = {}
+        self._ids = itertools.count(1)
+        self._lock = asyncio.Lock()
+        """Serialises connect, disconnect, detach and shutdown. ``stop`` never takes it."""
+        self._closed = False
+        self._background: set[asyncio.Task[None]] = set()
+
+    # -- reading --------------------------------------------------------------
+    @property
+    def devices(self) -> Mapping[str, ManagedDevice]:
+        return dict(self._devices)
+
+    @property
+    def sessions(self) -> tuple[str, ...]:
+        return tuple(self._listeners)
+
+    def device(self, device_id: str) -> ManagedDevice:
+        dev = self._devices.get(device_id)
+        if dev is None:
+            raise HardwareError("HW_NOT_CONNECTED", f"no connected device '{device_id}'")
+        return dev
+
+    # -- sessions -------------------------------------------------------------
+    def attach(self, session: str, listener: Listener) -> list[DeviceChanged]:
+        """Receive every hardware event from now on. Returns the devices already connected."""
+        self._listeners[session] = listener
+        return [dev.snapshot() for dev in self._devices.values()]
+
+    async def detach(self, session: str) -> None:
+        """A session went away (its WebSocket closed).
+
+        Every device it controlled gets ``STOP`` (``disable``) and is left
+        without a controller. When no session is left, every device is
+        disconnected: nobody could watch it or press STOP any more.
+        """
+        self._listeners.pop(session, None)
+        async with self._lock:
+            if not self._listeners:
+                await asyncio.gather(
+                    *(
+                        self._close(dev, "no session is connected to the backend")
+                        for dev in list(self._devices.values())
+                    )
+                )
+                return
+            owned = [dev for dev in self._devices.values() if dev.controller == session]
+            await asyncio.gather(*(self._stop_quietly(dev, "disable") for dev in owned))
+            for dev in owned:
+                if dev.id in self._devices:
+                    dev.controller = None
+                    self._emit(dev.snapshot())
+
+    def control(self, session: str, device_id: str) -> ManagedDevice:
+        """The device, if ``session`` controls it. Takes control if nobody has it.
+
+        Raises ``HW_NOT_CONNECTED``, or ``HW_BUSY`` when another session controls it.
+        """
+        dev = self.device(device_id)
+        if dev.controller is None:
+            dev.controller = session
+            self._emit(dev.snapshot())
+        elif dev.controller != session:
+            raise HardwareError(
+                "HW_BUSY",
+                f"device '{device_id}' is controlled from another window or tab. "
+                "You can watch it and press STOP here.",
+            )
+        return dev
+
+    # -- connect and disconnect -----------------------------------------------
+    async def connect(self, session: str, spec: ConnectSpec) -> ManagedDevice:
+        """Open, handshake, disable the motors, start telemetry. ``session`` controls it."""
+        async with self._lock:
+            if self._closed:
+                raise HardwareError("HW_NOT_CONNECTED", "the backend is shutting down")
+            transport, fake = await self._open(spec)
+            dev = ManagedDevice(
+                id=f"dev{next(self._ids)}",
+                spec=spec,
+                client=DeviceClient(transport, **self.client_options),
+                transport=transport.describe(),
+                fake=fake,
+                controller=session,
+            )
+            dev.client.on_telemetry = lambda msg: self._on_telemetry(dev, msg)
+            dev.client.on_fault = lambda msg: self._on_fault(dev, msg)
+            dev.client.on_link = lambda state, rtt: self._on_link(dev, state, rtt)
+            try:
+                dev.info = await dev.client.connect()
+                await dev.client.stop(mode="disable")  # rule 1: motors start disabled
+                dev.telemetry = await self._start_telemetry(dev)
+            except (DeviceError, TransportError) as exc:
+                dev.closing = True
+                await dev.client.close()
+                if fake is not None:
+                    await fake.close()
+                raise _connect_error(spec, exc) from exc
+            self._devices[dev.id] = dev
+            if self.status_period is not None:
+                dev.status_task = asyncio.create_task(
+                    self._status_loop(dev), name=f"hw-status {dev.id}"
+                )
+            log.info("connected %s: %s", dev.id, dev.transport)
+            self._emit(dev.snapshot())
+            return dev
+
+    async def disconnect(self, session: str, device_id: str) -> None:
+        """``STOP`` (``disable``), then close the link. Only the controller may."""
+        async with self._lock:
+            dev = self.control(session, device_id)
+            await self._close(dev, "disconnected by the user")
+
+    async def shutdown(self) -> None:
+        """Backend exit: ``STOP`` (``disable``) every device, then close them all (rule 5)."""
+        async with self._lock:
+            self._closed = True
+            await asyncio.gather(
+                *(
+                    self._close(dev, "the backend is shutting down")
+                    for dev in list(self._devices.values())
+                )
+            )
+        for task in list(self._background):
+            task.cancel()
+
+    # -- commands -------------------------------------------------------------
+    async def stop(
+        self, session: str, device_id: str | None = None, mode: StopMode = "decel"
+    ) -> list[str]:
+        """``STOP`` one device, or every device. Allowed from any session (rule 10).
+
+        Every device is tried, even if one fails. Returns the ids stopped;
+        raises ``HW_TIMEOUT`` naming those that didn't acknowledge.
+        """
+        if device_id is None:
+            devices = list(self._devices.values())
+        else:
+            devices = [self.device(device_id)]
+        results = await asyncio.gather(
+            *(self._stop(dev, mode) for dev in devices), return_exceptions=True
+        )
+        failed = [dev.id for dev, r in zip(devices, results, strict=True) if r is not None]
+        if failed:
+            raise HardwareError(
+                "HW_TIMEOUT",
+                f"STOP wasn't acknowledged by {', '.join(failed)}. "
+                "The device watchdog stops the motors if the link is gone; "
+                "use the physical E-stop if anything still moves.",
+            )
+        log.info("STOP (%s) from %s: %s", mode, session, [d.id for d in devices])
+        return [dev.id for dev in devices]
+
+    async def clear_fault(self, session: str, device_id: str, channel: int | None = None) -> None:
+        """``CLEAR_FAULT`` (controller only). Motion then needs a new enable (rule 4)."""
+        dev = self.control(session, device_id)
+        try:
+            await dev.client.request(ClearFault, ch=channel)
+        except Nacked as exc:
+            raise HardwareError("HW_FAULT", f"{device_id}: {exc}") from exc
+        except RequestTimeout as exc:
+            raise HardwareError("HW_TIMEOUT", f"{device_id}: {exc}") from exc
+        except DeviceError as exc:
+            raise HardwareError("HW_NOT_CONNECTED", f"{device_id}: {exc}") from exc
+        if channel is None:
+            dev.faults.clear()
+        else:
+            dev.faults.pop(channel, None)
+        self._emit(dev.snapshot())
+
+    # -- internals ------------------------------------------------------------
+    async def _open(self, spec: ConnectSpec) -> tuple[Transport, FakeDevice | None]:
+        if spec.transport == "tcp":
+            raise HardwareError("NOT_AVAILABLE", "Wi-Fi (TCP) devices come in Phase 4")
+        if spec.transport == "fake":
+            try:
+                transport, fake = await start_fake_device(channels=spec.channels)
+            except ValueError as exc:
+                raise HardwareError("BAD_MESSAGE", f"fake device: {exc}") from exc
+            return transport, fake
+        if spec.transport != "serial":
+            raise HardwareError("BAD_MESSAGE", f"unknown transport '{spec.transport}'")
+        if not spec.port:
+            raise HardwareError("BAD_MESSAGE", "a serial connection needs a port")
+        for dev in self._devices.values():
+            if dev.port == spec.port:
+                raise HardwareError(
+                    "HW_BUSY", f"{spec.port} is already connected as device '{dev.id}'"
+                )
+        try:
+            return await self._open_serial(spec.port, spec.baud), None
+        except TransportError as exc:
+            raise HardwareError("HW_NOT_CONNECTED", str(exc)) from exc
+
+    async def _start_telemetry(self, dev: ManagedDevice) -> tuple[TelemetryField, ...]:
+        assert dev.info is not None
+        caps = dev.info.capabilities
+        if self.telemetry_hz <= 0 or not caps.channels:
+            return ()
+        fields = tuple(f for f in TELEMETRY_FIELDS if all(f in c.telemetry for c in caps.channels))
+        if not fields:
+            return ()
+        rate = min(self.telemetry_hz, caps.max_telemetry_hz)
+        try:
+            await dev.client.request(SetTelemetry, rate_hz=rate, fields=list(fields))
+        except Nacked as exc:
+            log.warning("%s refused telemetry at %d Hz: %s", dev.id, rate, exc)
+            return ()
+        return fields
+
+    async def _stop(self, dev: ManagedDevice, mode: StopMode) -> None:
+        try:
+            await asyncio.wait_for(dev.client.stop(mode=mode), self.stop_timeout)
+        except (DeviceError, TimeoutError) as exc:
+            log.warning("STOP (%s) to %s failed: %s", mode, dev.id, exc)
+            raise
+
+    async def _stop_quietly(self, dev: ManagedDevice, mode: StopMode) -> None:
+        with contextlib.suppress(DeviceError, TimeoutError):
+            await self._stop(dev, mode)
+
+    async def _close(self, dev: ManagedDevice, reason: str) -> None:
+        """STOP (``disable``), close the link, forget the device, tell every session."""
+        if dev.closing:
+            return
+        if not dev.client.closed:
+            await self._stop_quietly(dev, "disable")
+        await self._forget(dev, reason)
+
+    async def _forget(self, dev: ManagedDevice, reason: str) -> None:
+        if dev.closing:
+            return
+        dev.closing = True
+        if dev.status_task is not None:
+            dev.status_task.cancel()
+        await dev.client.close()
+        if dev.fake is not None:
+            await dev.fake.close()
+        self._devices.pop(dev.id, None)
+        log.info("disconnected %s: %s", dev.id, reason)
+        self._emit(dev.snapshot("disconnected", reason))
+
+    async def _status_loop(self, dev: ManagedDevice) -> None:
+        assert self.status_period is not None
+        while True:
+            await asyncio.sleep(self.status_period)
+            self._emit(LinkChanged(dev.id, dev.client.link, dev.client.rtt_ms))
+
+    # -- client callbacks (run in the client's reader task) --------------------
+    def _on_telemetry(self, dev: ManagedDevice, msg: Telemetry) -> None:
+        if dev.closing or not dev.telemetry:
+            return
+        rows = tuple(dict(zip(dev.telemetry, row, strict=False)) for row in msg.d)
+        self._emit(TelemetryFrame(dev.id, msg.t_us / 1e6, rows))
+
+    def _on_fault(self, dev: ManagedDevice, msg: Fault) -> None:
+        dev.faults[msg.ch] = msg.code
+        self._emit(FaultRaised(dev.id, msg.ch, msg.code, msg.msg))
+
+    def _on_link(self, dev: ManagedDevice, state: LinkState, rtt: float | None) -> None:
+        if dev.closing or dev.id not in self._devices:  # not yet connected, or going away
+            return
+        self._emit(LinkChanged(dev.id, state, rtt))
+        if dev.client.closed:
+            # The link died under us (unplugged, device gone): no STOP is possible.
+            task = asyncio.get_running_loop().create_task(
+                self._forget(dev, "the link was lost (unplugged?)"), name=f"hw-lost {dev.id}"
+            )
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
+
+    def _emit(self, event: HwEvent) -> None:
+        for session, listener in list(self._listeners.items()):
+            try:
+                listener(event)
+            except Exception:
+                log.exception("hardware event listener of session %s failed", session)
+
+
+def _connect_error(spec: ConnectSpec, exc: Exception) -> HardwareError:
+    where = spec.port or spec.transport
+    if isinstance(exc, ProtocolMismatch):
+        return HardwareError("HW_NOT_CONNECTED", f"{where}: {exc}")
+    if isinstance(exc, RequestTimeout):
+        return HardwareError(
+            "HW_TIMEOUT",
+            f"{where} didn't answer the handshake. Is it running Robotic Simulator "
+            f"firmware at {spec.baud} baud? ({exc})",
+        )
+    return HardwareError("HW_NOT_CONNECTED", f"{where}: {exc}")
