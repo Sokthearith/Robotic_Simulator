@@ -1,0 +1,302 @@
+{
+ "schema": "robot-description/0.1",
+ "name": "two_link_arm",
+ "title": "Two-Link Planar Arm",
+ "description": "Beginner example: two joints that turn about vertical axes, like a desk lamp seen from above.",
+ "base_link": "base",
+ "materials": {
+  "base": {
+   "color": "#475569",
+   "metalness": 0.0,
+   "roughness": 0.6
+  },
+  "arm": {
+   "color": "#06b6d4",
+   "metalness": 0.3,
+   "roughness": 0.35
+  },
+  "pin": {
+   "color": "#e2e8f0",
+   "metalness": 0.9,
+   "roughness": 0.2
+  }
+ },
+ "links": [
+  {
+   "name": "base",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.06,
+      "radius_bottom": 0.06,
+      "length": 0.1,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.05
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "pedestal",
+     "material": "base",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.2,
+       0.2,
+       0.02
+      ]
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.01
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "foot",
+     "material": "base",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "upper_link",
+   "visuals": [
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.04,
+      "r2": 0.03,
+      "length": 0.3,
+      "thickness": 0.03,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "upper plate",
+     "material": "arm",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "fore_link",
+   "visuals": [
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.03,
+      "r2": 0.025,
+      "length": 0.25,
+      "thickness": 0.025,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "fore plate",
+     "material": "arm",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.012,
+      "radius_bottom": 0.012,
+      "length": 0.05,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "elbow pin",
+     "material": "pin",
+     "collide": false
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  }
+ ],
+ "joints": [
+  {
+   "name": "shoulder",
+   "type": "revolute",
+   "parent": "base",
+   "child": "upper_link",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.12
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limits": {
+    "lower": -2.6179938779914944,
+    "upper": 2.6179938779914944,
+    "velocity": 2.0943951023931953,
+    "acceleration": null
+   },
+   "label": "Shoulder",
+   "display_unit": "deg",
+   "hardware": null
+  },
+  {
+   "name": "elbow",
+   "type": "revolute",
+   "parent": "upper_link",
+   "child": "fore_link",
+   "origin": {
+    "xyz": [
+     0.3,
+     0.0,
+     0.03
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limits": {
+    "lower": -2.6179938779914944,
+    "upper": 2.6179938779914944,
+    "velocity": 3.141592653589793,
+    "acceleration": null
+   },
+   "label": "Elbow",
+   "display_unit": "deg",
+   "hardware": null
+  }
+ ],
+ "end_effectors": [
+  {
+   "name": "tip",
+   "parent": "fore_link",
+   "origin": {
+    "xyz": [
+     0.25,
+     0.0,
+     0.0
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "home": [
+  0.0,
+  0.7853981633974483
+ ],
+ "ik": {
+  "solver": "dls",
+  "orientation": "none",
+  "max_iterations": 80,
+  "damping": 0.02,
+  "position_tolerance": 5e-05,
+  "keepout_cylinders": [],
+  "floor_clearance": null
+ },
+ "collision": {
+  "ignore_adjacent": true,
+  "ignore_pairs": [],
+  "floor": true
+ },
+ "display": {
+  "target_range": {
+   "x": [
+    -0.6,
+    0.6
+   ],
+   "y": [
+    -0.6,
+    0.6
+   ],
+   "z": [
+    0.1,
+    0.2
+   ]
+  },
+  "default_target": [
+   0.35,
+   0.2,
+   0.15
+  ]
+ },
+ "joint_order": [
+  "shoulder",
+  "elbow"
+ ]
+}

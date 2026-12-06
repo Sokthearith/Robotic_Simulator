@@ -61,7 +61,7 @@ Robotic_Simulator/
 │   ├── src/
 │   │   ├── app/                 app state, main loop, auto paths
 │   │   ├── viewer/              scene, robot builder from description, materials
-│   │   ├── robots/              v4 hand-built robots (removed in Step 3)
+│   │   ├── robots/              served-model types; v4 hand-built robots (test reference, removed after Step 5)
 │   │   ├── ui/                  panels, sliders, HUD, theme
 │   │   ├── api/                 WebSocket client, typed messages
 │   │   ├── collision/           visual interference highlight (display only)
