@@ -475,6 +475,23 @@ async def test_watchdog_fires_on_time_and_stops_the_motors(rig) -> None:
     assert len(host.of_type("FAULT")) == 1  # reported once, not every 250 ms
 
 
+async def test_the_watchdog_latches_on_the_channels_that_were_enabled(rig) -> None:
+    host, device = rig
+    await host.stop_heartbeat()
+    await enable(host, 0)  # channel 1 stays disabled
+    await host.wait(lambda r: isinstance(r, m.Fault) and r.code == "WATCHDOG", timeout=1.0)
+    host.start_heartbeat()  # the host is back
+    status = await host.request(m.GetStatus)
+    assert status.state == "fault"
+    assert [(c.enabled, c.fault) for c in status.channels] == [(True, "WATCHDOG"), (False, None)]
+    # A link that comes back doesn't resume motion by itself (SAFETY.md rules 1 and 4).
+    await host.expect_nack("WATCHDOG", m.SetPosition, ch=0, pos=0.5)
+    await host.expect_ack(m.ClearFault)
+    await host.expect_nack(NOT_ENABLED, m.SetPosition, ch=0, pos=0.5)
+    await enable(host, 0)
+    await host.expect_ack(m.SetPosition, ch=0, pos=0.5)
+
+
 async def test_heartbeats_keep_the_watchdog_quiet(rig) -> None:
     host, _ = rig
     await host.stop_heartbeat()
@@ -580,34 +597,28 @@ async def test_fake_device_on_a_pseudo_terminal_serial_port() -> None:
 
 @needs_pty
 async def test_the_command_line_prints_the_port_and_serves_on_it() -> None:
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "robotic_simulator.hardware.devices.fake",
-            "--pty",
-            "--channels",
-            "1",
-        ],
+    command = [sys.executable, "-m", "robotic_simulator.hardware.devices.fake", "--pty"]
+    # The context manager closes the pipes, so no ResourceWarning is left behind.
+    with subprocess.Popen(
+        [*command, "--channels", "1"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-    )
-    try:
-        assert proc.stdout is not None
-        port = (await asyncio.wait_for(asyncio.to_thread(proc.stdout.readline), 10)).strip()
-        assert os.path.exists(port)
-        host = Host(await SerialTransport.open(port))
+    ) as proc:
+        assert proc.stdout is not None and proc.stderr is not None
         try:
-            reply = await host.request(m.Hello, host="test", protocols=[0], timeout=2.0)
-            assert isinstance(reply, m.HelloAck) and reply.channels == 1
+            port = (await asyncio.wait_for(asyncio.to_thread(proc.stdout.readline), 10)).strip()
+            assert os.path.exists(port)
+            host = Host(await SerialTransport.open(port))
+            try:
+                reply = await host.request(m.Hello, host="test", protocols=[0], timeout=2.0)
+                assert isinstance(reply, m.HelloAck) and reply.channels == 1
+            finally:
+                await host.close()
         finally:
-            await host.close()
-    finally:
-        proc.terminate()
-        proc.wait(5)
-    assert proc.stderr is not None
-    assert "RuntimeWarning" not in proc.stderr.read()
+            proc.terminate()
+            _, errors = proc.communicate(timeout=5)
+    assert "RuntimeWarning" not in errors
 
 
 def test_the_command_line_needs_pty() -> None:
