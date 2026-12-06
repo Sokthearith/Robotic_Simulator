@@ -216,7 +216,7 @@ robot can run on different hardware. See [HARDWARE_ABSTRACTION.md](HARDWARE_ABST
 collision:
   ignore_adjacent: true       # default: skip pairs of links joined directly by a joint
   ignore_pairs:               # in addition to the defaults
-    - [link1, link3]
+    - [base, link2]           # e.g. a base that can never reach link 2
   floor: true                 # check against the z = 0 plane
   sweep:                      # optional: joint values the self-test's interference sweep tries
     q1: ["-90deg", 0, "90deg"]  # a list of values (units allowed, within the limits)
