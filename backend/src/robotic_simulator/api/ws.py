@@ -41,6 +41,8 @@ STATE_RATE_HZ = 60.0
 STOP_GRACE_S = 1.0
 """How long a closing socket waits for its ``hw.stop`` requests still in flight."""
 TELEMETRY_BACKLOG = 64
+_CLOSING: set[asyncio.Task[None]] = set()
+"""Closing sessions' hardware work, kept referenced until it finishes."""
 """``hw.telemetry`` is dropped while this many messages wait to be sent (a slow client)."""
 
 
@@ -117,15 +119,23 @@ class _Connection:
         finally:
             for task in (*tasks, *self._background):
                 task.cancel()
+            # The STOPs must go out even if this handler is cancelled (server
+            # shutdown, a test client): the closing work runs in a task of its
+            # own, referenced until done, and is only ever awaited shielded.
+            closing = asyncio.create_task(self._close_hardware())
+            _CLOSING.add(closing)
+            closing.add_done_callback(_CLOSING.discard)
             for task in (*tasks, *self._background):
                 with contextlib.suppress(asyncio.CancelledError, WebSocketDisconnect):
                     await task
-            # A STOP sent just before the socket closed still goes out: let it
-            # finish (the manager bounds it with its own timeout).
-            if self._stops:
-                await asyncio.wait(self._stops, timeout=STOP_GRACE_S)
-            # STOP what this session controlled (SAFETY.md rule 5).
-            await self.hw.close()
+            await asyncio.shield(closing)
+
+    async def _close_hardware(self) -> None:
+        """Let ``hw.stop`` requests in flight finish, then detach: the manager
+        STOPs what this session controlled (SAFETY.md rule 5)."""
+        if self._stops:
+            await asyncio.wait(self._stops, timeout=STOP_GRACE_S)
+        await self.hw.close()
 
     def _spawn(self, coro: Any, into: set[asyncio.Task[None]] | None = None) -> None:
         group = self._background if into is None else into
