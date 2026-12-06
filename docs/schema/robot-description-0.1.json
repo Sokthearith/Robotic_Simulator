@@ -1,0 +1,1827 @@
+{
+  "$defs": {
+    "Box": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Label shown in the UI and in collisions",
+          "title": "Name"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": {
+            "xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rpy": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "material": {
+          "anyOf": [
+            {
+              "description": "snake_case identifier",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material"
+        },
+        "collide": {
+          "default": true,
+          "description": "Also use this shape for collision checks",
+          "title": "Collide",
+          "type": "boolean"
+        },
+        "shape": {
+          "const": "box",
+          "title": "Shape",
+          "type": "string"
+        },
+        "size": {
+          "description": "x, y, z edge lengths; centred on the origin",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        }
+      },
+      "required": [
+        "shape",
+        "size"
+      ],
+      "title": "Box",
+      "type": "object"
+    },
+    "Collision": {
+      "additionalProperties": false,
+      "properties": {
+        "ignore_adjacent": {
+          "default": true,
+          "description": "Skip pairs of links joined directly by a joint",
+          "title": "Ignore Adjacent",
+          "type": "boolean"
+        },
+        "ignore_pairs": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "description": "snake_case identifier",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "description": "snake_case identifier",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Ignore Pairs",
+          "type": "array"
+        },
+        "floor": {
+          "default": true,
+          "title": "Floor",
+          "type": "boolean"
+        }
+      },
+      "title": "Collision",
+      "type": "object"
+    },
+    "Cylinder": {
+      "additionalProperties": false,
+      "description": "Axis along local Z, centred on the origin. Give ``radius`` or both end radii.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Label shown in the UI and in collisions",
+          "title": "Name"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": {
+            "xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rpy": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "material": {
+          "anyOf": [
+            {
+              "description": "snake_case identifier",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material"
+        },
+        "collide": {
+          "default": true,
+          "description": "Also use this shape for collision checks",
+          "title": "Collide",
+          "type": "boolean"
+        },
+        "shape": {
+          "const": "cylinder",
+          "title": "Shape",
+          "type": "string"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Length"
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Radius"
+        },
+        "radius_top": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Radius at the +Z end",
+          "title": "Radius Top"
+        },
+        "radius_bottom": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Radius at the -Z end",
+          "title": "Radius Bottom"
+        },
+        "radius_inner": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "default": 0.0,
+          "description": "Bore radius of a hollow tube",
+          "title": "Radius Inner"
+        },
+        "segments": {
+          "anyOf": [
+            {
+              "minimum": 3,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Viewer facets (visual only)",
+          "title": "Segments"
+        }
+      },
+      "required": [
+        "shape",
+        "length"
+      ],
+      "title": "Cylinder",
+      "type": "object"
+    },
+    "Display": {
+      "additionalProperties": false,
+      "description": "UI hints: where the IK target sliders go.",
+      "properties": {
+        "target_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TargetRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "default_target": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default Target"
+        }
+      },
+      "title": "Display",
+      "type": "object"
+    },
+    "EndEffector": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "parent": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Parent",
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": {
+            "xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rpy": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "required": [
+        "name",
+        "parent"
+      ],
+      "title": "EndEffector",
+      "type": "object"
+    },
+    "HardwareMapping": {
+      "additionalProperties": false,
+      "description": "Reserved for Phase 3 (docs/HARDWARE_ABSTRACTION.md). Not used yet.",
+      "properties": {
+        "device": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Device",
+          "type": "string"
+        },
+        "channel": {
+          "minimum": 0,
+          "title": "Channel",
+          "type": "integer"
+        },
+        "gear_ratio": {
+          "default": 1.0,
+          "title": "Gear Ratio",
+          "type": "number"
+        },
+        "direction": {
+          "default": 1,
+          "enum": [
+            1,
+            -1
+          ],
+          "title": "Direction",
+          "type": "integer"
+        },
+        "zero_offset": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "default": 0.0,
+          "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\"",
+          "title": "Zero Offset"
+        }
+      },
+      "required": [
+        "device",
+        "channel"
+      ],
+      "title": "HardwareMapping",
+      "type": "object"
+    },
+    "Hole": {
+      "additionalProperties": false,
+      "properties": {
+        "center": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Center",
+          "type": "array"
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Radius"
+        }
+      },
+      "required": [
+        "center",
+        "radius"
+      ],
+      "title": "Hole",
+      "type": "object"
+    },
+    "Hull": {
+      "additionalProperties": false,
+      "description": "Rounded plate: circle r1 at the origin, circle r2 at +X\u00b7length, extruded along Z.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Label shown in the UI and in collisions",
+          "title": "Name"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": {
+            "xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rpy": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "material": {
+          "anyOf": [
+            {
+              "description": "snake_case identifier",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material"
+        },
+        "collide": {
+          "default": true,
+          "description": "Also use this shape for collision checks",
+          "title": "Collide",
+          "type": "boolean"
+        },
+        "shape": {
+          "const": "hull",
+          "title": "Shape",
+          "type": "string"
+        },
+        "r1": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "R1"
+        },
+        "r2": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "R2"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Length"
+        },
+        "thickness": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Thickness"
+        },
+        "holes": {
+          "description": "Round through-holes",
+          "items": {
+            "$ref": "#/$defs/Hole"
+          },
+          "title": "Holes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "shape",
+        "r1",
+        "r2",
+        "length",
+        "thickness"
+      ],
+      "title": "Hull",
+      "type": "object"
+    },
+    "Ik": {
+      "additionalProperties": false,
+      "properties": {
+        "solver": {
+          "default": "dls",
+          "enum": [
+            "dls",
+            "scara_analytic"
+          ],
+          "title": "Solver",
+          "type": "string"
+        },
+        "orientation": {
+          "default": "none",
+          "enum": [
+            "none",
+            "tool_down",
+            "full"
+          ],
+          "title": "Orientation",
+          "type": "string"
+        },
+        "options": {
+          "$ref": "#/$defs/IkOptions",
+          "default": {
+            "max_iterations": 80,
+            "damping": 0.02,
+            "position_tolerance": 5e-05
+          }
+        },
+        "workspace": {
+          "$ref": "#/$defs/IkWorkspace",
+          "default": {
+            "keepout_cylinders": [],
+            "floor_clearance": null
+          }
+        }
+      },
+      "title": "Ik",
+      "type": "object"
+    },
+    "IkOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "max_iterations": {
+          "default": 80,
+          "minimum": 1,
+          "title": "Max Iterations",
+          "type": "integer"
+        },
+        "damping": {
+          "default": 0.02,
+          "minimum": 0,
+          "title": "Damping",
+          "type": "number"
+        },
+        "position_tolerance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "default": 5e-05,
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Position Tolerance"
+        }
+      },
+      "title": "IkOptions",
+      "type": "object"
+    },
+    "IkWorkspace": {
+      "additionalProperties": false,
+      "properties": {
+        "keepout_cylinders": {
+          "items": {
+            "$ref": "#/$defs/KeepoutCylinder"
+          },
+          "title": "Keepout Cylinders",
+          "type": "array"
+        },
+        "floor_clearance": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor Clearance"
+        }
+      },
+      "title": "IkWorkspace",
+      "type": "object"
+    },
+    "Inertial": {
+      "additionalProperties": false,
+      "properties": {
+        "mass": {
+          "exclusiveMinimum": 0,
+          "title": "Mass",
+          "type": "number"
+        },
+        "com": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Com",
+          "type": "array"
+        }
+      },
+      "required": [
+        "mass"
+      ],
+      "title": "Inertial",
+      "type": "object"
+    },
+    "Joint": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "revolute",
+            "continuous",
+            "prismatic",
+            "fixed"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "parent": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Parent",
+          "type": "string"
+        },
+        "child": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Child",
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": {
+            "xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rpy": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "axis": {
+          "default": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Axis",
+          "type": "array"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Limits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "display": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JointDisplay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hardware": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HardwareMapping"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "parent",
+        "child"
+      ],
+      "title": "Joint",
+      "type": "object"
+    },
+    "JointDisplay": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "enum": [
+                "deg",
+                "rad",
+                "mm",
+                "m"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        }
+      },
+      "title": "JointDisplay",
+      "type": "object"
+    },
+    "KeepoutCylinder": {
+      "additionalProperties": false,
+      "properties": {
+        "center": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Center",
+          "type": "array"
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Radius"
+        },
+        "z_max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Z Max"
+        }
+      },
+      "required": [
+        "center",
+        "radius",
+        "z_max"
+      ],
+      "title": "KeepoutCylinder",
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "lower": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\""
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lower"
+        },
+        "upper": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\""
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upper"
+        },
+        "velocity": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\""
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Velocity"
+        },
+        "acceleration": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\""
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Acceleration"
+        }
+      },
+      "title": "Limits",
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "visuals": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "box": "#/$defs/Box",
+                "cylinder": "#/$defs/Cylinder",
+                "hull": "#/$defs/Hull",
+                "mesh": "#/$defs/Mesh",
+                "sphere": "#/$defs/Sphere"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Box"
+              },
+              {
+                "$ref": "#/$defs/Cylinder"
+              },
+              {
+                "$ref": "#/$defs/Sphere"
+              },
+              {
+                "$ref": "#/$defs/Hull"
+              },
+              {
+                "$ref": "#/$defs/Mesh"
+              }
+            ]
+          },
+          "title": "Visuals",
+          "type": "array"
+        },
+        "collisions": {
+          "description": "Collision-only shapes (in addition to visuals)",
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "box": "#/$defs/Box",
+                "cylinder": "#/$defs/Cylinder",
+                "hull": "#/$defs/Hull",
+                "mesh": "#/$defs/Mesh",
+                "sphere": "#/$defs/Sphere"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Box"
+              },
+              {
+                "$ref": "#/$defs/Cylinder"
+              },
+              {
+                "$ref": "#/$defs/Sphere"
+              },
+              {
+                "$ref": "#/$defs/Hull"
+              },
+              {
+                "$ref": "#/$defs/Mesh"
+              }
+            ]
+          },
+          "title": "Collisions",
+          "type": "array"
+        },
+        "inertial": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Inertial"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Link",
+      "type": "object"
+    },
+    "Material": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "description": "\"#rrggbb\"",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "metalness": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Metalness",
+          "type": "number"
+        },
+        "roughness": {
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Roughness",
+          "type": "number"
+        }
+      },
+      "required": [
+        "color"
+      ],
+      "title": "Material",
+      "type": "object"
+    },
+    "Mesh": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Label shown in the UI and in collisions",
+          "title": "Name"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": {
+            "xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rpy": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "material": {
+          "anyOf": [
+            {
+              "description": "snake_case identifier",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material"
+        },
+        "collide": {
+          "default": true,
+          "description": "Also use this shape for collision checks",
+          "title": "Collide",
+          "type": "boolean"
+        },
+        "shape": {
+          "const": "mesh",
+          "title": "Shape",
+          "type": "string"
+        },
+        "uri": {
+          "title": "Uri",
+          "type": "string"
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                }
+              ],
+              "type": "array"
+            }
+          ],
+          "default": 1.0,
+          "title": "Scale"
+        }
+      },
+      "required": [
+        "shape",
+        "uri"
+      ],
+      "title": "Mesh",
+      "type": "object"
+    },
+    "Origin": {
+      "additionalProperties": false,
+      "properties": {
+        "xyz": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Xyz",
+          "type": "array"
+        },
+        "rpy": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "description": "Roll, pitch, yaw about fixed X, Y, Z (as URDF)",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad|deg)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Radians, or a string like \"90deg\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad|deg)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Radians, or a string like \"90deg\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad|deg)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Radians, or a string like \"90deg\""
+            }
+          ],
+          "title": "Rpy",
+          "type": "array"
+        }
+      },
+      "title": "Origin",
+      "type": "object"
+    },
+    "Sphere": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Label shown in the UI and in collisions",
+          "title": "Name"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": {
+            "xyz": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rpy": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "material": {
+          "anyOf": [
+            {
+              "description": "snake_case identifier",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material"
+        },
+        "collide": {
+          "default": true,
+          "description": "Also use this shape for collision checks",
+          "title": "Collide",
+          "type": "boolean"
+        },
+        "shape": {
+          "const": "sphere",
+          "title": "Shape",
+          "type": "string"
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Radius"
+        }
+      },
+      "required": [
+        "shape",
+        "radius"
+      ],
+      "title": "Sphere",
+      "type": "object"
+    },
+    "TargetRange": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "X",
+          "type": "array"
+        },
+        "y": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Y",
+          "type": "array"
+        },
+        "z": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Z",
+          "type": "array"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "title": "TargetRange",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "robot-description/0.1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "name": {
+      "description": "snake_case identifier",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Name",
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Title"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Description"
+    },
+    "base_link": {
+      "description": "snake_case identifier",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Base Link",
+      "type": "string"
+    },
+    "materials": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "$ref": "#/$defs/Material"
+        }
+      },
+      "propertyNames": {
+        "description": "snake_case identifier"
+      },
+      "title": "Materials",
+      "type": "object"
+    },
+    "links": {
+      "items": {
+        "$ref": "#/$defs/Link"
+      },
+      "minItems": 1,
+      "title": "Links",
+      "type": "array"
+    },
+    "joints": {
+      "items": {
+        "$ref": "#/$defs/Joint"
+      },
+      "title": "Joints",
+      "type": "array"
+    },
+    "end_effectors": {
+      "items": {
+        "$ref": "#/$defs/EndEffector"
+      },
+      "minItems": 1,
+      "title": "End Effectors",
+      "type": "array"
+    },
+    "ik": {
+      "$ref": "#/$defs/Ik",
+      "default": {
+        "solver": "dls",
+        "orientation": "none",
+        "options": {
+          "damping": 0.02,
+          "max_iterations": 80,
+          "position_tolerance": 5e-05
+        },
+        "workspace": {
+          "floor_clearance": null,
+          "keepout_cylinders": []
+        }
+      }
+    },
+    "collision": {
+      "$ref": "#/$defs/Collision",
+      "default": {
+        "ignore_adjacent": true,
+        "ignore_pairs": [],
+        "floor": true
+      }
+    },
+    "display": {
+      "$ref": "#/$defs/Display",
+      "default": {
+        "target_range": null,
+        "default_target": null
+      }
+    },
+    "home": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\""
+        }
+      },
+      "propertyNames": {
+        "description": "snake_case identifier"
+      },
+      "title": "Home",
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema",
+    "name",
+    "base_link",
+    "links",
+    "end_effectors"
+  ],
+  "title": "Robot description 0.1",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sokthearith/Robotic_Simulator/docs/schema/robot-description-0.1.json",
+  "description": "One robot: links, joints, end effectors. See docs/ROBOT_DESCRIPTION.md."
+}

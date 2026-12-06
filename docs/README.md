@@ -36,7 +36,7 @@ Pick the path that fits you.
 | [ARCHITECTURE](ARCHITECTURE.md) | Design | Layers, modules, data flow, extension points |
 | [ROADMAP](ROADMAP.md) | Living | Phases, feature status, open decisions |
 | [PLAN-phase-1.5](PLAN-phase-1.5.md) | Active | Steps, tasks, acceptance tests |
-| [ROBOT_DESCRIPTION](ROBOT_DESCRIPTION.md) | Draft 0.1 | Robot file format |
+| [ROBOT_DESCRIPTION](ROBOT_DESCRIPTION.md) | 0.1, ✅ loader (Phase 1.5 Step 2) | Robot file format |
 | [WEBSOCKET_API](WEBSOCKET_API.md) | Draft | Browser ↔ backend messages |
 | [DEVICE_PROTOCOL](DEVICE_PROTOCOL.md) | Draft | Backend ↔ device messages, framing, faults |
 | [HARDWARE_ABSTRACTION](HARDWARE_ABSTRACTION.md) | Design | Joint API, mapping, firmware interfaces |

@@ -1,0 +1,124 @@
+# 4-DOF SCARA, converted from the v4 prototype (legacy/v4).
+#
+# Frames are Z-up (ADR-0002). Every part below is a v4 part, at the same place;
+# backend/tests/test_robot_conversion.py checks them against the v4 builder.
+# At home the arm points along -Y (v4's +Z, converted).
+schema: robot-description/0.1
+name: scara
+title: "4-DOF SCARA Assembly Robot"
+description: "Two yaw links stacked on a column, a ball-screw quill and a suction-cup tool."
+base_link: base
+
+materials:
+  body:   {color: "#0284c7", roughness: 0.3, metalness: 0.45}
+  cover:  {color: "#e2e8f0", roughness: 0.35, metalness: 0.2}
+  dark:   {color: "#1e293b", roughness: 0.45, metalness: 0.7}
+  chrome: {color: "#f1f5f9", roughness: 0.08, metalness: 0.95}
+  gold:   {color: "#eab308", roughness: 0.3, metalness: 0.6}
+  rubber: {color: "#111827", roughness: 0.9, metalness: 0.0}
+
+links:
+  # Static column and the rear cable duct.
+  - name: base
+    visuals:
+      - {name: base flange, shape: cylinder, radius: 0.17, length: 0.02, origin: {xyz: [0, 0, 0.01]}, material: dark}
+      - {name: column, shape: cylinder, radius_top: 0.1, radius_bottom: 0.115, length: 0.335, origin: {xyz: [0, 0, 0.1875]}, material: body}
+      - {name: cable duct, shape: box, size: [0.1, 0.05, 0.24], origin: {xyz: [0, 0.135, 0.14]}, material: dark}
+      - {name: connector panel, shape: box, size: [0.07, 0.006, 0.06], origin: {xyz: [0, 0.163, 0.07]}, material: cover}
+
+  # Link 1 (lower arm). A hull runs along local +X; yaw -90deg points it along -Y.
+  - name: link1
+    visuals:
+      - {name: link 1, shape: hull, r1: 0.09, r2: 0.07, length: 0.35, thickness: 0.08, origin: {xyz: [0, 0, 0.40], rpy: [0, 0, "-90deg"]}, material: body}
+      - {name: shoulder cap, shape: cylinder, radius: 0.06, length: 0.008, origin: {xyz: [0, 0, 0.444]}, material: cover}
+      - {name: J2 motor, shape: cylinder, radius: 0.045, length: 0.06, origin: {xyz: [0, -0.35, 0.33]}, material: dark}
+
+  # Link 2 (upper arm), stacked above link 1 with a bearing gap.
+  - name: link2
+    visuals:
+      - {name: elbow bearing, shape: cylinder, radius: 0.06, length: 0.013, origin: {xyz: [0, 0, 0.4485]}, material: dark}
+      - name: link 2
+        shape: hull
+        r1: 0.07
+        r2: 0.055
+        length: 0.30
+        thickness: 0.07
+        holes: [{center: [0.30, 0], radius: 0.02}]   # the quill passes through
+        origin: {xyz: [0, 0, 0.49], rpy: [0, 0, "-90deg"]}
+        material: body
+      - {name: link 2 cover, shape: hull, r1: 0.06, r2: 0.045, length: 0.23, thickness: 0.006, origin: {xyz: [0, 0, 0.528], rpy: [0, 0, "-90deg"]}, material: cover}
+      - {name: spline nut housing, shape: cylinder, radius: 0.042, radius_inner: 0.018, length: 0.12, origin: {xyz: [0, -0.30, 0.50]}, material: dark}
+      - {name: J3/J4 motor pack, shape: box, size: [0.06, 0.08, 0.05], origin: {xyz: [0, -0.18, 0.55]}, material: dark}
+
+  # Vertical spline shaft; moves with the Z stroke.
+  - name: quill
+    visuals:
+      - {name: spline shaft, shape: cylinder, radius: 0.016, length: 0.48, origin: {xyz: [0, 0, 0.24]}, material: chrome}
+      - {name: shaft stopper, shape: cylinder, radius: 0.022, length: 0.015, origin: {xyz: [0, 0, 0.4725]}, material: dark}
+
+  # Tool roll: flange, tool body and a suction cup that ends on the TCP.
+  - name: tool
+    visuals:
+      - {name: tool flange, shape: cylinder, radius: 0.03, length: 0.01, origin: {xyz: [0, 0, -0.005]}, material: chrome}
+      - {name: tool body, shape: cylinder, radius: 0.022, length: 0.05, origin: {xyz: [0, 0, -0.035]}, material: dark}
+      - {name: tool roll index, shape: box, size: [0.012, 0.006, 0.03], origin: {xyz: [0.026, 0, -0.035]}, material: gold}
+      - {name: vacuum stem, shape: cylinder, radius: 0.008, length: 0.03, origin: {xyz: [0, 0, -0.075]}, material: chrome}
+      - {name: suction cup, shape: cylinder, radius_top: 0.012, radius_bottom: 0.03, length: 0.03, origin: {xyz: [0, 0, -0.085]}, material: rubber}
+
+joints:
+  - name: base_yaw
+    type: revolute
+    parent: base
+    child: link1
+    axis: [0, 0, 1]
+    limits: {lower: "-135deg", upper: "135deg"}
+    display: {label: "Q1 (Base Yaw)", unit: deg}
+
+  - name: elbow_yaw
+    type: revolute
+    parent: link1
+    child: link2
+    origin: {xyz: [0, -0.35, 0]}      # link 1 length
+    axis: [0, 0, 1]
+    limits: {lower: "-140deg", upper: "140deg"}
+    display: {label: "Q2 (Elbow Yaw)", unit: deg}
+
+  - name: z_stroke
+    type: prismatic
+    parent: link2
+    child: quill
+    origin: {xyz: [0, -0.30, 0.42]}   # link 2 length; tool flange height at 0 stroke
+    axis: [0, 0, -1]                  # positive stroke moves the quill down
+    limits: {lower: "0mm", upper: "300mm"}
+    display: {label: "Q3 (Z Stroke Quill)", unit: mm}
+
+  - name: tool_roll
+    type: revolute
+    parent: quill
+    child: tool
+    axis: [0, 0, 1]
+    limits: {lower: "-180deg", upper: "180deg"}
+    display: {label: "Q4 (Tool Roll)", unit: deg}
+
+end_effectors:
+  - name: suction_cup
+    parent: tool
+    origin: {xyz: [0, 0, -0.10]}      # cup face
+
+ik:
+  solver: scara_analytic
+  orientation: none
+
+collision:
+  ignore_adjacent: false              # v4 checks every pair of different links
+  floor: true
+
+display:
+  target_range: {x: [-0.65, 0.65], y: [-0.65, 0.65], z: [0.02, 0.32]}
+  default_target: [0.26, -0.30, 0.15]
+
+home:
+  base_yaw: 0
+  elbow_yaw: 0
+  z_stroke: "150mm"
+  tool_roll: 0

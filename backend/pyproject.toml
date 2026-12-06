@@ -9,6 +9,8 @@ description = "Describe a robot, simulate it in 3D, connect the real one."
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
     "uvicorn[standard]>=0.30",
 ]
 
@@ -29,6 +31,10 @@ path = "src/robotic_simulator/__init__.py"
 packages = ["src/robotic_simulator"]
 # The built frontend is git-ignored but must ship in the wheel.
 artifacts = ["src/robotic_simulator/web/**"]
+
+[tool.hatch.build.targets.wheel.force-include]
+# The robot files live at the repository root; installed copies find them here.
+"../robots" = "robotic_simulator/robots"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

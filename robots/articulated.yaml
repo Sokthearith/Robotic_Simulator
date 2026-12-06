@@ -1,0 +1,170 @@
+# 6-DOF articulated arm, converted from the v4 prototype (legacy/v4).
+#
+# Frames are Z-up (ADR-0002). Every part below is a v4 part, at the same place;
+# backend/tests/test_robot_conversion.py checks them against the v4 builder.
+# Joint values keep v4's sign convention, which is why the pitch axes point
+# along -Y.
+schema: robot-description/0.1
+name: articulated
+title: "6-DOF Articulated Arm"
+description: "Industrial-style arm with a parallel gripper. Tool-down IK with a pedestal keep-out."
+base_link: base
+
+materials:
+  orange:   {color: "#f97316", roughness: 0.35, metalness: 0.35}
+  graphite: {color: "#1f2937", roughness: 0.45, metalness: 0.6}
+  steel:    {color: "#9ca3af", roughness: 0.25, metalness: 0.9}
+  chrome:   {color: "#e2e8f0", roughness: 0.1, metalness: 0.95}
+
+links:
+  # Static base: floor flange, low pedestal and 8 anchor bolts on a 185 mm circle.
+  - name: base
+    visuals:
+      - {name: floor flange, shape: cylinder, radius: 0.2, length: 0.02, origin: {xyz: [0, 0, 0.01]}, material: graphite}
+      - {name: pedestal, shape: cylinder, radius_top: 0.15, radius_bottom: 0.17, length: 0.04, origin: {xyz: [0, 0, 0.04]}, material: graphite}
+      - {name: anchor bolt, shape: cylinder, radius: 0.009, length: 0.012, segments: 6, origin: {xyz: [0.170918, -0.070796, 0.026]}, material: steel}
+      - {name: anchor bolt, shape: cylinder, radius: 0.009, length: 0.012, segments: 6, origin: {xyz: [0.070796, -0.170918, 0.026]}, material: steel}
+      - {name: anchor bolt, shape: cylinder, radius: 0.009, length: 0.012, segments: 6, origin: {xyz: [-0.070796, -0.170918, 0.026]}, material: steel}
+      - {name: anchor bolt, shape: cylinder, radius: 0.009, length: 0.012, segments: 6, origin: {xyz: [-0.170918, -0.070796, 0.026]}, material: steel}
+      - {name: anchor bolt, shape: cylinder, radius: 0.009, length: 0.012, segments: 6, origin: {xyz: [-0.170918, 0.070796, 0.026]}, material: steel}
+      - {name: anchor bolt, shape: cylinder, radius: 0.009, length: 0.012, segments: 6, origin: {xyz: [-0.070796, 0.170918, 0.026]}, material: steel}
+      - {name: anchor bolt, shape: cylinder, radius: 0.009, length: 0.012, segments: 6, origin: {xyz: [0.070796, 0.170918, 0.026]}, material: steel}
+      - {name: anchor bolt, shape: cylinder, radius: 0.009, length: 0.012, segments: 6, origin: {xyz: [0.170918, 0.070796, 0.026]}, material: steel}
+
+  # Turntable and shoulder yoke. The link frame sits on the shoulder axis.
+  - name: turret
+    visuals:
+      - {name: turntable, shape: cylinder, radius: 0.14, length: 0.03, origin: {xyz: [0, 0, -0.145]}, material: orange}
+      - {name: shoulder yoke upright, shape: box, size: [0.1, 0.025, 0.13], origin: {xyz: [0, 0.085, -0.065]}, material: orange}
+      - {name: shoulder yoke boss, shape: cylinder, radius: 0.05, length: 0.025, origin: {xyz: [0, 0.085, 0], rpy: ["90deg", 0, 0]}, material: orange}
+      - {name: shoulder yoke upright, shape: box, size: [0.1, 0.025, 0.13], origin: {xyz: [0, -0.085, -0.065]}, material: orange}
+      - {name: shoulder yoke boss, shape: cylinder, radius: 0.05, length: 0.025, origin: {xyz: [0, -0.085, 0], rpy: ["90deg", 0, 0]}, material: orange}
+      - {name: J2 motor, shape: cylinder, radius: 0.045, length: 0.07, origin: {xyz: [0, -0.1325, 0], rpy: ["90deg", 0, 0]}, material: graphite}
+      - {name: J2 motor cap, shape: cylinder, radius: 0.03, length: 0.01, origin: {xyz: [0, -0.1725, 0], rpy: ["90deg", 0, 0]}, material: steel}
+      - {name: J2 gearbox cover, shape: cylinder, radius: 0.05, length: 0.02, origin: {xyz: [0, 0.1075, 0], rpy: ["90deg", 0, 0]}, material: graphite}
+
+  # Upper arm: twin side plates, so the forearm can fold between them.
+  # A hull runs along its local +X; rpy turns it upright along the arm.
+  - name: upper_arm
+    visuals:
+      - {name: shoulder hub, shape: cylinder, radius: 0.055, length: 0.135, origin: {rpy: ["90deg", 0, 0]}, material: graphite}
+      - {name: shoulder pin, shape: cylinder, radius: 0.018, length: 0.22, origin: {rpy: ["90deg", 0, 0]}, material: steel, collide: false}
+      - {name: upper arm plate, shape: hull, r1: 0.06, r2: 0.05, length: 0.38, thickness: 0.025, origin: {xyz: [0, 0.055, 0], rpy: ["90deg", "-90deg", 0]}, material: orange}
+      - {name: upper arm plate, shape: hull, r1: 0.06, r2: 0.05, length: 0.38, thickness: 0.025, origin: {xyz: [0, -0.055, 0], rpy: ["90deg", "-90deg", 0]}, material: orange}
+      - {name: upper arm brace, shape: box, size: [0.06, 0.085, 0.12], origin: {xyz: [0, 0, 0.17]}, material: orange}
+      - {name: elbow pin, shape: cylinder, radius: 0.014, length: 0.145, origin: {xyz: [0, 0, 0.38], rpy: ["90deg", 0, 0]}, material: steel, collide: false}
+      - {name: J3 motor, shape: cylinder, radius: 0.04, length: 0.06, origin: {xyz: [0, -0.0975, 0.38], rpy: ["90deg", 0, 0]}, material: graphite}
+      - {name: J3 motor cap, shape: cylinder, radius: 0.026, length: 0.01, origin: {xyz: [0, -0.1325, 0.38], rpy: ["90deg", 0, 0]}, material: steel}
+
+  # Elbow housing: the part of the forearm that does not roll.
+  - name: elbow
+    visuals:
+      - {name: elbow hub, shape: cylinder, radius: 0.05, length: 0.075, origin: {rpy: ["90deg", 0, 0]}, material: graphite}
+      - {name: forearm housing, shape: hull, r1: 0.04, r2: 0.042, length: 0.14, thickness: 0.07, origin: {xyz: [0, 0, -0.08], rpy: ["90deg", "-90deg", 0]}, material: orange}
+      - {name: J4 roll bearing, shape: cylinder, radius: 0.038, length: 0.04, origin: {xyz: [0, 0, 0.08]}, material: graphite}
+
+  # Rolling forearm: tube and wrist fork.
+  - name: forearm
+    visuals:
+      - {name: roll collar, shape: cylinder, radius: 0.038, length: 0.02, origin: {xyz: [0, 0, 0.115]}, material: graphite}
+      - {name: forearm tube, shape: cylinder, radius_top: 0.03, radius_bottom: 0.034, length: 0.13, origin: {xyz: [0, 0, 0.19]}, material: orange}
+      - {name: wrist fork block, shape: box, size: [0.064, 0.088, 0.02], origin: {xyz: [0, 0, 0.265]}, material: orange}
+      - {name: wrist fork plate, shape: hull, r1: 0.032, r2: 0.032, length: 0.05, thickness: 0.014, origin: {xyz: [0, 0.037, 0.27], rpy: ["90deg", "-90deg", 0]}, material: orange}
+      - {name: wrist fork plate, shape: hull, r1: 0.032, r2: 0.032, length: 0.05, thickness: 0.014, origin: {xyz: [0, -0.037, 0.27], rpy: ["90deg", "-90deg", 0]}, material: orange}
+
+  # Wrist pitch body, sitting in the fork with a 2 mm running gap.
+  - name: wrist
+    visuals:
+      - {name: wrist hub, shape: cylinder, radius: 0.028, length: 0.056, origin: {rpy: ["90deg", 0, 0]}, material: graphite}
+      - {name: wrist pin, shape: cylinder, radius: 0.009, length: 0.095, origin: {rpy: ["90deg", 0, 0]}, material: steel, collide: false}
+      - {name: wrist nose, shape: cylinder, radius_top: 0.026, radius_bottom: 0.028, length: 0.045, origin: {xyz: [0, 0, 0.0225]}, material: graphite}
+
+  # Tool flange and parallel gripper; the fingertips end exactly on the TCP.
+  - name: tool
+    visuals:
+      - {name: tool flange, shape: cylinder, radius: 0.03, length: 0.008, origin: {xyz: [0, 0, 0.049]}, material: chrome}
+      - {name: gripper body, shape: box, size: [0.07, 0.035, 0.03], origin: {xyz: [0, 0, 0.068]}, material: graphite}
+      - {name: gripper finger, shape: box, size: [0.012, 0.022, 0.037], origin: {xyz: [-0.017, 0, 0.1015]}, material: steel}
+      - {name: gripper finger, shape: box, size: [0.012, 0.022, 0.037], origin: {xyz: [0.017, 0, 0.1015]}, material: steel}
+
+joints:
+  - name: base_yaw
+    type: revolute
+    parent: base
+    child: turret
+    origin: {xyz: [0, 0, 0.22]}       # shoulder axis height
+    axis: [0, 0, 1]
+    limits: {lower: "-170deg", upper: "170deg"}
+    display: {label: "Q1 (Base Yaw)", unit: deg}
+
+  - name: shoulder_pitch
+    type: revolute
+    parent: turret
+    child: upper_arm
+    axis: [0, -1, 0]
+    limits: {lower: "-60deg", upper: "110deg"}
+    display: {label: "Q2 (Shoulder Pitch)", unit: deg}
+
+  - name: elbow_pitch
+    type: revolute
+    parent: upper_arm
+    child: elbow
+    origin: {xyz: [0, 0, 0.38]}       # upper arm length
+    axis: [0, -1, 0]
+    limits: {lower: "-140deg", upper: "30deg"}
+    display: {label: "Q3 (Elbow Pitch)", unit: deg}
+
+  - name: forearm_roll
+    type: revolute
+    parent: elbow
+    child: forearm
+    axis: [0, 0, 1]
+    limits: {lower: "-170deg", upper: "170deg"}
+    display: {label: "Q4 (Forearm Roll)", unit: deg}
+
+  - name: wrist_pitch
+    type: revolute
+    parent: forearm
+    child: wrist
+    origin: {xyz: [0, 0, 0.32]}       # forearm length
+    axis: [0, -1, 0]
+    limits: {lower: "-110deg", upper: "110deg"}
+    display: {label: "Q5 (Wrist Pitch)", unit: deg}
+
+  - name: tool_roll
+    type: revolute
+    parent: wrist
+    child: tool
+    axis: [0, 0, 1]
+    limits: {lower: "-180deg", upper: "180deg"}
+    display: {label: "Q6 (Tool Roll)", unit: deg}
+
+end_effectors:
+  - name: gripper
+    parent: tool
+    origin: {xyz: [0, 0, 0.12]}       # fingertip centre
+
+ik:
+  solver: dls
+  orientation: tool_down
+  options: {max_iterations: 80, damping: 0.02}
+  workspace:
+    keepout_cylinders:                # pedestal and turntable
+      - {center: [0, 0], radius: 0.24, z_max: 0.18}
+    floor_clearance: 0.02
+
+collision:
+  ignore_adjacent: false              # v4 checks every pair of different links
+  floor: true
+
+display:
+  target_range: {x: [-0.75, 0.75], y: [-0.75, 0.75], z: [0.02, 0.90]}
+  default_target: [0.30, -0.30, 0.20]
+
+home:
+  base_yaw: 0
+  shoulder_pitch: "-10deg"
+  elbow_pitch: "-100deg"
+  forearm_roll: 0
+  wrist_pitch: "-70deg"
+  tool_roll: 0

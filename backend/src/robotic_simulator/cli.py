@@ -12,6 +12,8 @@ import webbrowser
 import uvicorn
 
 REPORT_ENV = "ROBOTIC_SIMULATOR_REPORT"
+# Read by robotic_simulator.model.catalog; set here so --reload workers see it too.
+ROBOTS_ENV = "ROBOTIC_SIMULATOR_ROBOTS"
 
 
 def app_factory():  # noqa: ANN201 - imported by uvicorn as a factory
@@ -53,6 +55,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--report", default=None, help="write the browser self-test report to this JSON file"
     )
+    parser.add_argument(
+        "--robots-dir", default=None, help="folder with the robot files (default: robots/)"
+    )
     args = parser.parse_args(argv)
 
     port = find_free_port(args.host, args.port)
@@ -63,6 +68,8 @@ def main(argv: list[str] | None = None) -> None:
         print(f"[!] Port {args.port} is busy; using {port}. The Vite dev server expects 8000.")
     if args.report:
         os.environ[REPORT_ENV] = os.path.abspath(args.report)
+    if args.robots_dir:
+        os.environ[ROBOTS_ENV] = os.path.abspath(args.robots_dir)
 
     url = f"http://localhost:{port}"
     print("\n" + "=" * 70)

@@ -8,9 +8,16 @@ const backendCmd = process.env.ROBOTIC_SIMULATOR_CMD ?? 'robotic-simulator';
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 300_000,
-  // The v4 backend engines are shared by all clients until Phase 1.5 Step 5,
-  // so tests run one at a time to keep IK results deterministic.
+  // The v4 backend engines are shared by all clients and keep their last pose
+  // until Phase 1.5 Step 5. The self-test must start from a fresh backend (as
+  // v4's did), so it runs first and alone; the other tests run after it.
+  // Locally, a backend you already have running is reused: restart it if the
+  // self-test reports different IK errors.
   workers: 1,
+  projects: [
+    { name: 'selftest', testMatch: 'selftest.spec.ts' },
+    { name: 'app', testIgnore: 'selftest.spec.ts', dependencies: ['selftest'] },
+  ],
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: 'http://localhost:5173',

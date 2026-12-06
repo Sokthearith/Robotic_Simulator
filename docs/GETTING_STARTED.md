@@ -122,6 +122,12 @@ end_effectors:
 Save it as `robots/my_first_arm.yaml`, reload the app, and pick it from the
 robot menu. That's it: sliders, IK and paths work automatically.
 
+> ✅ **Already works today:** checking your file. With the app running, open
+> <http://localhost:8000/api/robots/my_first_arm>. You'll see either the
+> loaded robot, or a list of problems with line numbers and hints, like
+> `robots/my_first_arm.yaml:24: joint 'elbow': child 'forarm' is not a link (did you mean 'forearm'?)`.
+> 📋 Picking it in the robot menu arrives later in Phase 1.5.
+
 The full format is in [ROBOT_DESCRIPTION.md](ROBOT_DESCRIPTION.md).
 
 ### Connect real hardware · 📋 Phase 3
