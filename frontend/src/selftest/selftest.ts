@@ -1,9 +1,13 @@
 /**
- * Browser self-test (open `/?selftest=1`), ported unchanged from v4:
+ * Browser self-test (open `/?selftest=1`), ported from v4:
  *
- * 1. Drawn TCP vs backend FK at 60 random joint states.
- * 2. Joint-space interference sweep over a fixed grid.
+ * 1. Drawn TCP vs backend FK at 60 random joint states within the limits.
+ * 2. Joint-space interference sweep: the home pose, then every pose of the
+ *    sweep grid.
  * 3. Interference and IK error along the three auto paths (180 samples each).
+ *
+ * Since Phase 1.5 Step 3 the robot is drawn by the generic builder, and the
+ * joint limits, home pose and sweep grid come from the robot description.
  *
  * The report is posted to `/api/report` (when the backend runs with
  * `--report`) and exposed as `window.__selftestReport` for Playwright, which
@@ -15,6 +19,7 @@ import { ROBOT_TYPES } from '../api/messages';
 import { postReport, solveFk, solveIk } from '../api/rest';
 import type { App } from '../app/controller';
 import { PATH_TYPES, pathTarget } from '../app/paths';
+import { fromSi, jointRange } from '../robots/description';
 
 export interface PathReport {
   samples: number;
@@ -45,16 +50,6 @@ declare global {
   }
 }
 
-function linspace(a: number, b: number, n: number): number[] {
-  return Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
-}
-
-/** The v4 sweep grids. Moved into the robot description in Phase 1.5 Step 3. */
-const SWEEP_GRID: Record<RobotType, number[][]> = {
-  articulated: [[0], linspace(-60, 110, 9), linspace(-140, 30, 9), [-90, 0, 45, 90], linspace(-110, 110, 9), [0, 90]],
-  scara: [[-135, -45, 0, 90, 135], linspace(-140, 140, 15), linspace(0, 300, 7), [0, 90]],
-};
-
 export async function runSelfTest(app: App): Promise<SelfTestReport> {
   app.mode = 'selftest';
   const out = app.ui.selftestOutput;
@@ -63,7 +58,8 @@ export async function runSelfTest(app: App): Promise<SelfTestReport> {
 
   for (const robot of ROBOT_TYPES) {
     app.setRobot(robot, false);
-    const cfg = app.cfg[robot];
+    const { rig } = app;
+    const { model, joints } = rig;
     const R: RobotReport = {
       parts: app.checker.parts.length,
       fk_samples: 0,
@@ -76,30 +72,32 @@ export async function runSelfTest(app: App): Promise<SelfTestReport> {
     // 1) Drawn TCP vs backend FK at random joint states
     const p = new THREE.Vector3();
     for (let k = 0; k < 60; k++) {
-      const q = cfg.joints.map((j) => j.min + Math.random() * (j.max - j.min));
-      app.jointValues = q;
-      app.updateMesh();
-      app.rig.root.updateMatrixWorld(true);
-      app.rig.tcp.getWorldPosition(p);
-      const res = await solveFk({ robot_type: robot, q });
+      const q = joints.map((j) => {
+        const [lo, hi] = jointRange(j);
+        return lo + Math.random() * (hi - lo);
+      });
+      rig.setJointPositions(q);
+      rig.root.updateMatrixWorld(true);
+      rig.tcp.getWorldPosition(p);
+      // The legacy /api/fk takes UI units (degrees / mm).
+      const res = await solveFk({ robot_type: robot, q: fromSi(joints, q) });
       const d = Math.hypot(p.x - res.ee_pos.x, p.y - res.ee_pos.y, p.z - res.ee_pos.z) * 1000;
       R.fk_max_dev_mm = Math.max(R.fk_max_dev_mm, d);
       R.fk_samples++;
     }
 
-    // 2) Joint-space sweep: home pose + grid
-    const grid = SWEEP_GRID[robot];
-    app.jointValues = [...cfg.home];
-    app.updateMesh();
+    // 2) Joint-space sweep: home pose + grid (SI, in joint order)
+    const grid = model.collision.sweep;
+    rig.setJointPositions(model.home);
     R.home_hits = app.checker.check().hits.map((h) => `${h.a} <-> ${h.b}`);
     const idx = grid.map(() => 0);
     let done = false;
     while (!done) {
-      app.jointValues = idx.map((v, i) => grid[i]![v]!);
-      app.updateMesh();
+      const q = idx.map((v, i) => grid[i]![v]!);
+      rig.setJointPositions(q);
       for (const h of app.checker.check().hits) {
         const key = `${h.a} <-> ${h.b}`;
-        R.sweep_hits[key] ??= { bodies: h.bodies, count: 0, example: app.jointValues.map((v) => Math.round(v)) };
+        R.sweep_hits[key] ??= { bodies: h.bodies, count: 0, example: fromSi(joints, q).map((v) => Math.round(v)) };
         R.sweep_hits[key].count++;
       }
       R.sweep_poses++;

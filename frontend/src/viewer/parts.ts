@@ -78,6 +78,16 @@ export class PartBuilder {
     return this.place(new THREE.Mesh(geo, mat), parent, body, name, shape, pos, rot, opts);
   }
 
+  sphere(
+    parent: THREE.Object3D, body: string, name: string, mat: THREE.Material,
+    r: number,
+    pos: Vec3Tuple = [0, 0, 0], rot: Euler3 = NO_ROT, opts: PartOptions = {},
+  ): THREE.Mesh {
+    const shape: PartShape = { type: 'sphere', r };
+    const geo = new THREE.SphereGeometry(r, opts.segments || 32, Math.max(8, Math.round((opts.segments || 32) * 0.75)));
+    return this.place(new THREE.Mesh(geo, mat), parent, body, name, shape, pos, rot, opts);
+  }
+
   /** Rounded, tapered link plate: outline in local XY (along +Y), extruded along Z. */
   hull(
     parent: THREE.Object3D, body: string, name: string, mat: THREE.Material,

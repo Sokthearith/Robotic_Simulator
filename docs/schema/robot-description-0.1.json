@@ -143,6 +143,38 @@
           "default": true,
           "title": "Floor",
           "type": "boolean"
+        },
+        "sweep": {
+          "description": "Joint values the self-test's interference sweep tries, per joint: a list, or {steps: n}. Joints not listed get 5 steps",
+          "patternProperties": {
+            "^[a-z][a-z0-9_]*$": {
+              "anyOf": [
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\""
+                  },
+                  "type": "array"
+                },
+                {
+                  "$ref": "#/$defs/SweepSteps"
+                }
+              ]
+            }
+          },
+          "propertyNames": {
+            "description": "snake_case identifier"
+          },
+          "title": "Sweep",
+          "type": "object"
         }
       },
       "title": "Collision",
@@ -1572,6 +1604,22 @@
       "title": "Sphere",
       "type": "object"
     },
+    "SweepSteps": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "description": "Evenly spaced values from limits.lower to limits.upper",
+          "minimum": 2,
+          "title": "Steps",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "title": "SweepSteps",
+      "type": "object"
+    },
     "TargetRange": {
       "additionalProperties": false,
       "properties": {
@@ -1780,7 +1828,8 @@
       "default": {
         "ignore_adjacent": true,
         "ignore_pairs": [],
-        "floor": true
+        "floor": true,
+        "sweep": {}
       }
     },
     "display": {

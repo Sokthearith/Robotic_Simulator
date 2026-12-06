@@ -156,6 +156,13 @@ ik:
 collision:
   ignore_adjacent: false              # v4 checks every pair of different links
   floor: true
+  sweep:                              # the v4 self-test grid: 5,832 poses
+    base_yaw: [0]                     # every yaw looks the same to the arm
+    shoulder_pitch: {steps: 9}
+    elbow_pitch: {steps: 9}
+    forearm_roll: ["-90deg", 0, "45deg", "90deg"]
+    wrist_pitch: {steps: 9}
+    tool_roll: [0, "90deg"]
 
 display:
   target_range: {x: [-0.75, 0.75], y: [-0.75, 0.75], z: [0.02, 0.90]}

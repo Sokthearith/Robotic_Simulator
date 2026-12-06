@@ -259,6 +259,24 @@ def _show(value: float, joint_type: str) -> str:
     return f"{math.degrees(value):g}deg"
 
 
+DEFAULT_SWEEP_STEPS = 5
+"""Self-test sweep values for a joint that ``collision.sweep`` doesn't list."""
+
+
+def _sweep_steps(joint: m.Joint, n: int) -> tuple[float, ...]:
+    """``n`` evenly spaced values over the joint's range, ends included.
+
+    A continuous joint wraps around, so its values are spaced over one turn
+    without repeating -π at +π.
+    """
+    if joint.type == "continuous":
+        return tuple(-math.pi + 2 * math.pi * i / n for i in range(n))
+    lo, hi = joint.limits.lower, joint.limits.upper
+    if lo is None or hi is None:  # already reported as a problem
+        return (0.0,)
+    return tuple(lo + (hi - lo) * i / (n - 1) for i in range(n))
+
+
 class _Builder:
     def __init__(self, parsed: s.RobotFile, doc: YamlDocument, filename: str) -> None:
         self.f = parsed
@@ -298,7 +316,7 @@ class _Builder:
         )
         home = self.home(joints)
         ik = self.ik()
-        collision = self.collision(link_names)
+        collision = self.collision(link_names, joints)
         display = self.display()
         return m.RobotModel(
             name=f.name,
@@ -619,7 +637,7 @@ class _Builder:
             floor_clearance=ik.workspace.floor_clearance,
         )
 
-    def collision(self, link_names: list[str]) -> m.CollisionConfig:
+    def collision(self, link_names: list[str], joints: tuple[m.Joint, ...]) -> m.CollisionConfig:
         c = self.f.collision
         for k, pair in enumerate(c.ignore_pairs):
             for n, name in enumerate(pair):
@@ -628,6 +646,49 @@ class _Builder:
             ignore_adjacent=c.ignore_adjacent,
             ignore_pairs=tuple(tuple(p) for p in c.ignore_pairs),  # type: ignore[misc]
             floor=c.floor,
+            sweep=self.sweep(joints),
+        )
+
+    def sweep(self, joints: tuple[m.Joint, ...]) -> tuple[tuple[float, ...], ...]:
+        """The self-test sweep values per moving joint; ``DEFAULT_SWEEP_STEPS`` if not listed."""
+        moving = {j.name: j for j in joints if j.moves}
+        fixed = {j.name for j in joints if not j.moves}
+        listed: dict[str, tuple[float, ...]] = {}
+        for name, spec in self.f.collision.sweep.items():
+            path: DataPath = ("collision", "sweep", name)
+            if name not in moving:
+                why = (
+                    "is fixed, so it has no value"
+                    if name in fixed
+                    else "is not a moving joint" + did_you_mean(name, moving)
+                )
+                self.error(path, f"collision.sweep: '{name}' {why}")
+                continue
+            joint = moving[name]
+            if isinstance(spec, s.SweepSteps):
+                listed[name] = _sweep_steps(joint, spec.steps)
+                continue
+            if not spec:
+                self.error(
+                    path, f"collision.sweep: give '{name}' at least one value, or {{steps: n}}"
+                )
+                continue
+            values = []
+            lo, hi = joint.limits.lower, joint.limits.upper
+            for k, raw in enumerate(spec):
+                value = self.quantity(raw, self.kinds(joint.type)[0], (*path, k))
+                if value is None:
+                    continue
+                if lo is not None and hi is not None and not lo - 1e-12 <= value <= hi + 1e-12:
+                    self.error(
+                        (*path, k),
+                        f"{raw} is outside the limits of '{name}'"
+                        f" ({_show(lo, joint.type)} .. {_show(hi, joint.type)})",
+                    )
+                values.append(value)
+            listed[name] = tuple(values)
+        return tuple(
+            listed.get(j.name) or _sweep_steps(j, DEFAULT_SWEEP_STEPS) for j in moving.values()
         )
 
     def display(self) -> m.DisplayConfig:

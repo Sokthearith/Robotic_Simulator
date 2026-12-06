@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ROBOT_TYPES } from '../../src/api/messages';
 import { InterferenceChecker } from '../../src/collision/interference';
-import { buildRobot } from '../../src/robots';
+import { buildLegacyRobot } from '../../src/robots';
 import { golden } from './golden';
 
 // Collision part counts in the v4 self-test report.
@@ -10,7 +10,7 @@ const V4_PARTS = { articulated: 38, scara: 19 } as const;
 
 describe.each(ROBOT_TYPES)('legacy %s rig', (robot) => {
   const cfg = golden.geometry;
-  const rig = buildRobot(robot, cfg);
+  const rig = buildLegacyRobot(robot, cfg);
 
   it('has the same collision parts as v4', () => {
     expect(new InterferenceChecker(rig.root).parts.length).toBe(V4_PARTS[robot]);

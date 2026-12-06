@@ -1,8 +1,10 @@
 # Robot Description Format, `robot-description/0.1`
 
 > Status: ✅ **implemented** (Phase 1.5 Step 2): files load, are checked, and are
-> served by `GET /api/robots/{name}`. 🟡 The viewer and kinematics still use
-> the v4 code until Steps 3 and 4. Decision record:
+> served by `GET /api/robots/{name}`. ✅ The viewer draws robots from the
+> served model (Step 3, `frontend/src/viewer/buildRobot.ts`), and its
+> interference highlight follows the `collision` block (§8). 🟡 Kinematics
+> still use the v4 code until Steps 3 and 4. Decision record:
 > [ADR-0003](adr/0003-robot-description-format.md).
 >
 > **Editor support:** the JSON Schema is
@@ -216,7 +218,16 @@ collision:
   ignore_pairs:               # in addition to the defaults
     - [link1, link3]
   floor: true                 # check against the z = 0 plane
+  sweep:                      # optional: joint values the self-test's interference sweep tries
+    q1: ["-90deg", 0, "90deg"]  # a list of values (units allowed, within the limits)
+    q2: {steps: 9}              # or evenly spaced values from lower to upper, ends included
 ```
+
+**Sweep:** the browser self-test (`/?selftest=1`) poses the robot at every
+combination of these values and counts interferences. Joints not listed get
+5 steps (a continuous joint: 5 values over one turn). The served model always
+has `collision.sweep` as one SI list per moving joint, in `joint_order`. The
+v4 robots list v4's own grids, so their counts match the v4 report.
 
 **Defaults:** shapes within the same link are never checked against each
 other. Pairs of links connected directly by a joint are skipped too, unless

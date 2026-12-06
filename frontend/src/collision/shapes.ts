@@ -47,7 +47,13 @@ export interface HullShape {
   samples?: Float32Array;
 }
 
-export type PartShape = BoxShape | CylShape | HullShape;
+export interface SphereShape {
+  type: 'sphere';
+  r: number;
+  samples?: Float32Array;
+}
+
+export type PartShape = BoxShape | CylShape | HullShape | SphereShape;
 
 /** Tangent hull of circle r1 at (0,0) and circle r2 at (0,L) in the XY plane. */
 export function hullShape(r1: number, r2: number, L: number): THREE.Shape {
@@ -102,6 +108,7 @@ export function insideShape(s: PartShape, x: number, y: number, z: number, tol: 
     if (s.rInner && rr <= s.rInner + tol) return false;
     return rr < r - tol;
   }
+  if (s.type === 'sphere') return Math.hypot(x, y, z) < s.r - tol;
   if (Math.abs(z) >= s.hz - tol) return false;
   return inHull2D(s, x, y, tol);
 }
@@ -156,6 +163,23 @@ export function sampleShape(s: PartShape): Float32Array {
     ] as const) {
       const r0 = s.rInner || 0;
       for (const f of [0, 0.33, 0.66]) ring(y, r0 + (r - r0) * f);
+    }
+  } else if (s.type === 'sphere') {
+    // Rings of latitude, spaced about SAMPLE_STEP apart along the surface.
+    const nLat = Math.max(4, Math.ceil((Math.PI * s.r) / SAMPLE_STEP));
+    for (let i = 0; i <= nLat; i++) {
+      const phi = (Math.PI * i) / nLat;
+      const y = s.r * Math.cos(phi);
+      const rr = s.r * Math.sin(phi);
+      if (rr <= 1e-6) {
+        pts.push(0, y, 0);
+        continue;
+      }
+      const na = Math.max(6, Math.ceil((2 * Math.PI * rr) / SAMPLE_STEP));
+      for (let k = 0; k < na; k++) {
+        const t = (2 * Math.PI * k) / na;
+        pts.push(rr * Math.cos(t), y, rr * Math.sin(t));
+      }
     }
   } else {
     const nz = count(2 * s.hz);

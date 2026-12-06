@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import type { RobotType } from '../../src/api/messages';
 import type { PartData } from '../../src/collision/interference';
-import { buildRobot } from '../../src/robots';
+import { buildLegacyRobot } from '../../src/robots';
 import { golden } from './golden';
 
 // UI units, as in v4: degrees, and millimetres for the SCARA stroke.
@@ -50,6 +50,7 @@ function shapeOf(mesh: THREE.Mesh, data: PartData) {
       segments: geo.parameters.radialSegments,
     };
   }
+  if (s.type === 'sphere') return { type: 'sphere', radius: s.r }; // v4 has none
   return {
     type: 'hull',
     r1: s.r1,
@@ -61,7 +62,7 @@ function shapeOf(mesh: THREE.Mesh, data: PartData) {
 }
 
 function snapshot(robot: RobotType) {
-  const rig = buildRobot(robot, golden.geometry);
+  const rig = buildLegacyRobot(robot, golden.geometry);
   const meshes: { mesh: THREE.Mesh; data: PartData }[] = [];
   rig.root.traverse((o) => {
     const data = o.userData as Partial<PartData>;

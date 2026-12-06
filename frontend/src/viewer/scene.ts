@@ -3,8 +3,9 @@
  * target marker, reach marker and the TCP trail. The robot is added with
  * `setRobot`.
  *
- * Still the v4 Y-up world in Phase 1.5 Step 1. From Step 2 the robot is Z-up
- * and a single root rotation here maps it to three.js Y-up (ADR-0002).
+ * The scene is three.js Y-up. Robots are built Z-up by `buildRobot.ts`, whose
+ * root carries the single rotation to Y-up (ADR-0002). The target, reach
+ * marker and trail still use the v4 Y-up world until Phase 1.5 Step 5.
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';

@@ -1,0 +1,1432 @@
+{
+ "schema": "robot-description/0.1",
+ "name": "articulated",
+ "title": "6-DOF Articulated Arm",
+ "description": "Industrial-style arm with a parallel gripper. Tool-down IK with a pedestal keep-out.",
+ "base_link": "base",
+ "materials": {
+  "orange": {
+   "color": "#f97316",
+   "metalness": 0.35,
+   "roughness": 0.35
+  },
+  "graphite": {
+   "color": "#1f2937",
+   "metalness": 0.6,
+   "roughness": 0.45
+  },
+  "steel": {
+   "color": "#9ca3af",
+   "metalness": 0.9,
+   "roughness": 0.25
+  },
+  "chrome": {
+   "color": "#e2e8f0",
+   "metalness": 0.95,
+   "roughness": 0.1
+  }
+ },
+ "links": [
+  {
+   "name": "base",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.2,
+      "radius_bottom": 0.2,
+      "length": 0.02,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.01
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "floor flange",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.15,
+      "radius_bottom": 0.17,
+      "length": 0.04,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.04
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "pedestal",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.012,
+      "radius_inner": 0.0,
+      "segments": 6
+     },
+     "origin": {
+      "xyz": [
+       0.170918,
+       -0.070796,
+       0.026
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "anchor bolt",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.012,
+      "radius_inner": 0.0,
+      "segments": 6
+     },
+     "origin": {
+      "xyz": [
+       0.070796,
+       -0.170918,
+       0.026
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "anchor bolt",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.012,
+      "radius_inner": 0.0,
+      "segments": 6
+     },
+     "origin": {
+      "xyz": [
+       -0.070796,
+       -0.170918,
+       0.026
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "anchor bolt",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.012,
+      "radius_inner": 0.0,
+      "segments": 6
+     },
+     "origin": {
+      "xyz": [
+       -0.170918,
+       -0.070796,
+       0.026
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "anchor bolt",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.012,
+      "radius_inner": 0.0,
+      "segments": 6
+     },
+     "origin": {
+      "xyz": [
+       -0.170918,
+       0.070796,
+       0.026
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "anchor bolt",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.012,
+      "radius_inner": 0.0,
+      "segments": 6
+     },
+     "origin": {
+      "xyz": [
+       -0.070796,
+       0.170918,
+       0.026
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "anchor bolt",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.012,
+      "radius_inner": 0.0,
+      "segments": 6
+     },
+     "origin": {
+      "xyz": [
+       0.070796,
+       0.170918,
+       0.026
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "anchor bolt",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.012,
+      "radius_inner": 0.0,
+      "segments": 6
+     },
+     "origin": {
+      "xyz": [
+       0.170918,
+       0.070796,
+       0.026
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "anchor bolt",
+     "material": "steel",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "turret",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.14,
+      "radius_bottom": 0.14,
+      "length": 0.03,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       -0.145
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "turntable",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.1,
+       0.025,
+       0.13
+      ]
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.085,
+       -0.065
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "shoulder yoke upright",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.05,
+      "radius_bottom": 0.05,
+      "length": 0.025,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.085,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "shoulder yoke boss",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.1,
+       0.025,
+       0.13
+      ]
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       -0.085,
+       -0.065
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "shoulder yoke upright",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.05,
+      "radius_bottom": 0.05,
+      "length": 0.025,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       -0.085,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "shoulder yoke boss",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.045,
+      "radius_bottom": 0.045,
+      "length": 0.07,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       -0.1325,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "J2 motor",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.03,
+      "radius_bottom": 0.03,
+      "length": 0.01,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       -0.1725,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "J2 motor cap",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.05,
+      "radius_bottom": 0.05,
+      "length": 0.02,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.1075,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "J2 gearbox cover",
+     "material": "graphite",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "upper_arm",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.055,
+      "radius_bottom": 0.055,
+      "length": 0.135,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "shoulder hub",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.018,
+      "radius_bottom": 0.018,
+      "length": 0.22,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "shoulder pin",
+     "material": "steel",
+     "collide": false
+    },
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.06,
+      "r2": 0.05,
+      "length": 0.38,
+      "thickness": 0.025,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.055,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       -1.5707963267948966,
+       0.0
+      ]
+     },
+     "name": "upper arm plate",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.06,
+      "r2": 0.05,
+      "length": 0.38,
+      "thickness": 0.025,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       -0.055,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       -1.5707963267948966,
+       0.0
+      ]
+     },
+     "name": "upper arm plate",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.06,
+       0.085,
+       0.12
+      ]
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.17
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "upper arm brace",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.014,
+      "radius_bottom": 0.014,
+      "length": 0.145,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.38
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "elbow pin",
+     "material": "steel",
+     "collide": false
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.04,
+      "radius_bottom": 0.04,
+      "length": 0.06,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       -0.0975,
+       0.38
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "J3 motor",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.026,
+      "radius_bottom": 0.026,
+      "length": 0.01,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       -0.1325,
+       0.38
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "J3 motor cap",
+     "material": "steel",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "elbow",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.05,
+      "radius_bottom": 0.05,
+      "length": 0.075,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "elbow hub",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.04,
+      "r2": 0.042,
+      "length": 0.14,
+      "thickness": 0.07,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       -0.08
+      ],
+      "rpy": [
+       1.5707963267948966,
+       -1.5707963267948966,
+       0.0
+      ]
+     },
+     "name": "forearm housing",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.038,
+      "radius_bottom": 0.038,
+      "length": 0.04,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.08
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "J4 roll bearing",
+     "material": "graphite",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "forearm",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.038,
+      "radius_bottom": 0.038,
+      "length": 0.02,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.115
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "roll collar",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.03,
+      "radius_bottom": 0.034,
+      "length": 0.13,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.19
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "forearm tube",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.064,
+       0.088,
+       0.02
+      ]
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.265
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "wrist fork block",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.032,
+      "r2": 0.032,
+      "length": 0.05,
+      "thickness": 0.014,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.037,
+       0.27
+      ],
+      "rpy": [
+       1.5707963267948966,
+       -1.5707963267948966,
+       0.0
+      ]
+     },
+     "name": "wrist fork plate",
+     "material": "orange",
+     "collide": true
+    },
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.032,
+      "r2": 0.032,
+      "length": 0.05,
+      "thickness": 0.014,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       -0.037,
+       0.27
+      ],
+      "rpy": [
+       1.5707963267948966,
+       -1.5707963267948966,
+       0.0
+      ]
+     },
+     "name": "wrist fork plate",
+     "material": "orange",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "wrist",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.028,
+      "radius_bottom": 0.028,
+      "length": 0.056,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "wrist hub",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.009,
+      "radius_bottom": 0.009,
+      "length": 0.095,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       1.5707963267948966,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "wrist pin",
+     "material": "steel",
+     "collide": false
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.026,
+      "radius_bottom": 0.028,
+      "length": 0.045,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0225
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "wrist nose",
+     "material": "graphite",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "tool",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.03,
+      "radius_bottom": 0.03,
+      "length": 0.008,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.049
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "tool flange",
+     "material": "chrome",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.07,
+       0.035,
+       0.03
+      ]
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.068
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "gripper body",
+     "material": "graphite",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.012,
+       0.022,
+       0.037
+      ]
+     },
+     "origin": {
+      "xyz": [
+       -0.017,
+       0.0,
+       0.1015
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "gripper finger",
+     "material": "steel",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.012,
+       0.022,
+       0.037
+      ]
+     },
+     "origin": {
+      "xyz": [
+       0.017,
+       0.0,
+       0.1015
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "gripper finger",
+     "material": "steel",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  }
+ ],
+ "joints": [
+  {
+   "name": "base_yaw",
+   "type": "revolute",
+   "parent": "base",
+   "child": "turret",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.22
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limits": {
+    "lower": -2.9670597283903604,
+    "upper": 2.9670597283903604,
+    "velocity": null,
+    "acceleration": null
+   },
+   "label": "Q1 (Base Yaw)",
+   "display_unit": "deg",
+   "hardware": null
+  },
+  {
+   "name": "shoulder_pitch",
+   "type": "revolute",
+   "parent": "turret",
+   "child": "upper_arm",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "limits": {
+    "lower": -1.0471975511965976,
+    "upper": 1.9198621771937625,
+    "velocity": null,
+    "acceleration": null
+   },
+   "label": "Q2 (Shoulder Pitch)",
+   "display_unit": "deg",
+   "hardware": null
+  },
+  {
+   "name": "elbow_pitch",
+   "type": "revolute",
+   "parent": "upper_arm",
+   "child": "elbow",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.38
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "limits": {
+    "lower": -2.443460952792061,
+    "upper": 0.5235987755982988,
+    "velocity": null,
+    "acceleration": null
+   },
+   "label": "Q3 (Elbow Pitch)",
+   "display_unit": "deg",
+   "hardware": null
+  },
+  {
+   "name": "forearm_roll",
+   "type": "revolute",
+   "parent": "elbow",
+   "child": "forearm",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limits": {
+    "lower": -2.9670597283903604,
+    "upper": 2.9670597283903604,
+    "velocity": null,
+    "acceleration": null
+   },
+   "label": "Q4 (Forearm Roll)",
+   "display_unit": "deg",
+   "hardware": null
+  },
+  {
+   "name": "wrist_pitch",
+   "type": "revolute",
+   "parent": "forearm",
+   "child": "wrist",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.32
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "limits": {
+    "lower": -1.9198621771937625,
+    "upper": 1.9198621771937625,
+    "velocity": null,
+    "acceleration": null
+   },
+   "label": "Q5 (Wrist Pitch)",
+   "display_unit": "deg",
+   "hardware": null
+  },
+  {
+   "name": "tool_roll",
+   "type": "revolute",
+   "parent": "wrist",
+   "child": "tool",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limits": {
+    "lower": -3.141592653589793,
+    "upper": 3.141592653589793,
+    "velocity": null,
+    "acceleration": null
+   },
+   "label": "Q6 (Tool Roll)",
+   "display_unit": "deg",
+   "hardware": null
+  }
+ ],
+ "end_effectors": [
+  {
+   "name": "gripper",
+   "parent": "tool",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.12
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "home": [
+  0.0,
+  -0.17453292519943295,
+  -1.7453292519943295,
+  0.0,
+  -1.2217304763960306,
+  0.0
+ ],
+ "ik": {
+  "solver": "dls",
+  "orientation": "tool_down",
+  "max_iterations": 80,
+  "damping": 0.02,
+  "position_tolerance": 5e-05,
+  "keepout_cylinders": [
+   {
+    "center": [
+     0.0,
+     0.0
+    ],
+    "radius": 0.24,
+    "z_max": 0.18
+   }
+  ],
+  "floor_clearance": 0.02
+ },
+ "collision": {
+  "ignore_adjacent": false,
+  "ignore_pairs": [],
+  "floor": true,
+  "sweep": [
+   [
+    0.0
+   ],
+   [
+    -1.0471975511965976,
+    -0.6763150851478026,
+    -0.30543261909900754,
+    0.0654498469497875,
+    0.43633231299858255,
+    0.8072147790473776,
+    1.1780972450961726,
+    1.5489797111449677,
+    1.9198621771937627
+   ],
+   [
+    -2.443460952792061,
+    -2.072578486743266,
+    -1.7016960206944711,
+    -1.3308135546456763,
+    -0.9599310885968813,
+    -0.5890486225480862,
+    -0.21816615649929139,
+    0.15271630954950366,
+    0.5235987755982987
+   ],
+   [
+    -1.5707963267948966,
+    0.0,
+    0.7853981633974483,
+    1.5707963267948966
+   ],
+   [
+    -1.9198621771937625,
+    -1.439896632895322,
+    -0.9599310885968813,
+    -0.4799655442984405,
+    0.0,
+    0.4799655442984405,
+    0.9599310885968815,
+    1.439896632895322,
+    1.9198621771937625
+   ],
+   [
+    0.0,
+    1.5707963267948966
+   ]
+  ]
+ },
+ "display": {
+  "target_range": {
+   "x": [
+    -0.75,
+    0.75
+   ],
+   "y": [
+    -0.75,
+    0.75
+   ],
+   "z": [
+    0.02,
+    0.9
+   ]
+  },
+  "default_target": [
+   0.3,
+   -0.3,
+   0.2
+  ]
+ },
+ "joint_order": [
+  "base_yaw",
+  "shoulder_pitch",
+  "elbow_pitch",
+  "forearm_roll",
+  "wrist_pitch",
+  "tool_roll"
+ ]
+}

@@ -203,12 +203,23 @@ class Ik(Strict):
     workspace: IkWorkspace = IkWorkspace()
 
 
+class SweepSteps(Strict):
+    steps: int = Field(ge=2, description="Evenly spaced values from limits.lower to limits.upper")
+
+
 class Collision(Strict):
     ignore_adjacent: bool = Field(
         default=True, description="Skip pairs of links joined directly by a joint"
     )
     ignore_pairs: list[tuple[Name, Name]] = Field(default_factory=list)
     floor: bool = True
+    sweep: dict[Name, list[JointQuantity] | SweepSteps] = Field(
+        default_factory=dict,
+        description=(
+            "Joint values the self-test's interference sweep tries, per joint: a list,"
+            " or {steps: n}. Joints not listed get 5 steps"
+        ),
+    )
 
 
 class TargetRange(Strict):

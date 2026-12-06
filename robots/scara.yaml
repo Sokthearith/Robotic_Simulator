@@ -112,6 +112,11 @@ ik:
 collision:
   ignore_adjacent: false              # v4 checks every pair of different links
   floor: true
+  sweep:                              # the v4 self-test grid: 1,050 poses
+    base_yaw: ["-135deg", "-45deg", 0, "90deg", "135deg"]
+    elbow_yaw: {steps: 15}
+    z_stroke: {steps: 7}
+    tool_roll: [0, "90deg"]
 
 display:
   target_range: {x: [-0.65, 0.65], y: [-0.65, 0.65], z: [0.02, 0.32]}

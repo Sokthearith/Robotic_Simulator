@@ -8,10 +8,12 @@
 import type { LegacyConfig, RobotType, Vec3Json } from '../api/messages';
 import { solveFk, solveIk } from '../api/rest';
 import { InterferenceChecker } from '../collision/interference';
-import { buildRobot } from '../robots';
-import type { RobotRig } from '../robots/types';
+import type { RobotModelJson } from '../robots/description';
+import { checkerOptions } from '../robots/description';
+import type { ModelRig } from '../robots/types';
 import type { Mode } from '../ui/panels';
 import { Ui } from '../ui/panels';
+import { buildRobot } from '../viewer/buildRobot';
 import { Viewer } from '../viewer/scene';
 import type { PathType } from './paths';
 import { pathTarget } from './paths';
@@ -28,7 +30,7 @@ export class App {
   autoPathTime = 0;
   target: Vec3Json = { x: 0.26, y: 0.15, z: 0.3 };
   jointValues: number[] = [0, 0, 150, 0];
-  rig!: RobotRig;
+  rig!: ModelRig;
   checker!: InterferenceChecker;
 
   private ikDirty = true;
@@ -37,7 +39,12 @@ export class App {
   private fkInFlight = false;
   private poseDirty = true;
 
-  constructor(readonly cfg: LegacyConfig, container: HTMLElement, preserveDrawingBuffer: boolean) {
+  constructor(
+    readonly cfg: LegacyConfig,
+    readonly models: Record<RobotType, RobotModelJson>,
+    container: HTMLElement,
+    preserveDrawingBuffer: boolean,
+  ) {
     this.viewer = new Viewer(container, preserveDrawingBuffer);
     this.ui.fillRobotOptions(cfg, this.robot);
     this.bindEvents();
@@ -62,9 +69,9 @@ export class App {
   setRobot(type: RobotType, sync = true): void {
     this.robot = type;
     this.ui.robotSelect.value = type;
-    this.rig = buildRobot(type, this.cfg);
+    this.rig = buildRobot(this.models[type]);
     this.viewer.setRobot(this.rig.root);
-    this.checker = new InterferenceChecker(this.rig.root);
+    this.checker = new InterferenceChecker(this.rig.root, checkerOptions(this.rig.model));
 
     const cfg = this.cfg[type];
     this.jointValues = [...cfg.home];
