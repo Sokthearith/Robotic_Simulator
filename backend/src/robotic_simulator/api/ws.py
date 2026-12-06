@@ -38,6 +38,8 @@ from robotic_simulator.session import RobotSession
 from robotic_simulator.session.hardware import SessionHardware
 
 STATE_RATE_HZ = 60.0
+STOP_GRACE_S = 1.0
+"""How long a closing socket waits for its ``hw.stop`` requests still in flight."""
 TELEMETRY_BACKLOG = 64
 """``hw.telemetry`` is dropped while this many messages wait to be sent (a slow client)."""
 
@@ -90,6 +92,8 @@ class _Connection:
         self.hw = SessionHardware(manager, session, self.push, on_control_lost=self._control_lost)
         session.hardware_check = self.hw.check_hardware_mode
         self._background: set[asyncio.Task[None]] = set()
+        self._stops: set[asyncio.Task[None]] = set()
+        """``hw.stop`` in flight: awaited, never cancelled, when the socket closes."""
         self.dropped_telemetry = 0
 
     def push(self, msg: BaseModel) -> None:
@@ -116,13 +120,18 @@ class _Connection:
             for task in (*tasks, *self._background):
                 with contextlib.suppress(asyncio.CancelledError, WebSocketDisconnect):
                     await task
+            # A STOP sent just before the socket closed still goes out: let it
+            # finish (the manager bounds it with its own timeout).
+            if self._stops:
+                await asyncio.wait(self._stops, timeout=STOP_GRACE_S)
             # STOP what this session controlled (SAFETY.md rule 5).
             await self.hw.close()
 
-    def _spawn(self, coro: Any) -> None:
+    def _spawn(self, coro: Any, into: set[asyncio.Task[None]] | None = None) -> None:
+        group = self._background if into is None else into
         task = asyncio.create_task(coro)
-        self._background.add(task)
-        task.add_done_callback(self._background.discard)
+        group.add(task)
+        task.add_done_callback(group.discard)
 
     async def reader(self) -> None:
         with contextlib.suppress(WebSocketDisconnect):
@@ -131,7 +140,7 @@ class _Connection:
                 if isinstance(msg, s.ErrorMessage):
                     self.push(msg)
                 elif isinstance(msg, s.HwStop):
-                    self._spawn(self._stop(msg))  # ahead of everything queued
+                    self._spawn(self._stop(msg), into=self._stops)  # ahead of everything
                 else:
                     self.inbox.put_nowait(msg)
 

@@ -184,7 +184,8 @@ class SessionHardware:
         The manager also announces the change to every session. For this
         session the announcement becomes the reply (with ``re``), so the
         requester doesn't get the same ``hw.device`` twice. Changes to other
-        devices in the meantime are passed on as usual.
+        devices in the meantime are passed on when the call returns (a
+        handshake that times out delays them by up to its timeout).
         """
         self._held = held = []
         target: str | None = None

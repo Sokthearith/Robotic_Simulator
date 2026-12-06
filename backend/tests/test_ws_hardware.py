@@ -326,6 +326,21 @@ def test_closing_the_controlling_socket_stops_and_frees_the_device(
         assert [(m["type"], m["control"]) for m in around] == [("hw.device", "you")]
 
 
+def test_a_stop_sent_just_before_closing_still_reaches_the_device(
+    app: Any, client: TestClient
+) -> None:
+    # Review of #32 by w3: STOP requests in flight are awaited, not cancelled.
+    with client.websocket_connect("/ws") as controller:
+        dev = connect_fake(controller)["device"]
+        device = fake(app, dev)
+        for _ in range(10):
+            start = len(device.received)
+            with client.websocket_connect("/ws") as observer:
+                send(observer, type="hw.stop")
+            until(lambda start=start: stops_after(device, start))
+            assert stops_after(device, start)[0].message.mode == "decel"
+
+
 def test_the_last_socket_closing_disconnects_with_stop(app: Any, client: TestClient) -> None:
     with client.websocket_connect("/ws") as ws:
         dev = connect_fake(ws)["device"]
