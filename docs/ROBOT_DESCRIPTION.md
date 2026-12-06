@@ -171,7 +171,16 @@ collision:
   ignore_pairs:               # in addition to the defaults
     - [base, link2]           # e.g. a base that can never reach link 2
   floor: true                 # check against the z = 0 plane
+  sweep:                      # optional: joint values the self-test's interference sweep tries
+    q1: ["-90deg", 0, "90deg"]  # a list of values (units allowed, within the limits)
+    q2: {steps: 9}              # or evenly spaced values from lower to upper, ends included
 ```
+
+**Sweep:** the browser self-test (`/?selftest=1`) poses the robot at every
+combination of these values and counts interferences. Joints not listed get
+5 steps (a continuous joint: 5 values over one turn). The served model always
+has `collision.sweep` as one SI list per moving joint, in `joint_order`. The
+v4 robots list v4's own grids, so their counts match the v4 report.
 
 **Defaults:** shapes within the same link are never checked against each
 other. Pairs of links connected directly by a joint are skipped too, unless

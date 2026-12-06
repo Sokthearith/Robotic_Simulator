@@ -107,10 +107,10 @@ frontend. **Depends on:** `math3d`. **Protocol / HAL impact:** reserves the
 
 ### Tasks
 - [x] `kinematics/fk.py`: walk the tree → world transform per link and per end effector (numpy, vectorised where useful)
-- [ ] `frontend/src/viewer/buildRobot.ts`: description → `THREE.Group` tree, with shapes from §3 of the spec and the Y-up root rotation
-- [ ] Generic joint update: revolute → `quaternion.setFromAxisAngle(axis, q)`; prismatic → `position = origin + axis·q`
-- [ ] Delete the legacy robot builders and the hardcoded `updateRobot3DMesh`
-- [ ] Self-test reads its sample joints from the description instead of hardcoded lists
+- [x] `frontend/src/viewer/buildRobot.ts`: description → `THREE.Group` tree, with shapes from §3 of the spec and the Y-up root rotation
+- [x] Generic joint update: revolute → `quaternion.setFromAxisAngle(axis, q)`; prismatic → `position = origin + axis·q`
+- [ ] Delete the legacy robot builders and the hardcoded `updateRobot3DMesh` (🟡 the app no longer uses them; they stay as the test reference until the final integration)
+- [x] Self-test reads its sample joints from the description instead of hardcoded lists (limits, home, and the new `collision.sweep` grid)
 
 ### Acceptance
 - Generic FK equals the legacy FK (after the frame conversion) to < 1e-9 m on 1,000 random in-limit poses, for both robots
