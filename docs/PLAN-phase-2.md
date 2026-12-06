@@ -95,12 +95,13 @@ the conformance tool (Phase 4).
 ## Step 3: Device manager and the WebSocket hardware API
 
 ### Tasks
-- [ ] **P2-T5** `hardware/manager.py`: one registry of connected devices for the whole backend. `connect(transport spec)` (`serial`, or `fake` for an in-process FakeDevice), `disconnect` (sends `STOP` first), **one controller per device** with any number of read-only observers ([SAFETY.md](SAFETY.md) rule 10), events fanned out to subscribers, `STOP` to every device on backend shutdown (rule 5)
-- [ ] **P2-T6** WebSocket hardware messages ([WEBSOCKET_API.md §5](WEBSOCKET_API.md#5-hardware--phase-23)): `hw.ports.list`, `hw.connect`, `hw.disconnect`, `hw.map` (validated against the robot's joints and the device's channels, stored in the session, no motion), `hw.stop` (handled ahead of anything queued), `hw.clear_fault`; server messages `hw.ports`, `hw.device`, `hw.status`, `hw.fault`, `hw.telemetry`. `session.set_mode: hardware` is accepted once a device is connected. `hw.enable`, `hw.disable` and `hw.jog` answer `error NOT_AVAILABLE` until Phase 3. The session's `state` message carries the backend collision result (from P2-T7). Pydantic schemas, `messages.ts` types and the contract examples cover every new message
+- [ ] **P2-T5** `hardware/manager.py`: one registry of connected devices for the whole backend. `connect(transport spec)` (`serial`, or `fake` for an in-process FakeDevice), `disconnect` (sends `STOP` first), **one controller per device** with any number of read-only observers ([SAFETY.md](SAFETY.md) rule 10); **`STOP` is accepted from any session attached to the device**, controller or observer, because stopping is always safe, events fanned out to subscribers, `STOP` to every device on backend shutdown (rule 5)
+- [ ] **P2-T6** WebSocket hardware messages ([WEBSOCKET_API.md §5](WEBSOCKET_API.md#5-hardware--phase-23)): `hw.ports.list`, `hw.connect`, `hw.disconnect`, `hw.map` (validated against the robot's joints and the device's channels, stored in the session, no motion), `hw.stop` (handled ahead of anything queued), `hw.clear_fault`; server messages `hw.ports`, `hw.device`, `hw.status`, `hw.fault`, `hw.telemetry`. `session.set_mode: hardware` is accepted once a device is connected. `hw.enable`, `hw.disable` and `hw.jog` answer `error NOT_AVAILABLE` until Phase 3; add `NOT_AVAILABLE` to `ErrorCode`, `messages.ts` and the error table in WEBSOCKET_API.md §6. The session's `state` message carries the backend collision result (from P2-T7). Pydantic schemas, `messages.ts` types and the contract examples cover every new message
 
 ### Acceptance
 - Contract test: every `hw.*` message round-trips through pydantic and the TS types
 - Two WebSocket clients: the first to connect a device controls it; the second gets `HW_BUSY` for control messages and still receives `hw.status` and `hw.telemetry`
+- An observer's `hw.stop` is **not** refused: it reaches FakeDevice like the controller's
 - Closing the controlling WebSocket, `hw.disconnect` and backend shutdown each make FakeDevice receive `STOP` (tested)
 - `hw.stop` reaches FakeDevice within 20 ms while 200 telemetry frames per second are streaming
 - `state.collision` is filled for every robot file; `hw.enable` / `hw.jog` are refused with `NOT_AVAILABLE`
@@ -119,7 +120,7 @@ the device protocol is unchanged.
 - [ ] **P2-T7** `collision/`: the v4 sampled-surface interference check (`frontend/src/collision/`) ported to Python and driven by the robot description: parts with `collide: true`, `collision.ignore_adjacent`, `ignore_pairs`, `floor`. A pure function `check(model, fk) → CollisionReport(ok, pairs)` (vectorised with numpy). A baseline `backend/tests/golden/v4_interference.json` recorded from the TypeScript check by a Vitest test, like `v4_parts.json`
 
 ### Acceptance
-- On the v4 joint sweep, the backend finds the same colliding pairs as v4: **17 pair types over 5,832 poses** for the articulated arm and **0 over 1,050** for the SCARA ([V4_AUDIT.md](V4_AUDIT.md))
+- On the v4 joint sweep, the backend finds the same colliding pairs as v4 (checked against the v4 self-test report, `legacy/v4/robot_visualizer_4_selftest.json`, directly; the TypeScript baseline is now recorded from the generic rig, which `buildRobot.test.ts` shows samples the same as v4): **17 pair types over 5,832 poses** for the articulated arm and **0 over 1,050** for the SCARA ([V4_AUDIT.md](V4_AUDIT.md))
 - On 500 random poses per robot, the pair sets equal the TypeScript check's exactly
 - One check of the 6-DOF arm takes < 5 ms median (it runs on every state update)
 
@@ -138,7 +139,7 @@ impact:** none; it gates hardware commands from Phase 3 (SAFETY.md rule 7).
 
 ### Acceptance
 - The Playwright hardware test passes against an in-process FakeDevice **and** against FakeDevice on a pseudo-terminal serial port
-- STOP is reachable by `Space` and by click in every hardware state, and sends `hw.stop`
+- STOP is reachable by `Space` and by click in every hardware state, in the controlling tab **and** in observer tabs, and sends `hw.stop`
 - Axe (or the UI_DESIGN.md accessibility checklist) passes for the wizard, banner and status bar
 - The simulation-only app is unchanged: the self-test and existing e2e tests still pass
 
@@ -182,7 +183,7 @@ by the coordinator when the phase closes.
 | P2-T4 | DeviceClient | `hardware/devices/client.py`, `backend/tests/test_device_client.py` | T1, T2 | feat/p2-t4-client |
 | P2-T5 | Device manager | `hardware/manager.py`, `backend/tests/test_hw_manager.py`, `docs/HARDWARE_ABSTRACTION.md` | T3, T4 | feat/p2-t5-manager |
 | P2-T6 | WebSocket hardware API | `api/schemas.py`, `api/ws.py`, `api/app.py`, `session/robot_session.py`, `session/hardware.py`, `frontend/src/api/messages.ts`, `frontend/src/api/ws.ts`, `backend/tests/contract/ws_examples.json`, `backend/tests/test_ws_hardware.py`, `docs/WEBSOCKET_API.md` | T5, T7 | feat/p2-t6-ws-hw |
-| P2-T7 | Backend collision check | `backend/src/robotic_simulator/collision/*`, `backend/tests/test_collision.py`, `backend/tests/golden/v4_interference.json`, `frontend/tests/unit/v4Interference.test.ts`, `docs/SAFETY.md` | — | feat/p2-t7-collision |
+| P2-T7 | Backend collision check | `backend/src/robotic_simulator/collision/*`, `backend/tests/test_collision.py`, `backend/tests/golden/v4_interference.json`, `frontend/tests/unit/v4Interference.test.ts`, `docs/SAFETY.md` (rule 7) | — | feat/p2-t7-collision |
 | P2-T8 | Connect wizard component | `frontend/src/ui/connectWizard.ts`, `frontend/src/ui/connectWizard.css`, `frontend/tests/unit/connectWizard.test.ts` | T6 | feat/p2-t8-wizard |
 | P2-T9 | Hardware shell and e2e | `frontend/src/main.ts`, `frontend/src/app/*`, `frontend/src/ui/statusBar.ts`, `frontend/src/ui/faultBanner.ts`, `frontend/src/ui/stopButton.ts`, `frontend/src/styles.css`, `frontend/index.html`, `frontend/package.json`, `frontend/tests/e2e/hardware.spec.ts`, `frontend/playwright.config.ts`, `docs/UI_DESIGN.md` | T6, T8 | feat/p2-t9-hw-shell |
 

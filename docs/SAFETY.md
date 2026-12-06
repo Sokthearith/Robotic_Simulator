@@ -48,7 +48,8 @@ emergency stopping needs the physical switch.
    incremental encoder's position at power-up.
 9. **First motion after enable is slow:** the speed is capped at 25% until
    the user raises it.
-10. **One controller per device:** a second browser tab can only watch.
+10. **One controller per device:** a second browser tab can only watch, and
+    press **STOP**. Stopping is always allowed, from any tab.
 
 ## 3. Bench-test procedure for new hardware (Phase 3)
 
