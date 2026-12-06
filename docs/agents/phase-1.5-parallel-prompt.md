@@ -63,13 +63,38 @@ def solve_ik(model: RobotModel, target_xyz: Sequence[float], seed: Sequence[floa
              ee: str | None = None) -> IKResult: ...   # picks the solver from model.ik
 ```
 
-Window 1: push this interface (signatures and dataclasses, even with an unfinished body)
-to your branch in your first commit, so the others can fetch it.
-Window 3: until window 1's code lands, build IKResult, the plugin registry, the scara_analytic
-plugin and workspace projection first. Then `git fetch && git rebase origin/feat/p15-step3-fk`
-and build DLS on the real FK and Jacobian.
-Window 4: until window 3's code lands, answer `ik.solve` with error code `IK_UNAVAILABLE`
-behind a small adapter, and wire it to `solve_ik` after rebasing onto window 3's branch.
+## Working together automatically (no human relay needed)
+
+**Shared commits.** All four worktrees share one git repository. A commit on another
+window's branch is visible to you **immediately** as a local branch: no push or fetch is
+needed. For example, `git log feat/p15-step3-fk` or `git rebase feat/p15-step3-fk`.
+
+**Status board:** /home/den/Documents/RS-status/
+- Append (never rewrite) one line per milestone to your own file `wN.md`, in the form
+  `<ISO time> <KEYWORD> <short note>`. Keywords:
+  `STARTED` · `INTERFACE_READY <sha>` (window 1 only) · `READY_FOR_REBASE <sha>` · `DONE <sha> <PR url>` · `BLOCKED <reason>`
+- Read the other windows' files whenever you need to know where they are.
+
+**Never stop just because you're waiting.** If you need another window's work:
+1. Do every part of your job that doesn't depend on it first.
+2. Then start a **background** wait and keep working, or wait quietly if nothing is left.
+   For example: `until grep -q DONE /home/den/Documents/RS-status/w1.md; do sleep 30; done`,
+   run in the background so you're notified when it ends.
+3. When it fires, rebase onto that window's branch and continue.
+   Only report BLOCKED to the human if you've waited more than 45 minutes with no new line
+   on the board.
+
+**Who waits for whom**
+
+| Window | Starts right away with | Then waits for | And then |
+|---|---|---|---|
+| 1 | The interface contract above as real dataclasses and signatures. Commit it, then log `INTERFACE_READY <sha>` | — | FK, then the Jacobian, then log `DONE` |
+| 2 | Everything (independent) | — | Log `DONE` |
+| 3 | IKResult, plugin registry, scara_analytic, workspace projection | w1 `INTERFACE_READY`, then w1 `DONE` | `git rebase feat/p15-step3-fk`, then DLS on the real FK and Jacobian, then log `DONE` |
+| 4 | joints/, session/, WS /ws, schemas, ws.ts, contract test; `ik.solve` answers `IK_UNAVAILABLE` behind an adapter | w3 `DONE` | Rebase onto feat/p15-step4-ik, wire `ik.solve` to `solve_ik`, log `DONE`, then do the **final integration** (below) |
+
+Window 1 also logs `READY_FOR_REBASE <sha>` whenever FK is usable before it's fully
+polished, so window 3 can start DLS earlier.
 
 ## Ports (4 sessions share one machine)
 - Run `export BACKEND_PORT=$((8000+W)) UI_PORT=$((5173+W))` in every shell you use, where W
@@ -96,14 +121,23 @@ behind a small adapter, and wire it to `solve_ik` after rebasing onto window 3's
 - Stay in your step. No Phase 2 work, no robot editor, no restyling outside your files.
 
 ## When you're done
-1. Rebase on the latest origin/main, run all checks, push your branch.
+1. Run all checks and push your branch: `git push -u origin <your branch>`.
 2. Open a PR to main titled "Phase 1.5 Step N: …". In the body, include: what changed; for
    each new module, the owner, inputs and outputs, dependencies, how it's tested, and protocol
    or HAL impact (CLAUDE.md rule 4); the test results; and "Requests for other windows".
-   **Don't merge it.**
-3. Final message: the PR link, what's done, what's left, and anything blocking another window.
+   Window 3's PR includes window 1's commits and window 4's includes window 3's; say so in the
+   body. **Don't merge any PR.**
+3. Log `DONE <sha> <PR url>` on the status board.
+4. Final message: the PR link, what's done, and what's left.
 
-Merge order (for the human): 1 → 2 → 3 → 4. After all four are merged, one session does the
-final integration from the plan: delete the legacy builders and engines, remove /api/ik and
-/api/fk, add robots/planar_3dof.yaml with zero code changes as the phase acceptance test, and
-update docs/ROADMAP.md.
+## Final integration (window 4 only, after w1, w2 and w3 all show DONE)
+1. Create branch `feat/p15-final` from your Step 5 branch, and `git merge feat/p15-step3-viewer`
+   (window 2's work). Window 1's and window 3's work are already included through your rebase.
+2. Do the remaining plan items: switch the app to the generic builder, FK and IK; delete the
+   legacy builders and the legacy engines' use in the API; remove /api/ik and /api/fk; add
+   `robots/planar_3dof.yaml` with **zero code changes** as the phase acceptance test; tick the
+   plan; set Phase 1.5 to ✅ in docs/ROADMAP.md.
+3. Run all checks, including the browser self-test. Push, and open the PR
+   "Phase 1.5: final integration". Log `DONE` again with that PR's URL.
+
+Merge order for the human: PR 1 → 2 → 3 → 4 → final. Each one is a fast follow-up of the last.
