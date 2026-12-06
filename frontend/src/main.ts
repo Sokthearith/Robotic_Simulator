@@ -13,12 +13,12 @@ import {
   Target,
   createIcons,
 } from 'lucide';
-import type { RobotType } from './api/messages';
-import { ROBOT_TYPES } from './api/messages';
-import { getConfig } from './api/rest';
+import { WsClient } from './api/ws';
 import { App } from './app/controller';
 import { PATH_TYPES } from './app/paths';
 import type { PathType } from './app/paths';
+import type { RobotSummary } from './api/messages';
+import { fetchRobotList } from './robots/description';
 import { runSelfTest } from './selftest/selftest';
 
 createIcons({ icons: { Bot, Cpu, Crosshair, Moon, RotateCw, Route, SlidersHorizontal, Sun, Target } });
@@ -26,10 +26,8 @@ createIcons({ icons: { Bot, Cpu, Crosshair, Moon, RotateCw, Route, SlidersHorizo
 const params = new URLSearchParams(window.location.search);
 const SELFTEST = params.has('selftest');
 
-/** v4 URL parameters: ?robot=, ?theme=light, ?q=1,2,3, ?path=&t= */
+/** URL parameters, as in v4: ?robot=<file name>, ?theme=light, ?q=1,2,3 (display units), ?path=&t= */
 function applyUrlParams(app: App): void {
-  const robot = params.get('robot');
-  if (robot && (ROBOT_TYPES as readonly string[]).includes(robot)) app.setRobot(robot as RobotType);
   if (params.get('theme') === 'light') app.toggleTheme();
   const q = params.get('q');
   if (q) {
@@ -43,24 +41,35 @@ function applyUrlParams(app: App): void {
   }
 }
 
+function showError(container: HTMLElement, html: string): void {
+  container.innerHTML = `<p style="padding:6rem 2rem;text-align:center">${html}</p>`;
+}
+
 async function boot(): Promise<void> {
   const container = document.getElementById('canvas-container')!;
-  let cfg;
+  let robots: RobotSummary[];
   try {
-    cfg = await getConfig();
+    robots = await fetchRobotList();
   } catch (err) {
-    container.innerHTML =
-      '<p style="padding:6rem 2rem;text-align:center">Cannot reach the Python backend. ' +
-      'Start it with <code>robotic-simulator</code> and reload.</p>';
+    showError(container, 'Cannot reach the Python backend. Start it with <code>robotic-simulator</code> and reload.');
     throw err;
   }
-  const app = new App(cfg, container, SELFTEST);
+  const loadable = robots.filter((r) => r.joints !== null);
+  if (loadable.length === 0) {
+    showError(container, 'No robot file loads. Check the files in <code>robots/</code> (see the backend log).');
+    return;
+  }
+  const ws = new WsClient({ client: 'web' });
+  ws.connect();
+  const app = new App(ws, robots, container, SELFTEST);
+  app.start();
   if (SELFTEST) {
     void runSelfTest(app);
-  } else {
-    applyUrlParams(app);
+    return;
   }
-  app.start();
+  const wanted = params.get('robot');
+  await app.setRobot((loadable.find((r) => r.name === wanted) ?? loadable[0]!).name);
+  applyUrlParams(app);
 }
 
 void boot();

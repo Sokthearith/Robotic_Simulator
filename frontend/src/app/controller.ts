@@ -1,52 +1,79 @@
 /**
- * App state and main loop, ported from the v4 script's globals.
+ * App state and main loop.
  *
- * The browser never computes kinematics (ADR-0001): IK and FK results come
- * from the backend, and the viewer only applies joint values to the drawn
- * robot. The UI asks the backend again only when the target or joints change.
+ * The browser never computes kinematics (ADR-0001). It talks to the backend
+ * session over the WebSocket (`api/ws.ts`): IK targets go out as `ik.solve`,
+ * joint sliders as `joints.command`, and the robot is drawn from the `state`
+ * stream, which moves at the joints' velocity limits. Everything is SI and
+ * Z-up; only the UI shows degrees and millimetres.
+ *
+ * Any robot file works: joints, units, target ranges and demo paths all come
+ * from its description (`GET /api/robots/{name}`).
  */
-import type { LegacyConfig, RobotType, Vec3Json } from '../api/messages';
-import { solveFk, solveIk } from '../api/rest';
+import type { IkResult, RobotModelJson, RobotSummary, StateMessage, Vec3 } from '../api/messages';
+import type { WsClient } from '../api/ws';
 import { InterferenceChecker } from '../collision/interference';
-import { buildRobot } from '../robots';
-import type { RobotRig } from '../robots/types';
+import { checkerOptions, fetchRobotModel, toSi } from '../robots/description';
+import type { ModelRig } from '../robots/types';
 import type { Mode } from '../ui/panels';
 import { Ui } from '../ui/panels';
+import { buildRobot } from '../viewer/buildRobot';
 import { Viewer } from '../viewer/scene';
 import type { PathType } from './paths';
-import { pathTarget } from './paths';
+import { availablePaths, pathTarget } from './paths';
 
 const TARGET_COLOURS = { ok: 0x22c55e, error: 0xef4444, clamped: 0xf59e0b } as const;
+/** Path time per frame, as in v4. */
+const PATH_DT = 0.012;
 
 export class App {
   readonly ui = new Ui();
   readonly viewer: Viewer;
-  robot: RobotType = 'scara';
+  /** The robot shown (and loaded in the backend session). */
+  robot = '';
   mode: Mode = 'ik';
   dark = true;
   autoPath: PathType | 'off' = 'off';
   autoPathTime = 0;
-  target: Vec3Json = { x: 0.26, y: 0.15, z: 0.3 };
-  jointValues: number[] = [0, 0, 150, 0];
-  rig!: RobotRig;
+  /** IK target, Z-up, metres. */
+  target: Vec3 = [0.3, 0, 0.2];
+  /** Joint values drawn now (SI, `joint_order`), from the backend's state stream. */
+  q: number[] = [];
+  model!: RobotModelJson;
+  rig!: ModelRig;
   checker!: InterferenceChecker;
 
+  private readonly models = new Map<string, RobotModelJson>();
+  /** The robot the backend session has loaded; states for anything else are stale. */
+  private sessionRobot = '';
+  /** What FK mode last commanded (SI). */
+  private fkCommand: number[] = [];
   private ikDirty = true;
   private ikInFlight = false;
-  private fkDirty = false;
-  private fkInFlight = false;
   private poseDirty = true;
 
-  constructor(readonly cfg: LegacyConfig, container: HTMLElement, preserveDrawingBuffer: boolean) {
+  constructor(
+    readonly ws: WsClient,
+    readonly robots: RobotSummary[],
+    container: HTMLElement,
+    preserveDrawingBuffer: boolean,
+  ) {
     this.viewer = new Viewer(container, preserveDrawingBuffer);
-    this.ui.fillRobotOptions(cfg, this.robot);
+    this.ui.fillRobotOptions(robots, '');
     this.bindEvents();
-    this.setRobot(this.robot);
+    ws.on('session.robot_loaded', (m) => {
+      this.sessionRobot = m.name;
+      if (this.mode === 'ik') this.ikDirty = true; // e.g. after a reconnect
+    });
+    ws.on('state', (s) => this.onState(s));
+    ws.onStatus((status) => {
+      if (status !== 'open') this.ui.showLatency(NaN);
+    });
   }
 
   private bindEvents(): void {
     const { ui } = this;
-    ui.robotSelect.addEventListener('change', () => this.setRobot(ui.robotSelect.value as RobotType));
+    ui.robotSelect.addEventListener('change', () => void this.setRobot(ui.robotSelect.value));
     ui.themeButton.addEventListener('click', () => this.toggleTheme());
     ui.modeIk.addEventListener('click', () => this.setMode('ik'));
     ui.modeFk.addEventListener('click', () => this.setMode('fk'));
@@ -58,34 +85,59 @@ export class App {
     }
   }
 
-  /** Build and show a robot; v4's `rebuildActiveRobotMesh`. */
-  setRobot(type: RobotType, sync = true): void {
-    this.robot = type;
-    this.ui.robotSelect.value = type;
-    this.rig = buildRobot(type, this.cfg);
-    this.viewer.setRobot(this.rig.root);
-    this.checker = new InterferenceChecker(this.rig.root);
+  /** Load a robot in the backend session and draw it. */
+  async setRobot(name: string): Promise<void> {
+    this.robot = name;
+    this.ui.robotSelect.value = name;
+    let model = this.models.get(name);
+    if (!model) {
+      model = await fetchRobotModel(name);
+      this.models.set(name, model);
+    }
+    await this.ws.loadRobot(name);
+    if (this.robot !== name) return; // the user picked another robot meanwhile
 
-    const cfg = this.cfg[type];
-    this.jointValues = [...cfg.home];
-    this.ui.configureTargetSliders(cfg.workspace);
-    const [x, y, z] = cfg.default_target;
-    this.target = { x, y, z };
+    this.model = model;
+    this.rig = buildRobot(model);
+    this.viewer.setRobot(this.rig.root);
+    this.checker = new InterferenceChecker(this.rig.root, checkerOptions(model));
+    this.setPose(model.home);
+    this.fkCommand = [...model.home];
+
+    this.ui.configureTargetSliders(model.display.target_range);
+    const paths = availablePaths(model.display.paths);
+    this.ui.setAvailablePaths(paths);
+    if (this.autoPath !== 'off' && !paths.includes(this.autoPath)) this.setAutoPath('off');
+    this.target = model.display.default_target ?? (await this.homeTcp(model));
     this.refreshTarget();
     this.buildFkSliders();
-    this.updateMesh();
-    this.ui.updateTelemetry(cfg.joints, this.jointValues, this.mode);
     this.viewer.clearTrail();
-    if (sync) {
-      if (this.mode === 'ik') this.ikDirty = true;
-      else this.fkDirty = true;
-    }
+    if (this.mode === 'ik') this.ikDirty = true;
+    else this.ui.showManual();
   }
 
-  /** Pose the drawn robot from `jointValues`; v4's `updateRobot3DMesh`. */
-  updateMesh(): void {
-    this.rig.applyJoints(this.jointValues);
+  /** Where the first end effector is at home, from the backend FK. */
+  private async homeTcp(model: RobotModelJson): Promise<Vec3> {
+    const res = await this.ws.request({ type: 'fk.compute', q: model.home });
+    const m = res.ee[model.end_effectors[0]!.name]!;
+    return [m[3]!, m[7]!, m[11]!];
+  }
+
+  /** Draw the robot at `q` (SI). */
+  setPose(q: readonly number[]): void {
+    this.q = [...q];
+    this.rig.setJointPositions(this.q);
     this.poseDirty = true;
+    this.ui.updateTelemetry(this.rig.joints, this.q, this.mode);
+  }
+
+  private onState(s: StateMessage): void {
+    if (this.mode === 'selftest' || !this.rig) return;
+    if (s.q.length !== this.rig.joints.length || this.sessionRobot !== this.robot) return;
+    this.setPose(s.q);
+    const tcp = s.ee[this.model.end_effectors[0]!.name];
+    this.ui.showTcp(tcp);
+    if (tcp && this.autoPath !== 'off' && this.mode === 'ik') this.viewer.pushTrail(tcp);
   }
 
   setMode(mode: Mode): void {
@@ -94,9 +146,11 @@ export class App {
     this.viewer.targetMarker.visible = mode === 'ik';
     if (mode === 'ik') {
       this.ikDirty = true;
-    } else {
+    } else if (mode === 'fk') {
+      this.fkCommand = [...this.q];
       this.buildFkSliders();
-      this.fkDirty = true;
+      this.ui.showManual();
+      this.viewer.showReach(null);
     }
   }
 
@@ -113,22 +167,18 @@ export class App {
     this.viewer.setTheme(this.dark);
   }
 
-  /** Set joints from UI-unit values (FK mode), e.g. from `?q=`. */
-  setJoints(q: number[]): void {
-    this.jointValues = q;
+  /** FK mode: command joints given in display units (degrees / mm), e.g. from `?q=`. */
+  setJoints(qDisplay: number[]): void {
+    this.fkCommand = toSi(this.rig.joints, qDisplay);
     this.buildFkSliders();
-    this.updateMesh();
-    this.ui.updateTelemetry(this.cfg[this.robot].joints, this.jointValues, this.mode);
-    this.fkDirty = true;
+    this.ws.send({ type: 'joints.command', q: this.fkCommand });
   }
 
   private buildFkSliders(): void {
-    this.ui.buildFkSliders(this.cfg[this.robot].joints, this.jointValues, (idx, value) => {
+    this.ui.buildFkSliders(this.rig.joints, this.fkCommand, (idx, si) => {
       if (this.mode !== 'fk') return;
-      this.jointValues[idx] = value;
-      this.updateMesh();
-      this.ui.updateTelemetry(this.cfg[this.robot].joints, this.jointValues, this.mode);
-      this.fkDirty = true;
+      this.fkCommand[idx] = si;
+      this.ws.send({ type: 'joints.command', q: this.fkCommand });
     });
   }
 
@@ -143,10 +193,10 @@ export class App {
     this.ikDirty = true;
   }
 
-  private showResult(data: Awaited<ReturnType<typeof solveIk>>): void {
-    const state = this.ui.showSolverStatus(data, this.mode);
-    this.viewer.setTargetColor(TARGET_COLOURS[state]);
-    this.viewer.showReach(state === 'clamped' ? data.target_pos : null);
+  private showIk(res: IkResult): void {
+    const look = this.ui.showIkResult(res);
+    this.viewer.setTargetColor(TARGET_COLOURS[look]);
+    this.viewer.showReach(res.clamped ? res.target : null);
   }
 
   private async syncIk(): Promise<void> {
@@ -155,46 +205,35 @@ export class App {
     const robot = this.robot;
     const t0 = performance.now();
     try {
-      const data = await solveIk({ robot_type: robot, ...this.target });
+      const res = await this.ws.request({ type: 'ik.solve', target: { xyz: this.target } });
       if (robot !== this.robot || this.mode !== 'ik') return;
       this.ui.showLatency(performance.now() - t0);
-      this.jointValues = data.q_ui.slice();
-      this.updateMesh();
-      this.ui.updateTelemetry(this.cfg[robot].joints, this.jointValues, this.mode);
-      this.showResult(data);
-      if (this.autoPath !== 'off') this.viewer.pushTrail(data.ee_pos);
+      this.showIk(res);
     } catch (err) {
-      console.error('Backend API error:', err);
+      console.error('IK request failed:', err);
     } finally {
       this.ikInFlight = false;
     }
   }
 
-  private async syncFk(): Promise<void> {
-    this.fkDirty = false;
-    this.fkInFlight = true;
-    const robot = this.robot;
-    try {
-      const data = await solveFk({ robot_type: robot, q: this.jointValues });
-      if (robot !== this.robot) return;
-      this.showResult(data);
-    } catch (err) {
-      console.error('Backend API error:', err);
-    } finally {
-      this.fkInFlight = false;
-    }
-  }
-
-  /** One animation frame; v4's `animate`. */
+  /** One animation frame. */
   frame(): void {
-    if (this.mode === 'ik' && this.autoPath !== 'off') {
-      this.autoPathTime += 0.012;
-      this.target = pathTarget(this.robot, this.autoPath, this.autoPathTime);
-      this.refreshTarget();
-      this.ikDirty = true;
+    if (!this.rig) {
+      this.viewer.render();
+      return;
     }
-    if (this.mode === 'ik' && this.ikDirty && !this.ikInFlight) void this.syncIk();
-    if (this.mode === 'fk' && this.fkDirty && !this.fkInFlight) void this.syncFk();
+    if (this.mode === 'ik' && this.autoPath !== 'off') {
+      this.autoPathTime += PATH_DT;
+      const p = pathTarget(this.model.display.paths, this.autoPath, this.autoPathTime);
+      if (p) {
+        this.target = p;
+        this.refreshTarget();
+        this.ikDirty = true;
+      }
+    }
+    if (this.mode === 'ik' && this.ikDirty && !this.ikInFlight && this.sessionRobot === this.robot) {
+      void this.syncIk();
+    }
     if (this.poseDirty && this.mode !== 'selftest') {
       this.poseDirty = false;
       const result = this.checker.check();

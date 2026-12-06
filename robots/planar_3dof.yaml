@@ -1,0 +1,86 @@
+# A three-link planar arm: three joints that turn about vertical axes.
+#
+# This is the Phase 1.5 acceptance robot: it was added with no code changes,
+# to show that a new robot needs only a file. Three joints for a point in a
+# plane is one more than needed, so the generic IK has a choice to make.
+#
+# Conventions: Z points up. Plain numbers are metres and radians; you can
+# also write units, like "150mm" or "90deg". Full format: docs/ROBOT_DESCRIPTION.md
+schema: robot-description/0.1
+name: planar_3dof
+title: "Three-Link Planar Arm"
+description: "Three vertical-axis joints in a plane: a redundant arm for the generic IK."
+base_link: base
+
+materials:
+  base: {color: "#475569", roughness: 0.6}
+  arm:  {color: "#8b5cf6", roughness: 0.35, metalness: 0.3}
+  pin:  {color: "#e2e8f0", roughness: 0.2, metalness: 0.9}
+
+links:
+  - name: base
+    visuals:
+      - {name: pedestal, shape: cylinder, radius: 0.06, length: 0.10, origin: {xyz: [0, 0, 0.05]}, material: base}
+      - {name: foot, shape: box, size: [0.22, 0.22, 0.02], origin: {xyz: [0, 0, 0.01]}, material: base}
+
+  - name: link1
+    visuals:
+      - {name: link 1 plate, shape: hull, r1: 0.04, r2: 0.032, length: "300mm", thickness: 0.03, material: arm}
+
+  - name: link2
+    visuals:
+      - {name: link 2 plate, shape: hull, r1: 0.032, r2: 0.026, length: "250mm", thickness: 0.025, material: arm}
+      - {name: elbow pin, shape: cylinder, radius: 0.012, length: 0.05, material: pin, collide: false}
+
+  - name: link3
+    visuals:
+      - {name: link 3 plate, shape: hull, r1: 0.026, r2: 0.02, length: "150mm", thickness: 0.02, material: arm}
+      - {name: wrist pin, shape: cylinder, radius: 0.01, length: 0.045, material: pin, collide: false}
+
+joints:
+  - name: shoulder
+    type: revolute
+    parent: base
+    child: link1
+    origin: {xyz: [0, 0, 0.12]}          # on top of the pedestal
+    axis: [0, 0, 1]
+    limits: {lower: "-150deg", upper: "150deg", velocity: "120deg/s"}
+    display: {label: "Shoulder", unit: deg}
+
+  - name: elbow
+    type: revolute
+    parent: link1
+    child: link2
+    origin: {xyz: ["300mm", 0, 0.03]}    # end of link 1, one plate higher
+    axis: [0, 0, 1]
+    limits: {lower: "-150deg", upper: "150deg", velocity: "150deg/s"}
+    display: {label: "Elbow", unit: deg}
+
+  - name: wrist
+    type: revolute
+    parent: link2
+    child: link3
+    origin: {xyz: ["250mm", 0, 0.025]}   # end of link 2, one plate higher
+    axis: [0, 0, 1]
+    limits: {lower: "-120deg", upper: "120deg", velocity: "180deg/s"}
+    display: {label: "Wrist", unit: deg}
+
+end_effectors:
+  - name: tip
+    parent: link3
+    origin: {xyz: ["150mm", 0, 0]}
+
+ik:
+  solver: dls
+  orientation: none                    # only the tip position matters
+
+display:
+  target_range: {x: [-0.7, 0.7], y: [-0.7, 0.7], z: [0.15, 0.20]}
+  default_target: [0.40, 0.25, 0.175]
+  paths:                               # demo path for the auto-path buttons and the self-test
+    circle: {center: [0.35, 0, 0.175], radius: 0.15}
+
+home:
+  shoulder: 0
+  elbow: "45deg"
+  wrist: "-30deg"

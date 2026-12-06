@@ -3,12 +3,15 @@
  * target marker, reach marker and the TCP trail. The robot is added with
  * `setRobot`.
  *
- * Still the v4 Y-up world in Phase 1.5 Step 1. From Step 2 the robot is Z-up
- * and a single root rotation here maps it to three.js Y-up (ADR-0002).
+ * The scene is three.js Y-up. Everything robot-related is Z-up (ADR-0002):
+ * the robot root built by `buildRobot.ts` and the `world` group holding the
+ * world triad, target, reach marker and trail each carry the one rotation to
+ * Y-up, so every position passed in here is a Z-up `Vec3` in metres.
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { Vec3Json } from '../api/messages';
+import type { Vec3 } from '../api/messages';
+import { ZUP_TO_YUP } from './buildRobot';
 
 const TRAIL_N = 400;
 
@@ -26,6 +29,8 @@ const LEGACY_LIGHT_SCALE = Math.PI;
 
 export class Viewer {
   readonly scene = new THREE.Scene();
+  /** Z-up model world (ADR-0002): target, reach marker, trail and world triad. */
+  private readonly world = new THREE.Group();
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer | null;
   private readonly controls: OrbitControls | null;
@@ -74,7 +79,9 @@ export class Viewer {
     this.groundPlane.receiveShadow = true;
     scene.add(this.groundPlane);
 
-    scene.add(createFrameTriad(0.3));
+    this.world.rotation.copy(ZUP_TO_YUP);
+    scene.add(this.world);
+    this.world.add(createFrameTriad(0.3));
 
     this.targetSphereMat = new THREE.MeshStandardMaterial({
       color: 0x22c55e,
@@ -85,18 +92,18 @@ export class Viewer {
     this.targetMarker = new THREE.Group();
     this.targetMarker.add(new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), this.targetSphereMat));
     this.targetMarker.add(createFrameTriad(0.15));
-    scene.add(this.targetMarker);
+    this.world.add(this.targetMarker);
 
     this.reachMarker = new THREE.Mesh(
       new THREE.SphereGeometry(0.012, 16, 12),
       new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
     );
     this.reachMarker.visible = false;
-    scene.add(this.reachMarker);
+    this.world.add(this.reachMarker);
     const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
     this.reachLine = new THREE.Line(lineGeo, new THREE.LineDashedMaterial({ color: 0xf59e0b, dashSize: 0.015, gapSize: 0.01 }));
     this.reachLine.visible = false;
-    scene.add(this.reachLine);
+    this.world.add(this.reachLine);
 
     const trailGeo = new THREE.BufferGeometry();
     trailGeo.setAttribute('position', new THREE.BufferAttribute(this.trailPositions, 3));
@@ -106,7 +113,7 @@ export class Viewer {
       new THREE.LineBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.85 }),
     );
     this.trailLine.frustumCulled = false;
-    scene.add(this.trailLine);
+    this.world.add(this.trailLine);
 
     this.setTheme(true);
     window.addEventListener('resize', () => this.onResize());
@@ -136,8 +143,8 @@ export class Viewer {
     this.scene.add(root);
   }
 
-  setTargetPosition(p: Vec3Json): void {
-    this.targetMarker.position.set(p.x, p.y, p.z);
+  setTargetPosition(p: Vec3): void {
+    this.targetMarker.position.set(...p);
   }
 
   setTargetColor(hex: number): void {
@@ -146,27 +153,25 @@ export class Viewer {
   }
 
   /** Show where the target was moved to when it was out of reach. */
-  showReach(reached: Vec3Json | null): void {
+  showReach(reached: Vec3 | null): void {
     if (!reached) {
       this.reachMarker.visible = this.reachLine.visible = false;
       return;
     }
-    this.reachMarker.position.set(reached.x, reached.y, reached.z);
+    this.reachMarker.position.set(...reached);
     this.reachLine.geometry.setFromPoints([this.targetMarker.position.clone(), this.reachMarker.position.clone()]);
     this.reachLine.computeLineDistances();
     this.reachMarker.visible = this.reachLine.visible = true;
   }
 
-  pushTrail(p: Vec3Json): void {
+  pushTrail(p: Vec3): void {
     if (this.trailCount < TRAIL_N) {
       this.trailCount++;
     } else {
       this.trailPositions.copyWithin(0, 3);
     }
     const i = (this.trailCount - 1) * 3;
-    this.trailPositions[i] = p.x;
-    this.trailPositions[i + 1] = p.y;
-    this.trailPositions[i + 2] = p.z;
+    this.trailPositions.set(p, i);
     this.trailLine.geometry.attributes.position!.needsUpdate = true;
     this.trailLine.geometry.setDrawRange(0, this.trailCount);
   }
@@ -177,7 +182,7 @@ export class Viewer {
   }
 
   render(): void {
-    this.targetMarker.rotation.y += 0.01;
+    this.targetMarker.rotation.z += 0.01; // spin about the vertical (Z-up world)
     this.controls?.update();
     this.renderer?.render(this.scene, this.camera);
   }

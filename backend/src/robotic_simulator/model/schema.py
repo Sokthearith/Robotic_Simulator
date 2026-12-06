@@ -203,12 +203,23 @@ class Ik(Strict):
     workspace: IkWorkspace = IkWorkspace()
 
 
+class SweepSteps(Strict):
+    steps: int = Field(ge=2, description="Evenly spaced values from limits.lower to limits.upper")
+
+
 class Collision(Strict):
     ignore_adjacent: bool = Field(
         default=True, description="Skip pairs of links joined directly by a joint"
     )
     ignore_pairs: list[tuple[Name, Name]] = Field(default_factory=list)
     floor: bool = True
+    sweep: dict[Name, list[JointQuantity] | SweepSteps] = Field(
+        default_factory=dict,
+        description=(
+            "Joint values the self-test's interference sweep tries, per joint: a list,"
+            " or {steps: n}. Joints not listed get 5 steps"
+        ),
+    )
 
 
 class TargetRange(Strict):
@@ -217,11 +228,44 @@ class TargetRange(Strict):
     z: tuple[Length, Length]
 
 
+class LissajousPath(Strict):
+    """``p_i = center_i + amplitude_i · sin(frequency_i · t)``, t over one 2π period."""
+
+    center: Vec3
+    amplitude: Vec3
+    frequency: tuple[int, int, int] = Field(description="Whole numbers, so the path closes")
+
+
+class CirclePath(Strict):
+    """A horizontal circle: ``center + radius · (cos t, -sin t, 0)``."""
+
+    center: Vec3
+    radius: Length
+
+
+class PickAndPlacePath(Strict):
+    """Down at ``a``, up, across, down at ``b``, up, back: v4's pick-and-place."""
+
+    a: tuple[Length, Length] = Field(description="x, y of the first spot")
+    b: tuple[Length, Length] = Field(description="x, y of the second spot")
+    z_high: Length = Field(description="Travel height")
+    z_low: Length = Field(description="Pick and place height")
+
+
+class DisplayPaths(Strict):
+    """Demo trajectories for the auto-path buttons and the self-test (Z-up, SI)."""
+
+    lissajous: LissajousPath | None = None
+    circle: CirclePath | None = None
+    box: PickAndPlacePath | None = Field(default=None, description="Pick and place")
+
+
 class Display(Strict):
-    """UI hints: where the IK target sliders go."""
+    """UI hints: where the IK target sliders go, and the demo paths."""
 
     target_range: TargetRange | None = None
     default_target: Vec3 | None = None
+    paths: DisplayPaths = DisplayPaths()
 
 
 class RobotFile(Strict):

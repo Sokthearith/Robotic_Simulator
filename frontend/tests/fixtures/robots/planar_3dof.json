@@ -1,0 +1,429 @@
+{
+ "schema": "robot-description/0.1",
+ "name": "planar_3dof",
+ "title": "Three-Link Planar Arm",
+ "description": "Three vertical-axis joints in a plane: a redundant arm for the generic IK.",
+ "base_link": "base",
+ "materials": {
+  "base": {
+   "color": "#475569",
+   "metalness": 0.0,
+   "roughness": 0.6
+  },
+  "arm": {
+   "color": "#8b5cf6",
+   "metalness": 0.3,
+   "roughness": 0.35
+  },
+  "pin": {
+   "color": "#e2e8f0",
+   "metalness": 0.9,
+   "roughness": 0.2
+  }
+ },
+ "links": [
+  {
+   "name": "base",
+   "visuals": [
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.06,
+      "radius_bottom": 0.06,
+      "length": 0.1,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.05
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "pedestal",
+     "material": "base",
+     "collide": true
+    },
+    {
+     "shape": "box",
+     "params": {
+      "size": [
+       0.22,
+       0.22,
+       0.02
+      ]
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.01
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "foot",
+     "material": "base",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "link1",
+   "visuals": [
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.04,
+      "r2": 0.032,
+      "length": 0.3,
+      "thickness": 0.03,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "link 1 plate",
+     "material": "arm",
+     "collide": true
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "link2",
+   "visuals": [
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.032,
+      "r2": 0.026,
+      "length": 0.25,
+      "thickness": 0.025,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "link 2 plate",
+     "material": "arm",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.012,
+      "radius_bottom": 0.012,
+      "length": 0.05,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "elbow pin",
+     "material": "pin",
+     "collide": false
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  },
+  {
+   "name": "link3",
+   "visuals": [
+    {
+     "shape": "hull",
+     "params": {
+      "r1": 0.026,
+      "r2": 0.02,
+      "length": 0.15,
+      "thickness": 0.02,
+      "holes": []
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "link 3 plate",
+     "material": "arm",
+     "collide": true
+    },
+    {
+     "shape": "cylinder",
+     "params": {
+      "radius_top": 0.01,
+      "radius_bottom": 0.01,
+      "length": 0.045,
+      "radius_inner": 0.0,
+      "segments": null
+     },
+     "origin": {
+      "xyz": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rpy": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "name": "wrist pin",
+     "material": "pin",
+     "collide": false
+    }
+   ],
+   "collisions": [],
+   "mass": null,
+   "com": null
+  }
+ ],
+ "joints": [
+  {
+   "name": "shoulder",
+   "type": "revolute",
+   "parent": "base",
+   "child": "link1",
+   "origin": {
+    "xyz": [
+     0.0,
+     0.0,
+     0.12
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limits": {
+    "lower": -2.6179938779914944,
+    "upper": 2.6179938779914944,
+    "velocity": 2.0943951023931953,
+    "acceleration": null
+   },
+   "label": "Shoulder",
+   "display_unit": "deg",
+   "hardware": null
+  },
+  {
+   "name": "elbow",
+   "type": "revolute",
+   "parent": "link1",
+   "child": "link2",
+   "origin": {
+    "xyz": [
+     0.3,
+     0.0,
+     0.03
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limits": {
+    "lower": -2.6179938779914944,
+    "upper": 2.6179938779914944,
+    "velocity": 2.6179938779914944,
+    "acceleration": null
+   },
+   "label": "Elbow",
+   "display_unit": "deg",
+   "hardware": null
+  },
+  {
+   "name": "wrist",
+   "type": "revolute",
+   "parent": "link2",
+   "child": "link3",
+   "origin": {
+    "xyz": [
+     0.25,
+     0.0,
+     0.025
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limits": {
+    "lower": -2.0943951023931953,
+    "upper": 2.0943951023931953,
+    "velocity": 3.141592653589793,
+    "acceleration": null
+   },
+   "label": "Wrist",
+   "display_unit": "deg",
+   "hardware": null
+  }
+ ],
+ "end_effectors": [
+  {
+   "name": "tip",
+   "parent": "link3",
+   "origin": {
+    "xyz": [
+     0.15,
+     0.0,
+     0.0
+    ],
+    "rpy": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "home": [
+  0.0,
+  0.7853981633974483,
+  -0.5235987755982988
+ ],
+ "ik": {
+  "solver": "dls",
+  "orientation": "none",
+  "max_iterations": 80,
+  "damping": 0.02,
+  "position_tolerance": 5e-05,
+  "keepout_cylinders": [],
+  "floor_clearance": null
+ },
+ "collision": {
+  "ignore_adjacent": true,
+  "ignore_pairs": [],
+  "floor": true,
+  "sweep": [
+   [
+    -2.6179938779914944,
+    -1.3089969389957472,
+    0.0,
+    1.308996938995747,
+    2.6179938779914944
+   ],
+   [
+    -2.6179938779914944,
+    -1.3089969389957472,
+    0.0,
+    1.308996938995747,
+    2.6179938779914944
+   ],
+   [
+    -2.0943951023931953,
+    -1.0471975511965976,
+    0.0,
+    1.0471975511965979,
+    2.0943951023931953
+   ]
+  ]
+ },
+ "display": {
+  "target_range": {
+   "x": [
+    -0.7,
+    0.7
+   ],
+   "y": [
+    -0.7,
+    0.7
+   ],
+   "z": [
+    0.15,
+    0.2
+   ]
+  },
+  "default_target": [
+   0.4,
+   0.25,
+   0.175
+  ],
+  "paths": {
+   "lissajous": null,
+   "circle": {
+    "center": [
+     0.35,
+     0.0,
+     0.175
+    ],
+    "radius": 0.15
+   },
+   "box": null
+  }
+ },
+ "joint_order": [
+  "shoulder",
+  "elbow",
+  "wrist"
+ ]
+}

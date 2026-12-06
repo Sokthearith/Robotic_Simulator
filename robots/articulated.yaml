@@ -156,10 +156,21 @@ ik:
 collision:
   ignore_adjacent: false              # v4 checks every pair of different links
   floor: true
+  sweep:                              # the v4 self-test grid: 5,832 poses
+    base_yaw: [0]                     # every yaw looks the same to the arm
+    shoulder_pitch: {steps: 9}
+    elbow_pitch: {steps: 9}
+    forearm_roll: ["-90deg", 0, "45deg", "90deg"]
+    wrist_pitch: {steps: 9}
+    tool_roll: [0, "90deg"]
 
 display:
   target_range: {x: [-0.75, 0.75], y: [-0.75, 0.75], z: [0.02, 0.90]}
   default_target: [0.30, -0.30, 0.20]
+  paths:                              # the v4 auto paths, converted to Z-up
+    lissajous: {center: [0, -0.35, 0.25], amplitude: [0.35, -0.12, 0.15], frequency: [1, 2, 3]}
+    circle: {center: [0, -0.42, 0.28], radius: 0.20}
+    box: {a: [-0.30, -0.35], b: [0.30, -0.35], z_high: 0.30, z_low: 0.06}   # pick and place
 
 home:
   base_yaw: 0

@@ -1,11 +1,13 @@
 # 🔌 Browser ↔ Backend API
 
-> Status: 📋 **draft**, except the two `GET /api/robots` endpoints (✅ Phase 1.5
-> Step 2). Today the FastAPI backend also serves the v4 REST endpoints,
-> unchanged: `GET /api/config`, `POST /api/ik`, `POST /api/fk`, and
-> `POST /api/report` for the self-test (types in `frontend/src/api/messages.ts`).
-> The WebSocket API below replaces those in Phase 1.5 Step 5 (simulation
-> messages) and Phase 2 (hardware messages).
+> Status: ✅ `GET /api/robots` (Phase 1.5 Step 2) and ✅ `WS /ws` with the
+> session, simulation, kinematics and state messages of §1–4 (Phase 1.5
+> Step 5), except `path.*` (📋: the browser plays the robot file's
+> `display.paths` with `ik.solve`). Hardware messages (§5) are 📋 Phase 2–3.
+> The app uses only these. The v4 REST endpoints (`GET /api/config`,
+> `POST /api/ik`, `POST /api/fk`) were removed in the Phase 1.5 final
+> integration; `POST /api/report` stays for the browser self-test. Types:
+> `frontend/src/api/messages.ts`.
 > Server stack: [ADR-0005](adr/0005-backend-fastapi-websocket.md).
 
 The backend listens on **`127.0.0.1:8000`** (localhost only).
@@ -15,8 +17,8 @@ The backend listens on **`127.0.0.1:8000`** (localhost only).
 | `GET /` | The built frontend |
 | `GET /api/robots` | ✅ List robot files: `[{name, title, description, joints, problems}]`. `joints` is the number of moving joints; a file that fails to load has `joints: null` and its error messages in `problems` |
 | `GET /api/robots/{name}` | ✅ One loaded, SI-normalized robot model ([format](ROBOT_DESCRIPTION.md#10-loaded-model-served-to-the-frontend)). `404 {detail, available}` for an unknown name, `422 {detail, problems}` for a file with errors |
-| `GET /api/health` | `{ok, version, protocol_versions}` |
-| `WS /ws` | Everything live: commands, state, hardware, telemetry |
+| `GET /api/health` | 📋 `{ok, version, protocol_versions}` |
+| `WS /ws` | ✅ Everything live: commands, state; later hardware and telemetry |
 
 ---
 
@@ -30,17 +32,26 @@ Every WebSocket message is one JSON object:
 
 | Field | Meaning |
 |---|---|
-| `v` | API version (integer). The server rejects unknown major versions. |
+| `v` | API version (integer, currently `1`). Any other value, or none, gets `UNSUPPORTED_VERSION`. |
 | `type` | `namespace.action`, e.g. `joints.command` |
-| `id` | Optional. Set it on requests that expect a reply. The reply has `re: "<id>"`. |
+| `id` | Optional, 1–64 characters. Set it on requests that expect a reply. The reply (or `error`) has `re: "<id>"`. |
 
 **Units are SI** (m, rad, s). Joint arrays follow the model's `joint_order`.
+
+**Validation.** Every message is checked against its schema. Unknown fields,
+wrong types, NaN and infinity are refused with a `BAD_MESSAGE` error whose
+`details` name the fields; the connection stays open.
 
 **Errors** come back as:
 
 ```json
-{ "v": 1, "type": "error", "re": "c-42", "code": "IK_UNREACHABLE", "message": "Target is 0.12 m outside reach", "hint": "Move the target closer to the base" }
+{ "v": 1, "type": "error", "re": "c-42", "code": "ROBOT_NOT_FOUND",
+  "message": "no robot named 'scra' (did you mean 'scara'?)",
+  "hint": "Robot files live in robots/<name>.yaml",
+  "details": ["articulated", "scara", "two_link_arm"] }
 ```
+
+`hint` and `details` are optional.
 
 ## 2. Session
 
@@ -51,37 +62,60 @@ sequenceDiagram
     UI->>BE: session.hello {client:"web", version}
     BE-->>UI: session.welcome {session_id, api_versions}
     UI->>BE: session.load_robot {name:"mini_scara"}
-    BE-->>UI: session.robot_loaded {name, joint_order, home}
-    BE-->>UI: state {q, tcp, ...}  (on every change)
+    BE-->>UI: session.robot_loaded {name, joint_order, home, end_effectors}
+    BE-->>UI: state {q, ee, ...}  (on every change)
 ```
+
+**One session per connection.** Each WebSocket gets its own `RobotSession`
+(model, mode, joint state). Two browser tabs never affect each other. A
+reconnect starts a new session: the client loads its robot again, and
+commands sent before the drop are not replayed (`frontend/src/api/ws.ts`).
 
 | Type (client → server) | Payload | Reply |
 |---|---|---|
-| `session.hello` | `{client, version}` | `session.welcome` |
-| `session.load_robot` | `{name}` | `session.robot_loaded` |
-| `session.set_mode` | `{mode: "simulation" \| "hardware"}` | `session.mode` |
+| `session.hello` | `{client, version}` | `session.welcome {session_id, api_versions}`. Optional: other messages work without it |
+| `session.load_robot` | `{name}` | `session.robot_loaded {name, joint_order, home, end_effectors}`, then a `state` at home. The file is re-read on every load |
+| `session.set_mode` | `{mode: "simulation" \| "hardware"}` | `session.mode {mode}`. `hardware` answers `HW_NOT_CONNECTED` until Phase 2–3 |
 
 ## 3. Simulation and kinematics
 
 | Type | Payload | Reply / effect |
 |---|---|---|
-| `joints.command` | `{q: [..]}` | Clamped to limits, then pushed as a `state` message |
-| `joints.home` | `{}` | Goes to the home pose; `state` |
-| `ik.solve` | `{ee: "tool", target: {xyz: [x,y,z], rpy?: [r,p,y]}, apply: true}` | `ik.result`; plus a `state` message if `apply` |
-| `fk.compute` | `{q: [..]}` | `fk.result {links: {name: [16 floats]}, ee: {...}}` (doesn't move the robot) |
-| `path.play` | `{kind: "circle" \| "box" \| "lissajous", ee, speed}` | Streams `state`; `path.done` |
-| `path.stop` | `{}` | — |
+| `joints.command` | `{q: [..]}` | Clamped to limits, then the joints move there (see below); `state` messages |
+| `joints.home` | `{}` | Moves to the home pose; `state` messages |
+| `ik.solve` | `{ee?: "tool", target: {xyz: [x,y,z], rpy?: [r,p,y]}, apply?: true}` | `ik.result`; then, if `apply` (the default), the robot moves to `q` and `state` messages follow. `ee` defaults to the robot's first end effector. The seed is the last commanded pose |
+| `fk.compute` | `{q: [..]}` | `fk.result {links: {name: [16 floats]}, ee: {name: [16 floats]}}`: row-major 4×4 world transforms. Doesn't move the robot |
+| `path.play` | 📋 `{kind: "circle" \| "box" \| "lissajous", ee, speed}` | Streams `state`; `path.done`. Until paths come from the robot description, the browser plays them by sending `ik.solve` |
+| `path.stop` | 📋 `{}` | — |
+
+`target.rpy` (the tool orientation, fixed-axis roll-pitch-yaw) is only used by
+robots with `ik.orientation: full`; other robots refuse it with `BAD_MESSAGE`,
+because their robot file already fixes the orientation (`none` or `tool_down`).
+A robot whose solver can't be used (an unknown plugin, or a robot the plugin
+doesn't fit) answers `IK_UNAVAILABLE` with the reason.
 
 ```json
 { "v":1, "type":"ik.result", "re":"c-7",
-  "ok": true, "q": [0.41, -1.02, 0.15],
+  "ok": true, "ee": "tool", "q": [0.41, -1.02, 0.15],
   "requested": [0.30, 0.20, 0.30], "target": [0.30, 0.20, 0.30],
-  "clamped": false, "error_m": 0.00002, "tilt_rad": 0.0, "solver": "dls", "ms": 2.1 }
+  "clamped": false, "error_m": 0.00002, "tilt_rad": 0.0,
+  "iterations": 7, "solver": "dls", "ms": 2.1 }
 ```
+
+`target` is `requested` after workspace projection (`clamped` says whether it
+moved). When no solution is within tolerance, `ok` is `false` and `q` is the
+closest pose; with `apply`, the robot still moves there, as in v4.
+
+**Simulated motion.** Commands don't teleport the robot. All joints start
+together, move in a straight line in joint space at their `limits.velocity`
+(default 180°/s, or 0.25 m/s for prismatic joints) and arrive together. A new
+command while moving starts from where the joints are
+(`backend/src/robotic_simulator/joints/simulated.py`).
 
 ## 4. State stream (server → client)
 
-Sent whenever the joint state changes. In hardware mode it's sent at the
+Sent after every command, then at 60 Hz while the joints move, and once
+more when they stop (`qd` all zero). In hardware mode it will be sent at the
 telemetry rate, throttled to 60 Hz for the UI.
 
 ```json
@@ -92,6 +126,10 @@ telemetry rate, throttled to 60 Hz for the UI.
   "ee": { "tool": [0.30, 0.20, 0.30] },
   "collision": { "ok": true, "pairs": [] } }
 ```
+
+`t` is seconds since the session started. `ee` is the world position of each
+end effector at `q`. `collision` is 📋 Phase 2 (backend collision checks) and
+left out until then.
 
 The viewer applies `q` to its scene graph. In hardware mode `q` is
 **measured** and `q_cmd` is **commanded** (drawn as the ghost robot).
@@ -136,19 +174,27 @@ sequenceDiagram
 
 | Code | When |
 |---|---|
-| `BAD_MESSAGE` | Invalid JSON, unknown type, or wrong field types |
-| `UNSUPPORTED_VERSION` | Unknown `v` |
+| `BAD_MESSAGE` | Invalid JSON, unknown type, wrong or unknown fields, wrong joint count, unknown end effector |
+| `UNSUPPORTED_VERSION` | Missing or unknown `v` |
 | `NO_ROBOT` | A command arrived before `session.load_robot` |
-| `ROBOT_NOT_FOUND` / `ROBOT_INVALID` | Missing or invalid file (`details` lists the problems) |
-| `IK_UNREACHABLE` | No solution within tolerance; the closest pose is in `ik.result` |
+| `ROBOT_NOT_FOUND` / `ROBOT_INVALID` | Missing or invalid file (`details` lists the robots, or the file's problems) |
+| `IK_UNAVAILABLE` | The robot's IK solver can't be used (unknown solver, or the robot doesn't fit it) |
+| — | An unreachable IK target is not an error: `ik.result` has `ok: false` and the closest pose |
 | `LIMIT_VIOLATION` | A command is outside the joint limits (clamped in sim, rejected in hw) |
 | `COLLISION` | A hardware command would collide; rejected |
 | `HW_NOT_CONNECTED` / `HW_BUSY` | No device, or another session owns it |
 | `HW_FAULT` | The device reported a fault; clear it first |
 | `HW_TIMEOUT` | The device didn't acknowledge in time |
+| `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
 ## 7. Types in code
 
-- **Backend:** pydantic models in `backend/src/robotic_simulator/api/schemas.py`.
-- **Frontend:** `frontend/src/api/messages.ts`, a discriminated union on `type`.
-- A contract test sends one example of every message type through both.
+- **Backend:** pydantic models in `backend/src/robotic_simulator/api/schemas.py`;
+  the endpoint is `api/ws.py`, the per-connection logic `session/`.
+- **Frontend:** `frontend/src/api/messages.ts`, a discriminated union on `type`;
+  the client is `frontend/src/api/ws.ts` (request/reply by `id`, `state`
+  subscriptions, reconnect with backoff).
+- **Contract test:** `backend/tests/contract/ws_examples.json` holds an example
+  of every message type. `backend/tests/test_ws_contract.py` round-trips them
+  through pydantic; `frontend/tests/unit/wsContract.test.ts` checks the same
+  examples against the TypeScript types. Change all three together.

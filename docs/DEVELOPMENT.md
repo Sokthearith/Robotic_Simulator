@@ -110,15 +110,23 @@ If `robotic-simulator` isn't on your `PATH` (venv not activated), point to it:
 - The browser self-test (`/?selftest=1`) is compared with
   `legacy/v4/robot_visualizer_4_selftest.json` by
   `frontend/tests/e2e/selftest.spec.ts`.
-- `frontend/tests/unit/robots.test.ts` checks the drawn TCP against the
-  golden FK without a browser.
+- `frontend/tests/unit/robots.test.ts` checks the legacy rigs' drawn TCP
+  against the golden FK without a browser.
+- `frontend/tests/unit/buildRobot.test.ts` checks the generic builder
+  (`viewer/buildRobot.ts`) against the legacy rigs: every part's name,
+  shape, material and world-space collision samples, and the drawn TCP
+  against the golden FK. It builds robots from the served JSON in
+  `frontend/tests/fixtures/robots/`, written by
+  `.venv/bin/python tools/make_robot_fixtures.py`;
+  `backend/tests/test_robot_fixtures.py` fails if a committed fixture is
+  stale. Rerun the tool after changing a robot file or the loader.
 - `backend/tests/golden/v4_parts.json` records every v4 part (shape,
   material, world pose at 4 joint poses), written from the v4 mesh builders
-  by `frontend/tests/unit/v4Parts.test.ts`. `backend/tests/test_robot_conversion.py`
-  checks `robots/articulated.yaml` and `robots/scara.yaml` against it and
-  against the golden FK, after the Y-up → Z-up conversion. The test fails if
-  the builders change; regenerate only on purpose, with
-  `npm --prefix frontend test -- -u v4Parts`.
+  in Phase 1.5 Step 2. **It is frozen:** the builders were deleted in the
+  Phase 1.5 final integration, so it can't be regenerated (`legacy/v4/` has
+  the original code). `backend/tests/test_robot_conversion.py` and
+  `frontend/tests/unit/buildRobot.test.ts` check `robots/articulated.yaml`,
+  `robots/scara.yaml` and the generic builder against it.
 
 ### Robot file schema
 

@@ -1,27 +1,18 @@
-"""FastAPI app serving the v4 REST endpoints unchanged (ADR-0005).
-
-Endpoints, as in v4:
-
-- ``GET  /api/config``  the legacy robot geometry
-- ``POST /api/ik``      ``{robot_type, x, y, z}`` -> solver result
-- ``POST /api/fk``      ``{robot_type, q: [deg | mm, ...]}`` -> solver result
-- ``POST /api/report``  the browser self-test report (only with ``--report``)
-
-New in Phase 1.5 Step 2 (docs/WEBSOCKET_API.md §1):
+"""The FastAPI app (ADR-0005).
 
 - ``GET  /api/robots``         the robot files, with load errors if any
 - ``GET  /api/robots/{name}``  one loaded, SI-normalised robot model
+- ``WS   /ws``                 everything live: one ``RobotSession`` per connection
+  (``api/ws.py``, messages in ``api/schemas.py``, docs/WEBSOCKET_API.md)
+- ``POST /api/report``         the browser self-test report (only with ``--report``)
 
-v4 behaviour is kept on purpose, including two known problems that later
-steps fix: the engines are shared by every client (Step 5 adds per-client
-sessions) and ``robot_type`` defaults to ``"scara"`` (Step 5 validates
-messages).
+The v4 REST endpoints (``/api/config``, ``/api/ik``, ``/api/fk``) and their
+shared, stateful engines were removed in the Phase 1.5 final integration.
 """
 
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -30,10 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from robotic_simulator import __version__
-from robotic_simulator.kinematics.legacy_articulated import LegacyArticulatedEngine
-from robotic_simulator.kinematics.legacy_geometry import ROBOT_GEOMETRY
-from robotic_simulator.kinematics.legacy_scara import LegacyScaraEngine
-from robotic_simulator.math3d import Vec3
+from robotic_simulator.api.ws import create_ws_router
 from robotic_simulator.model import RobotCatalog, RobotDescriptionError
 from robotic_simulator.model.loader import did_you_mean
 
@@ -63,14 +51,6 @@ def create_app(
     app = FastAPI(title="Robotic Simulator", version=__version__)
     catalog = RobotCatalog(robots_dir)
 
-    engines: dict[str, Any] = {
-        "articulated": LegacyArticulatedEngine(ROBOT_GEOMETRY["articulated"]),
-        "scara": LegacyScaraEngine(ROBOT_GEOMETRY["scara"]),
-    }
-    # The legacy solvers keep state and FastAPI runs sync handlers in a
-    # thread pool, so access is serialised exactly as in v4.
-    engine_lock = threading.Lock()
-
     async def read_json(request: Request) -> dict[str, Any]:
         body = await request.body()
         try:
@@ -80,46 +60,6 @@ def create_app(
         if not isinstance(data, dict):
             raise HTTPException(400, "Invalid Request Body: expected a JSON object")
         return data
-
-    def engine_for(data: dict[str, Any]) -> tuple[str, Any]:
-        robot_type = data.get("robot_type", "scara")
-        engine = engines.get(robot_type)
-        if engine is None:
-            raise HTTPException(400, f"Invalid Request Body: unknown robot_type '{robot_type}'")
-        return robot_type, engine
-
-    @app.get("/api/config")
-    def get_config() -> JSONResponse:
-        return JSONResponse(ROBOT_GEOMETRY)
-
-    @app.post("/api/ik")
-    async def post_ik(request: Request) -> JSONResponse:
-        data = await read_json(request)
-        robot_type, engine = engine_for(data)
-        default = ROBOT_GEOMETRY[robot_type]["default_target"]
-        try:
-            target = Vec3(
-                data.get("x", default[0]), data.get("y", default[1]), data.get("z", default[2])
-            )
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(400, f"Invalid Request Body: {exc}") from exc
-        with engine_lock:
-            result = engine.solve_ik(target)
-        return JSONResponse(result)
-
-    @app.post("/api/fk")
-    async def post_fk(request: Request) -> JSONResponse:
-        data = await read_json(request)
-        robot_type, engine = engine_for(data)
-        try:
-            q = [float(v) for v in data["q"]]
-        except (KeyError, TypeError, ValueError) as exc:
-            raise HTTPException(400, f"Invalid Request Body: {exc!r}") from exc
-        if len(q) != len(ROBOT_GEOMETRY[robot_type]["joints"]):
-            raise HTTPException(400, "Invalid Request Body: wrong number of joint values")
-        with engine_lock:
-            result = engine.set_joints_ui(q)
-        return JSONResponse(result)
 
     @app.get("/api/robots")
     def list_robots() -> JSONResponse:
@@ -172,6 +112,9 @@ def create_app(
                 json.dump(data, fh, indent=2)
             print(f" [✓] Self-test report written to {report_path}", flush=True)
             return JSONResponse({"ok": True})
+
+    # Before the static mount at "/", which would otherwise claim /ws.
+    app.include_router(create_ws_router(catalog))
 
     if web_dir is not None and (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")

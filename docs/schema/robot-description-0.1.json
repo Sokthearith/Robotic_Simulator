@@ -109,6 +109,75 @@
       "title": "Box",
       "type": "object"
     },
+    "CirclePath": {
+      "additionalProperties": false,
+      "description": "A horizontal circle: ``center + radius \u00b7 (cos t, -sin t, 0)``.",
+      "properties": {
+        "center": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Center",
+          "type": "array"
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Metres, or a string like \"150mm\" or \"30cm\"",
+          "title": "Radius"
+        }
+      },
+      "required": [
+        "center",
+        "radius"
+      ],
+      "title": "CirclePath",
+      "type": "object"
+    },
     "Collision": {
       "additionalProperties": false,
       "properties": {
@@ -143,6 +212,38 @@
           "default": true,
           "title": "Floor",
           "type": "boolean"
+        },
+        "sweep": {
+          "description": "Joint values the self-test's interference sweep tries, per joint: a list, or {steps: n}. Joints not listed get 5 steps",
+          "patternProperties": {
+            "^[a-z][a-z0-9_]*$": {
+              "anyOf": [
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\""
+                  },
+                  "type": "array"
+                },
+                {
+                  "$ref": "#/$defs/SweepSteps"
+                }
+              ]
+            }
+          },
+          "propertyNames": {
+            "description": "snake_case identifier"
+          },
+          "title": "Sweep",
+          "type": "object"
         }
       },
       "title": "Collision",
@@ -321,7 +422,7 @@
     },
     "Display": {
       "additionalProperties": false,
-      "description": "UI hints: where the IK target sliders go.",
+      "description": "UI hints: where the IK target sliders go, and the demo paths.",
       "properties": {
         "target_range": {
           "anyOf": [
@@ -385,9 +486,59 @@
           ],
           "default": null,
           "title": "Default Target"
+        },
+        "paths": {
+          "$ref": "#/$defs/DisplayPaths",
+          "default": {
+            "lissajous": null,
+            "circle": null,
+            "box": null
+          }
         }
       },
       "title": "Display",
+      "type": "object"
+    },
+    "DisplayPaths": {
+      "additionalProperties": false,
+      "description": "Demo trajectories for the auto-path buttons and the self-test (Z-up, SI).",
+      "properties": {
+        "lissajous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LissajousPath"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "circle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CirclePath"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PickAndPlacePath"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pick and place"
+        }
+      },
+      "title": "DisplayPaths",
       "type": "object"
     },
     "EndEffector": {
@@ -1239,6 +1390,125 @@
       "title": "Link",
       "type": "object"
     },
+    "LissajousPath": {
+      "additionalProperties": false,
+      "description": "``p_i = center_i + amplitude_i \u00b7 sin(frequency_i \u00b7 t)``, t over one 2\u03c0 period.",
+      "properties": {
+        "center": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Center",
+          "type": "array"
+        },
+        "amplitude": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "Amplitude",
+          "type": "array"
+        },
+        "frequency": {
+          "description": "Whole numbers, so the path closes",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Frequency",
+          "type": "array"
+        }
+      },
+      "required": [
+        "center",
+        "amplitude",
+        "frequency"
+      ],
+      "title": "LissajousPath",
+      "type": "object"
+    },
     "Material": {
       "additionalProperties": false,
       "properties": {
@@ -1495,6 +1765,112 @@
       "title": "Origin",
       "type": "object"
     },
+    "PickAndPlacePath": {
+      "additionalProperties": false,
+      "description": "Down at ``a``, up, across, down at ``b``, up, back: v4's pick-and-place.",
+      "properties": {
+        "a": {
+          "description": "x, y of the first spot",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "A",
+          "type": "array"
+        },
+        "b": {
+          "description": "x, y of the second spot",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+                  "type": "string"
+                }
+              ],
+              "description": "Metres, or a string like \"150mm\" or \"30cm\""
+            }
+          ],
+          "title": "B",
+          "type": "array"
+        },
+        "z_high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Travel height",
+          "title": "Z High"
+        },
+        "z_low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Pick and place height",
+          "title": "Z Low"
+        }
+      },
+      "required": [
+        "a",
+        "b",
+        "z_high",
+        "z_low"
+      ],
+      "title": "PickAndPlacePath",
+      "type": "object"
+    },
     "Sphere": {
       "additionalProperties": false,
       "properties": {
@@ -1570,6 +1946,22 @@
         "radius"
       ],
       "title": "Sphere",
+      "type": "object"
+    },
+    "SweepSteps": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "description": "Evenly spaced values from limits.lower to limits.upper",
+          "minimum": 2,
+          "title": "Steps",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "title": "SweepSteps",
       "type": "object"
     },
     "TargetRange": {
@@ -1780,14 +2172,20 @@
       "default": {
         "ignore_adjacent": true,
         "ignore_pairs": [],
-        "floor": true
+        "floor": true,
+        "sweep": {}
       }
     },
     "display": {
       "$ref": "#/$defs/Display",
       "default": {
         "target_range": null,
-        "default_target": null
+        "default_target": null,
+        "paths": {
+          "box": null,
+          "circle": null,
+          "lissajous": null
+        }
       }
     },
     "home": {

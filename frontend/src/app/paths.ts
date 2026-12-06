@@ -1,54 +1,74 @@
 /**
- * Parametric auto trajectories, unchanged from v4. Each one stays inside its
- * robot's reachable, collision-free zone (v4 Y-up world, metres).
+ * Auto trajectories for the IK target, from the robot file's `display.paths`
+ * (docs/ROBOT_DESCRIPTION.md §8a). Z-up, metres.
  *
- * tools/make_v4_baselines.py has a 1:1 Python port for the golden IK tests;
- * keep the two in step until paths come from the robot description.
+ * The shapes are v4's: a 3D Lissajous figure, a circle and pick-and-place
+ * ("box"). robots/articulated.yaml and scara.yaml carry v4's parameters,
+ * converted to Z-up, so the targets equal v4's (frontend/tests/unit/paths.test.ts).
  */
-import type { RobotType, Vec3Json } from '../api/messages';
+import type { DisplayPathsJson, Vec3 } from '../api/messages';
 
 export type PathType = 'lissajous' | 'circle' | 'box';
 export const PATH_TYPES: readonly PathType[] = ['lissajous', 'circle', 'box'];
+
+/** One full loop of each path, in path time `t`. Pick-and-place takes 6 phases at 0.8/s. */
+export const PATH_PERIOD: Record<PathType, number> = { lissajous: 2 * Math.PI, circle: 2 * Math.PI, box: 7.5 };
 
 export function smoothstep(u: number): number {
   u = Math.min(1, Math.max(0, u));
   return u * u * (3 - 2 * u);
 }
 
+/** Down at `a`, up, across to `b`, down, up, back across: six eased phases. */
 export function pickAndPlace(
   t: number,
-  A: readonly [number, number],
-  B: readonly [number, number],
-  yHi: number,
-  yLo: number,
-): Vec3Json {
+  a: readonly [number, number],
+  b: readonly [number, number],
+  zHigh: number,
+  zLow: number,
+): Vec3 {
   const ph = (t * 0.8) % 6;
   const k = Math.floor(ph);
   const u = smoothstep(ph - k);
-  const lerp = (a: number, b: number) => a + (b - a) * u;
+  const lerp = (p: number, q: number) => p + (q - p) * u;
   switch (k) {
     case 0:
-      return { x: A[0], y: lerp(yHi, yLo), z: A[1] };
+      return [a[0], a[1], lerp(zHigh, zLow)];
     case 1:
-      return { x: A[0], y: lerp(yLo, yHi), z: A[1] };
+      return [a[0], a[1], lerp(zLow, zHigh)];
     case 2:
-      return { x: lerp(A[0], B[0]), y: yHi, z: lerp(A[1], B[1]) };
+      return [lerp(a[0], b[0]), lerp(a[1], b[1]), zHigh];
     case 3:
-      return { x: B[0], y: lerp(yHi, yLo), z: B[1] };
+      return [b[0], b[1], lerp(zHigh, zLow)];
     case 4:
-      return { x: B[0], y: lerp(yLo, yHi), z: B[1] };
+      return [b[0], b[1], lerp(zLow, zHigh)];
     default:
-      return { x: lerp(B[0], A[0]), y: yHi, z: lerp(B[1], A[1]) };
+      return [lerp(b[0], a[0]), lerp(b[1], a[1]), zHigh];
   }
 }
 
-export function pathTarget(robot: RobotType, type: PathType, t: number): Vec3Json {
-  if (robot === 'scara') {
-    if (type === 'lissajous') return { x: 0.38 * Math.sin(t), y: 0.17 + 0.1 * Math.sin(3 * t), z: 0.38 + 0.14 * Math.sin(2 * t) };
-    if (type === 'circle') return { x: 0.17 * Math.cos(t), y: 0.12, z: 0.42 + 0.17 * Math.sin(t) };
-    return pickAndPlace(t, [-0.3, 0.3], [0.3, 0.3], 0.26, 0.05);
+/** The paths a robot file defines, in button order. */
+export function availablePaths(paths: DisplayPathsJson): PathType[] {
+  return PATH_TYPES.filter((type) => paths[type] !== null);
+}
+
+/** The target at path time `t`, or null if the robot has no such path. */
+export function pathTarget(paths: DisplayPathsJson, type: PathType, t: number): Vec3 | null {
+  switch (type) {
+    case 'lissajous': {
+      const p = paths.lissajous;
+      if (!p) return null;
+      return [0, 1, 2].map((i) => p.center[i]! + p.amplitude[i]! * Math.sin(p.frequency[i]! * t)) as Vec3;
+    }
+    case 'circle': {
+      const p = paths.circle;
+      if (!p) return null;
+      return [p.center[0] + p.radius * Math.cos(t), p.center[1] - p.radius * Math.sin(t), p.center[2]];
+    }
+    case 'box': {
+      const p = paths.box;
+      if (!p) return null;
+      return pickAndPlace(t, p.a, p.b, p.z_high, p.z_low);
+    }
   }
-  if (type === 'lissajous') return { x: 0.35 * Math.sin(t), y: 0.25 + 0.15 * Math.sin(3 * t), z: 0.35 + 0.12 * Math.sin(2 * t) };
-  if (type === 'circle') return { x: 0.2 * Math.cos(t), y: 0.28, z: 0.42 + 0.2 * Math.sin(t) };
-  return pickAndPlace(t, [-0.3, 0.35], [0.3, 0.35], 0.3, 0.06);
 }

@@ -1,9 +1,10 @@
 # 🏗️ Architecture
 
-> Status: **design**. It describes the target system. Since Phase 1.5 Step 1
-> the code has this layout, but still runs the two v4 robots with their v4
-> engines and meshes ([audit](V4_AUDIT.md)); Steps 2–5 make them generic.
-> Each module below is marked with its status.
+> Status: **design**. It describes the target system. Since Phase 1.5 the
+> code has this layout and is generic: every robot, the two v4 robots
+> included, comes from its file in `robots/`, with kinematics in Python
+> behind `WS /ws`. Hardware (Phases 2–4) is still to come. Each module below
+> is marked with its status.
 
 ## 1. Layers
 
@@ -48,7 +49,7 @@ Robotic_Simulator/
 │   ├── src/robotic_simulator/
 │   │   ├── math3d.py            Transform, rotations (numpy-backed)
 │   │   ├── model/               description schema, loader, unit parsing
-│   │   ├── kinematics/          fk.py, jacobian.py, ik_dls.py, plugins/scara_analytic.py
+│   │   ├── kinematics/          fk.py, jacobian.py, ik.py, ik_dls.py, workspace.py, plugins/scara_analytic.py
 │   │   ├── collision/
 │   │   ├── joints/              source.py, simulated.py, hardware.py
 │   │   ├── hardware/            transports/, protocol/, devices/, mapping.py
@@ -61,7 +62,7 @@ Robotic_Simulator/
 │   ├── src/
 │   │   ├── app/                 app state, main loop, auto paths
 │   │   ├── viewer/              scene, robot builder from description, materials
-│   │   ├── robots/              v4 hand-built robots (removed in Step 3)
+│   │   ├── robots/              helpers for the served robot model (types in api/messages.ts)
 │   │   ├── ui/                  panels, sliders, HUD, theme
 │   │   ├── api/                 WebSocket client, typed messages
 │   │   ├── collision/           visual interference highlight (display only)
@@ -83,27 +84,27 @@ abstraction.
 | Module | Owns | Inputs → Outputs | Depends on | Tested by | Protocol / HAL impact | Status |
 |---|---|---|---|---|---|---|
 | `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | ✅ Phase 1.5 Step 2 |
-| `kinematics.fk`, `kinematics.jacobian` | Forward kinematics and the geometric Jacobian | `RobotModel`, joint vector → `FkResult` (transform per link and per end effector, world frame per moving joint); + end-effector name → 6×n Jacobian | `model`, numpy | Equal to the v4 FK on 1,000 random poses; reference tree walk; branched test robot; Jacobian vs finite differences | None | ✅ Phase 1.5 Steps 3–4 (🟡 not used by the API until Step 5) |
-| `kinematics.ik` | IK solvers | model, target, seed, options → `IKResult` | `fk`, Jacobian | IK→FK round trip; v4 path baselines | None | 📋 (v4 has robot-specific IK) |
+| `kinematics.fk`, `kinematics.jacobian` | Forward kinematics and the geometric Jacobian | `RobotModel`, joint vector → `FkResult` (transform per link and per end effector, world frame per moving joint); + end-effector name → 6×n Jacobian | `model`, numpy | Equal to the v4 FK on 1,000 random poses; reference tree walk; branched test robot; Jacobian vs finite differences | None | ✅ Phase 1.5 Steps 3–4; used by `WS /ws` (Step 5) |
+| `kinematics.ik` | IK: `solve_ik`, the solver registry, workspace projection, the `dls` solver and the `scara_analytic` plugin | model, target, seed (+ end effector, optional rpy) → `IKResult` | `fk`, `jacobian`, `model`, numpy | v4 path baselines; every v4 SCARA IK step; IK→FK round trip on 1,000 random targets per robot | None | ✅ Phase 1.5 Step 4; used by `WS /ws` (Step 5) |
 | `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
-| `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | 📋 Phase 1.5 (sim), Phase 3 (hw) |
-| `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | 📋 Phase 1.5 |
-| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 FastAPI serving the v4 REST endpoints (Step 1) and `GET /api/robots[/{name}]` (Step 2); WebSocket in Step 5 |
+| `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | ✅ `JointStateSource`, `SimulatedJoints` (Step 5); 📋 `HardwareJoints` (Phase 3) |
+| `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | ✅ `RobotSession` per WebSocket (Step 5) |
+| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | ✅ `GET /api/robots[/{name}]` (Step 2) and `WS /ws` (Step 5); the v4 REST endpoints are gone (final integration); `path.*` and hardware messages 📋 |
 | `hardware.transports` | Byte streams: serial, TCP, loopback | bytes ↔ bytes | pyserial | Loopback tests | Transport only | 📋 Phase 2 |
 | `hardware.protocol` | Framing, CRC, versioning, codec | bytes ↔ typed messages | — | Codec fuzz tests | **Defines the protocol** | 📋 Phase 2 |
 | `hardware.devices` | `DeviceClient`: handshake, requests, ACKs, telemetry, `FakeDevice` | messages ↔ device state | protocol, transports | Against `FakeDevice` | Uses the protocol | 📋 Phase 2 |
 | `hardware.mapping` | Joint ↔ channel conversion (gear ratio, offset, direction) | joint units ↔ actuator units | `model` | Unit tests | **Defines the HAL boundary** | 📋 Phase 3 |
-| `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | 🟡 ported to TS (Step 1); meshes still hand-built per robot |
-| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI ported to TS with the design tokens (Step 1) |
+| `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | ✅ every robot built from its description (Step 3); Z-up world group for target and trail |
+| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI on `WS /ws`, generic over joints, units and paths (Phase 1.5); hardware panel 📋 |
 | `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | 📋 Phase 3 |
 
 ## 4. Key data flows
 
 ### 4.1 Simulation, manual joint slider
 ```
-slider (deg) ─ui→ ws {type:"joints.command", positions:[rad…]}
+slider (deg) ─ui→ ws {type:"joints.command", q:[rad…]}
   → session → SimulatedJoints.command(q) → JointState
-  → ws {type:"state", q, link poses?, tcp} → viewer sets joint transforms
+  → ws {type:"state", q, qd, q_cmd, ee} (60 Hz while moving) → viewer sets joint transforms
 ```
 The viewer applies joint values to its scene graph, so drawing isn't a second
 FK engine. The self-test checks that drawn TCP positions match the backend FK.
@@ -111,8 +112,8 @@ FK engine. The self-test checks that drawn TCP positions match the backend FK.
 ### 4.2 Simulation, IK target
 ```
 drag target ─ui→ ws {type:"ik.solve", ee:"tool", target:{xyz, rpy?}}
-  → session → kinematics.ik.solve(model, target, seed=current q)
-  → IKResult{q, error, clamped} → SimulatedJoints.command(q) → state → viewer
+  → session → kinematics.ik.solve_ik(model, target, seed=last commanded q)
+  → IKResult{q, error, clamped} → ws ik.result; SimulatedJoints.command(q) → state → viewer
 ```
 
 ### 4.3 Hardware, command and feedback

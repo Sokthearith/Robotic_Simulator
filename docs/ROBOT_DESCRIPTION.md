@@ -1,8 +1,10 @@
 # Robot Description Format, `robot-description/0.1`
 
 > Status: ✅ **implemented** (Phase 1.5 Step 2): files load, are checked, and are
-> served by `GET /api/robots/{name}`. 🟡 The viewer and kinematics still use
-> the v4 code until Steps 3 and 4. Decision record:
+> served by `GET /api/robots/{name}`. ✅ The viewer draws robots from the
+> served model (Step 3, `frontend/src/viewer/buildRobot.ts`), and its
+> interference highlight follows the `collision` block (§8). 🟡 Kinematics
+> still use the v4 code until Steps 3 and 4. Decision record:
 > [ADR-0003](adr/0003-robot-description-format.md).
 >
 > **Editor support:** the JSON Schema is
@@ -144,6 +146,53 @@ v4's 6-DOF behaviour (tool pointing down, pedestal keep-out, floor clearance)
 maps to `orientation: tool_down` plus `workspace`. v4's analytical SCARA maps
 to `solver: scara_analytic`.
 
+✅ Implemented in Phase 1.5 Step 4 (`backend/src/robotic_simulator/kinematics/`:
+`ik.py`, `ik_dls.py`, `workspace.py`, `plugins/`).
+
+**How a request is solved.** Every solver goes through the same steps:
+
+1. **Workspace projection** (`workspace`, optional). A target inside a keep-out
+   cylinder (a vertical cylinder from the floor up to `z_max`) is pushed out
+   radially to its surface at the same height. A target exactly on the axis is
+   pushed along +X. Then a target below `floor_clearance` is raised to it.
+   These are rules about where the tool may go. They are not reach limits.
+2. **The solver** named by `solver`, starting from the current joint vector.
+3. **The check:** the answer is clamped to the joint limits and measured with
+   the generic FK.
+
+**`orientation`**
+
+| Value | Meaning |
+|---|---|
+| `none` | Only the end-effector position counts. |
+| `tool_down` | The end effector's local **+Z axis** (its approach direction) should point straight down (world −Z). This is best effort: if the tool can't point down at that spot, the position is still reached and the tool tilts. |
+| `full` | Position and orientation both count. The request gives `rpy`; without it, the current orientation is held. |
+
+So for `tool_down`, give the end-effector frame a +Z axis that points out of
+the tool, as `articulated.yaml` does.
+
+**`options`:** `max_iterations` is the number of steps per attempt (`dls`).
+`damping` is the λ of damped least squares. `position_tolerance` (default
+0.05 mm) is how close counts as reached.
+
+**Solvers**
+
+| `solver` | Works for | Notes |
+|---|---|---|
+| `dls` (default) | Any arm: revolute, continuous and prismatic joints, any number | v4's 6-DOF solver generalised. It tries the current pose first, then the home pose turned towards the target. If neither reaches the target, it tries up to 16 fixed restart poses, which gets it out of the wrong elbow branch or off a joint stop. A joint resting on a limit is locked while the others finish the move. |
+| `scara_analytic` | SCARA arms: shoulder yaw, elbow yaw, Z stroke and tool roll, in that order, all with vertical axes, with the end effector on the roll axis | The v4 closed-form solver: exact and about 10× faster. Lengths and offsets are read from the file. Targets are kept 1 mm inside the full-stretch and folded reach, as in v4, and the tool roll holds the tool's yaw. A robot that doesn't fit gets an error explaining which joint is wrong. |
+
+**The result** (`IKResult`): `q`, `requested` (as asked), `target` (where the
+solver aimed: after the workspace projection, and moved onto the reachable set
+if out of reach), `clamped` (`target` ≠ `requested`), `error_m` (end effector
+to `target`), `tilt_rad` (orientation error, 0 for `none`), `ok`, `iterations`,
+`ms` and `solver`. `ok` is true when the end effector reached the requested
+point, allowing for the workspace projection, within `position_tolerance`.
+An out-of-reach request gives `ok: false`, with the closest pose found in `q`
+and the point it reaches in `target`.
+
+New solvers are plugins: see `kinematics/plugins/__init__.py`.
+
 ## 7. Hardware mapping (📋 Phase 3, schema reserved now)
 
 ```yaml
@@ -169,7 +218,16 @@ collision:
   ignore_pairs:               # in addition to the defaults
     - [base, link2]           # e.g. a base that can never reach link 2
   floor: true                 # check against the z = 0 plane
+  sweep:                      # optional: joint values the self-test's interference sweep tries
+    q1: ["-90deg", 0, "90deg"]  # a list of values (units allowed, within the limits)
+    q2: {steps: 9}              # or evenly spaced values from lower to upper, ends included
 ```
+
+**Sweep:** the browser self-test (`/?selftest=1`) poses the robot at every
+combination of these values and counts interferences. Joints not listed get
+5 steps (a continuous joint: 5 values over one turn). The served model always
+has `collision.sweep` as one SI list per moving joint, in `joint_order`. The
+v4 robots list v4's own grids, so their counts match the v4 report.
 
 **Defaults:** shapes within the same link are never checked against each
 other. Pairs of links connected directly by a joint are skipped too, unless
@@ -185,7 +243,21 @@ UI hints only; kinematics never reads them.
 display:
   target_range: {x: [-0.6, 0.6], y: [-0.6, 0.6], z: [0.10, 0.20]}   # IK target slider ranges
   default_target: [0.35, 0.20, 0.15]                                # where the target starts
+  paths:                                                            # demo paths for the target (all optional)
+    lissajous: {center: [0, -0.38, 0.17], amplitude: [0.38, -0.14, 0.10], frequency: [1, 2, 3]}
+    circle: {center: [0, -0.42, 0.12], radius: 0.17}
+    box: {a: [-0.30, -0.30], b: [0.30, -0.30], z_high: 0.26, z_low: 0.05}
 ```
+
+- Without `default_target`, the target starts where the first end effector is at `home`.
+- `paths` drive the "Play a path" buttons and the browser self-test. Only the
+  paths a file lists get a button. With `t` the path time (one loop is 2π for
+  the first two, 7.5 for `box`):
+  - `lissajous`: `center_i + amplitude_i · sin(frequency_i · t)`, per axis; frequencies are whole numbers ≥ 0.
+  - `circle`: a horizontal circle, `center + radius · (cos t, −sin t, 0)`.
+  - `box`: pick and place. Down to `z_low` and back up to `z_high` at the
+    spot `a` (x, y), across to `b`, down and up there, and back, with eased moves.
+- The loader checks `radius > 0` and `z_low < z_high`.
 
 ## 9. Complete example: two-link planar arm with a Z stroke
 
@@ -265,6 +337,7 @@ In the served form:
   `null` when absent), a unit-length `axis`, a `label` (its `display.label`
   or its name) and a `display_unit`.
 - `home` is a list in `joint_order`.
+- `display.paths` always has the keys `lissajous`, `circle` and `box`, `null` for a path the file doesn't list.
 
 Loader code: `backend/src/robotic_simulator/model/`.
 

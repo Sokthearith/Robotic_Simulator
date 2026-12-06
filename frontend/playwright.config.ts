@@ -37,7 +37,7 @@ export default defineConfig({
   webServer: [
     {
       command: `${backendCmd} --no-browser --port ${backendPort}`,
-      url: `http://127.0.0.1:${backendPort}/api/config`,
+      url: `http://127.0.0.1:${backendPort}/api/robots`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },

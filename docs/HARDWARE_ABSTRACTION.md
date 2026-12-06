@@ -47,15 +47,24 @@ q1.state                 # JointState(position, velocity, effort?, t, source, fa
 ```
 
 ```python
-class JointStateSource(Protocol):
-    def command(self, q: Sequence[float], qd_max: Sequence[float] | None = None) -> None: ...
-    def read(self) -> JointStateVector: ...          # latest positions, velocities, timestamps
-    def stop(self) -> None: ...
-    @property
-    def kind(self) -> Literal["simulated", "hardware"]: ...
+# backend/src/robotic_simulator/joints/source.py  (✅ Phase 1.5 Step 5)
+@dataclass(frozen=True)
+class JointState:
+    t: float                       # s, on the source's clock
+    q: tuple[float, ...]           # position: simulated, or measured on hardware
+    qd: tuple[float, ...]          # velocity
+    q_cmd: tuple[float, ...]       # last accepted command
+    moving: bool                   # (property) any qd != 0
 
-class SimulatedJoints(JointStateSource):   # 📋 Phase 1.5: first-order motion with velocity limits
-class HardwareJoints(JointStateSource):    # 📋 Phase 3: mapping + DeviceClient
+class JointStateSource(ABC):
+    kind: Literal["simulated", "hardware"]
+    def command(self, q: Sequence[float], qd_max: Sequence[float] | None = None) -> tuple[float, ...]: ...
+        # returns the accepted command; qd_max caps each joint's speed (SAFETY.md rule 9)
+    def read(self) -> JointState: ...
+    def stop(self) -> None: ...    # hold the current position
+
+class SimulatedJoints(JointStateSource):   # ✅ Phase 1.5: clamps to limits; all joints move together at their velocity limits
+class HardwareJoints(JointStateSource):    # 📋 Phase 3: mapping + DeviceClient; rejects (doesn't clamp) out-of-limit commands
 ```
 
 ## 3. Backend hardware modules
