@@ -1,0 +1,94 @@
+# 🗺️ Roadmap
+
+**Legend:** ✅ implemented · 🟡 partial · 🚧 in progress · 📋 planned · 🔮 future
+
+_Last updated: 2026-12-06_
+
+```mermaid
+flowchart LR
+    P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>📋 next"]
+    P15 --> P2["2 · Local hardware comms<br/>📋"]
+    P2 --> P3["3 · ESP32 + custom PCB<br/>📋"]
+    P3 --> P4["4 · Universal hardware<br/>📋"]
+    P4 --> P5["5 · Control & analysis<br/>📋"]
+    P5 --> P6["6 · CAD · URDF · ROS 2<br/>🔮"]
+    style P15 fill:#4F46E5,color:#fff
+```
+
+---
+
+## Phase 1: Visualization · 🟡 mostly done in the v4 prototype
+
+| Item | Status |
+|---|---|
+| 3D visualizer, dark and light themes | ✅ v4 |
+| Robot movement and animation (circle, box, Lissajous paths) | ✅ v4 |
+| Forward kinematics | 🟡 v4, hardcoded per robot |
+| Inverse kinematics (DLS for 6-DOF, analytical SCARA) | 🟡 v4, hardcoded per robot |
+| Manual joint control | ✅ v4 |
+| Interference checking | 🟡 v4, visual only, in the browser |
+| Reusable robot description | 📋 → Phase 1.5 |
+
+## Phase 1.5: Foundation · 📋 next ([detailed plan](PLAN-phase-1.5.md))
+
+Make what v4 does **generic**, so any robot comes from a file, before any
+hardware work starts.
+
+| Step | Item | Status |
+|---|---|---|
+| 1 | Repo layout, FastAPI backend package, Vite + TS frontend port, regression tests | 📋 |
+| 2 | Robot description format + the two v4 robots converted (Z-up) | 📋 |
+| 3 | Generic FK (Python) + generic mesh builder (TS) | 📋 |
+| 4 | Generic IK (DLS + SCARA plugin) | 📋 |
+| 5 | Joint-state source, sessions, WebSocket state stream | 📋 |
+| ✔ | **Done when:** a 3rd robot works by adding only a YAML file | |
+
+## Phase 2: Local hardware communication · 📋
+
+| Item | Status |
+|---|---|
+| WebSocket hardware messages ([API](WEBSOCKET_API.md#5-hardware--phase-23)) | 📋 |
+| Serial port discovery and connect/disconnect | 📋 |
+| Device protocol v0 codec + `HELLO` / `GET_CAPABILITIES` handshake | 📋 |
+| **FakeDevice** (protocol-complete simulator) for testing without hardware | 📋 |
+| Connect wizard UI, status bar, fault banner | 📋 |
+| Collision check moved to the backend | 📋 |
+
+## Phase 3: Embedded integration · 📋
+
+| Item | Status |
+|---|---|
+| Firmware library skeleton (PlatformIO) + protocol v0 on ESP32 | 📋 |
+| Custom closed-loop stepper PCB integration | 📋 |
+| One motor + encoder: position control, telemetry | 📋 |
+| Real encoder feedback moving the 3D model (+ ghost of the command) | 📋 |
+| Watchdog, limits, fault latch, safe stop ([SAFETY](SAFETY.md)) | 📋 |
+
+## Phase 4: Universal hardware support · 📋
+
+STM32 reference port · Arduino example · RP2040 · TCP/Wi-Fi transport ·
+capability-driven UI · protocol conformance test tool.
+
+## Phase 5: Control and analysis · 📋
+
+Telemetry graphs (uPlot) · PID tuning panel · step response (overshoot,
+settling time) · tracking error · filtering (low-pass, Kalman) · data logging
+and CSV export · system identification · binary protocol v1 if needed.
+
+## Phase 6: Advanced robotics · 🔮
+
+GLB meshes · STEP assembly import (keeping the hierarchy) · URDF import/export ·
+ROS 2 bridge · robot editor UI · more robots and boards.
+
+---
+
+## Open decisions
+
+| # | Question | Needed by | Status |
+|---|---|---|---|
+| 1 | Backend framework: FastAPI ([ADR-0005](adr/0005-backend-fastapi-websocket.md)) | Phase 1.5 Step 1 | ✅ Accepted |
+| 2 | Device protocol v0 framing ([ADR-0007](adr/0007-device-protocol-v0-framing.md)) | Phase 2 | Proposed |
+| 3 | Project license: MIT or Apache-2.0 (software), and CERN-OHL for the PCB? | Before the first public release | Open |
+| 4 | Serial I/O model: asyncio (`pyserial-asyncio`) or threads | Phase 2 | Open |
+| 5 | A UI framework for the robot editor, or stay framework-free | Phase 6 | Open |
+| 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |

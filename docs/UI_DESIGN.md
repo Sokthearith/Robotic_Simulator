@@ -1,0 +1,211 @@
+# 🎨 UI Design Guide
+
+> **Goal:** a beginner should open the app and move a robot within 30 seconds,
+> without reading anything. Advanced tools appear only when someone asks for
+> them.
+>
+> Status: 📋 **design direction**. It is applied when the v4 UI is ported to
+> Vite + TypeScript in Phase 1.5 Step 1 and extended in later phases.
+
+---
+
+## 1. Design principles
+
+| # | Principle | What it means in practice |
+|---|---|---|
+| 1 | **Robot first** | The 3D view takes most of the screen. Panels are slim and collapsible. |
+| 2 | **Simple by default, powerful on demand** | A **Basic / Advanced** switch. Basic shows joints, IK target and play paths. Advanced adds frames, collision details, telemetry and PID. |
+| 3 | **Explain as you go** | Every robotics term (FK, IK, TCP, encoder) has an ⓘ tooltip in plain language plus a "Learn more" link to the [glossary](GLOSSARY.md). |
+| 4 | **Always show the state** | The user always knows: which mode (Simulate or Hardware), whether hardware is connected, and whether anything is wrong. |
+| 5 | **Safe by design** | Hardware actions need an explicit *Enable motors* step. **STOP** is always visible and reachable from the keyboard (`Space`) in hardware mode. |
+| 6 | **Same look, two sources** | Simulation and hardware share one layout. Only the mode colour and the data source change. |
+
+---
+
+## 2. Layout
+
+```
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ ◆ Robotic Simulator  │ Robot: [Mini SCARA ▾] │ ( Simulate | Hardware ) │ ☀/☾ ? │  ← top bar (56px)
+├──────────────┬────────────────────────────────────────────────┬───────────────┤
+│ JOINTS       │                                                │ IK TARGET     │
+│ Q1  ━━━●━━━  │                                                │ X  0.260 m    │
+│ Q2  ━━●━━━━  │               3D VIEWPORT                      │ Y  0.150 m    │
+│ Q3  ━━━━●━━  │        (orbit · pan · zoom · drag target)      │ Z  0.300 m    │
+│ [Home]       │                                                │ [Solve] ✓ ok  │
+│              │  ┌ HUD ───────────┐                            │               │
+│ PATHS        │  │ TCP 0.26 0.15… │                            │ ROBOT INFO    │
+│ ○ Circle     │  │ ✓ No collision │                            │ 3 joints      │
+│ ○ Box        │  └────────────────┘                            │ reach 0.65 m  │
+│ [▶ Play]     │                                                │               │
+├──────────────┴────────────────────────────────────────────────┴───────────────┤
+│ ▸ Telemetry (Advanced)          collapsed by default                          │  ← bottom dock
+├───────────────────────────────────────────────────────────────────────────────┤
+│ ● Simulation · 60 fps · solver 2.1 ms                              v0.1.0     │  ← status bar (28px)
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Left panel (280px):** *what to move*: joints, home, paths.
+- **Right panel (300px):** *where to go and details*: IK target, robot info,
+  and in hardware mode the device panel.
+- **Bottom dock:** telemetry graphs. Hidden in Basic mode, and resizable.
+- **Below 1024px:** the panels become slide-over drawers and the viewport stays
+  full width. **Below 768px:** view-only and joint sliders (teaching on
+  tablets). Hardware control is desktop-only.
+
+### Hardware mode additions
+
+```
+top bar:  … ( Simulate | ● Hardware )  [ ⏻ Enable motors ]  [ ■ STOP ]  ← red, always visible
+right:    DEVICE  ESP32-StepperPCB · fw 0.3.1 · /dev/ttyUSB0 · ● connected
+          Channel map:  Q1 → ch0 ✓   Q2 → ch1 ✓   Q3 → — (unmapped)
+viewport: solid robot = measured position · ghost robot = commanded target
+status:   ● Hardware · link 4 ms · telemetry 100 Hz · 0 faults
+```
+
+---
+
+## 3. Colour
+
+The base is **slate** (calm and technical) with an **indigo** primary (friendly
+and educational). Status colours always come **with an icon and text**, never
+colour alone.
+
+### Tokens (dark theme is the default, since 3D scenes read better on dark)
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `--bg` | `#0B1120` | `#F8FAFC` | App background |
+| `--surface` | `#111827` | `#FFFFFF` | Panels, cards |
+| `--surface-2` | `#1E293B` | `#F1F5F9` | Inputs, hovered rows |
+| `--border` | `#334155` | `#CBD5E1` | Dividers |
+| `--text` | `#F1F5F9` | `#0F172A` | Body text |
+| `--text-muted` | `#94A3B8` | `#475569` | Labels, units |
+| `--primary` | `#818CF8` | `#4F46E5` | Buttons, focus ring, simulation mode |
+| `--on-primary` | `#0B1120` | `#FFFFFF` | Text on primary |
+| `--live` | `#22C55E` | `#16A34A` | Hardware connected, OK |
+| `--warn` | `#F59E0B` | `#B45309` | Near a joint limit, clamped IK target |
+| `--danger` | `#EF4444` | `#DC2626` | Collision, fault, STOP button |
+| `--viewport-bg` | `#0B1120` → `#111827` gradient | `#E2E8F0` → `#F8FAFC` | 3D background |
+
+**3D axis colours** follow the robotics convention everywhere (frames,
+gizmos, graphs): **X red `#EF4444`, Y green `#22C55E`, Z blue `#3B82F6`.**
+
+**Mode colour:** the mode switch, status bar dot and viewport border tint use
+`--primary` in Simulate and `--live` in Hardware. You can tell the mode at a
+glance.
+
+All text and background pairs meet **WCAG AA (4.5:1)**. Check new tokens with
+a contrast checker before adding them.
+
+---
+
+## 4. Typography
+
+| Role | Font | Size / weight |
+|---|---|---|
+| UI and body | **Plus Jakarta Sans** | 14px / 400–500 (panels), 16px for docs and dialogs |
+| Headings and panel titles | Plus Jakarta Sans | 12px / 600, uppercase, letter-spacing 0.06em |
+| Numbers (joint values, TCP, telemetry) | **JetBrains Mono** with `font-variant-numeric: tabular-nums` | 13px / 500, so digits don't jump while values change |
+
+Fonts are installed from npm (`@fontsource-variable/plus-jakarta-sans`,
+`@fontsource-variable/jetbrains-mono`), **not** from a CDN, so the app works
+offline. Text is never smaller than 12px.
+
+---
+
+## 5. Components
+
+| Component | Behaviour |
+|---|---|
+| **Joint slider** | Label + ⓘ, slider, numeric input, unit (`°`/`mm`). Turns `--warn` within 5% of a limit and shows limit ticks. Arrow keys step by 1°/1 mm, and `Shift`+arrow by 10. Double-click resets the joint to home. |
+| **Mode switch** | A segmented control: `Simulate | Hardware`. Switching to Hardware opens the **Connect wizard** if no device is connected. |
+| **Connect wizard** | 4 steps with a progress bar: ① choose port (with *Refresh* and a plain-language "Don't see your board?" help) → ② identify (`HELLO`, showing the board name, firmware and channels) → ③ map joints to channels (dropdowns, pre-filled from the robot file) → ④ test each channel with a small jog, then **Enable**. |
+| **STOP button** | Red, top right, 44px tall, label "STOP" with an icon, keyboard `Space`. Never disabled while hardware is connected. |
+| **HUD (viewport overlay)** | TCP position, collision status (✓ or ✗ with the pair name), solver time. Semi-transparent surface, so it never hides the robot centre. |
+| **Toast** | Bottom-right, 4 s, for non-blocking info such as "Target was outside reach: moved to the nearest point". |
+| **Fault banner** | A full-width red bar under the top bar for hardware faults. It stays until acknowledged, has a *Clear fault* action, and explains in plain words with the fault code in small print. |
+| **Empty states** | E.g. "No telemetry yet. Connect hardware or press ▶ Play to record simulated data." Every empty state offers its next action. |
+| **Tooltips** | Delay 400 ms, max 280px, include a "Learn more" link. They also show on keyboard focus, not only on hover. |
+
+Icons: **Lucide** (SVG, from npm), 18px in panels and 20px in the top bar.
+Icon-only buttons always have `aria-label` and a tooltip. Emoji are never used
+as UI icons; emoji in this doc are for documentation only.
+
+---
+
+## 6. 3D viewport
+
+- **Camera:** orbit / pan / zoom (OrbitControls), plus a **view cube** for
+  Front, Top, Side and Iso, and **Frame robot** (`F`).
+- **Grid:** 10 cm minor and 1 m major lines on the floor plane, fading with distance.
+- **Robot materials:** soft PBR (roughness 0.5), with link colours taken from
+  the robot file. The selected joint glows `--primary`, and collision parts
+  glow `--danger`.
+- **IK target:** a draggable sphere with a 3-axis gizmo. Colour shows its
+  state: OK uses primary, clamped uses warn, unreachable uses danger.
+- **Frames:** triads (RGB = XYZ) for the base and TCP by default. All joint
+  frames are shown in Advanced mode.
+- **Trail:** the TCP path while paths play, fading over 3 s.
+- **Ghost robot** (hardware mode): translucent `--primary` at 25% opacity shows
+  the commanded pose, with the solid model showing the measured pose.
+
+---
+
+## 7. Telemetry graphs (Advanced · Phase 5)
+
+- Library: **uPlot** (canvas, handles 100–1000 Hz streams easily).
+- A streaming line chart per selected signal with a 10 s window. Target is a
+  dashed line, actual is solid, and error is drawn in its own small chart.
+  Each signal has a distinct dash style as well as colour.
+- **Pause / Resume** (`P`), zoom, and **Export CSV**. When paused, hovering or
+  focusing shows exact values.
+- The current value is always shown as text next to the legend, so values are
+  accessible without the chart.
+
+---
+
+## 8. Motion
+
+- UI transitions take 150–200 ms with `ease-out`. Panels slide; nothing bounces.
+- The robot motion itself is **never animated by the UI**: it shows the true
+  simulated or measured pose.
+- With `prefers-reduced-motion`, panel and tooltip transitions are turned off
+  and the trail is hidden.
+
+---
+
+## 9. Accessibility checklist
+
+- [ ] Contrast of at least 4.5:1 for text and 3:1 for UI parts, in both themes
+- [ ] Every control is reachable by keyboard with a visible focus ring (`--primary`, 2px)
+- [ ] Icon-only buttons have `aria-label`
+- [ ] Status is never shown by colour alone (icon + text)
+- [ ] Sliders are `input[type=range]` with `aria-valuetext` (e.g. "45 degrees")
+- [ ] Fault banners and toasts use `role="alert"` / `aria-live="polite"`
+- [ ] Clickable targets are at least 32px in dense panels and 44px for STOP and primary actions
+- [ ] `prefers-reduced-motion` and `prefers-color-scheme` are respected (the user's choice is remembered)
+
+## 10. Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `Space` | **STOP** (hardware) / pause path (simulation) |
+| `H` | Go to home pose |
+| `F` | Frame robot in view |
+| `1`–`9` | Select joint; `←` `→` move it |
+| `T` | Toggle the IK target gizmo |
+| `A` | Toggle Basic / Advanced |
+| `?` | Show all shortcuts |
+
+---
+
+## 11. First-run experience
+
+1. Welcome card: "Pick a robot to start", with three cards (Two-link arm ·
+   SCARA · 6-DOF arm), each with a thumbnail and difficulty tag.
+2. A coach-mark tour (3 tips, can be skipped): *drag a slider* → *drag the
+   target* → *press Play*.
+3. A "Next steps" card in the right panel: *Make your own robot* (opens the
+   [first-robot guide](GETTING_STARTED.md#make-your-own-robot)) · *Connect
+   hardware*.

@@ -1,0 +1,73 @@
+# Working on Robotic_Simulator (instructions for AI assistants and contributors)
+
+Read [`docs/README.md`](docs/README.md) first. The project goals are in
+[`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and the current work is in
+[`docs/PLAN-phase-1.5.md`](docs/PLAN-phase-1.5.md).
+
+## Ground rules
+
+1. **Inspect before changing.** Read the existing code and the relevant doc
+   before proposing a change. Don't rewrite what can be reused.
+2. **One milestone at a time.** Never try to implement the whole roadmap in
+   one go. Work on the current step of the active plan.
+3. **Use status labels honestly.** Every feature is ✅ implemented, 🟡 partial,
+   📋 planned, or 🔮 future. Never describe planned work as done. When a step
+   finishes, update its status in `docs/ROADMAP.md` and the plan.
+4. **For every new feature, state:** which module owns it, its inputs and
+   outputs, what it depends on, how it is tested, and whether it changes the
+   device protocol or the hardware abstraction.
+5. **Architecture changes need an ADR.** Before an irreversible or
+   cross-module decision, write `docs/adr/NNNN-title.md` with status
+   *Proposed* and ask the user. Only mark it *Accepted* once the user agrees.
+6. **Keep docs in step with code.** If a change alters an interface described
+   in `docs/` (robot description, WebSocket API, device protocol, hardware
+   API), update that doc in the same change.
+
+## Architecture invariants (see [ARCHITECTURE.md](docs/ARCHITECTURE.md))
+
+- **Kinematics lives in Python** (`backend/`). The browser renders and takes
+  input; it never computes FK/IK ([ADR-0001](docs/adr/0001-kinematics-in-python-backend.md)).
+- **Real-time control lives on the microcontroller.** No feedback loop runs
+  in the browser or the backend ([ADR-0006](docs/adr/0006-real-time-control-on-microcontroller.md)).
+- **One robot description feeds everything:** viewer, kinematics, simulation
+  and hardware mapping ([ROBOT_DESCRIPTION.md](docs/ROBOT_DESCRIPTION.md)).
+- **Simulation and hardware differ only in the joint-state source**
+  (`SimulatedJoints` vs `HardwareJoints`).
+- **No hardware-specific code in the frontend.** The frontend knows about
+  capabilities, not about particular boards or drivers.
+- **Transport, protocol and device drivers stay separate.**
+
+## Conventions
+
+- **Frames and units** ([ADR-0002](docs/adr/0002-frames-and-units.md)):
+  right-handed, **Z-up**, metres, radians, seconds, everywhere inside the code.
+  Degrees and millimetres appear only in the UI and in human-written robot
+  files (as explicit `"90deg"` / `"150mm"` strings).
+  Three.js Y-up is handled by a single root rotation in the viewer.
+- **Python:** 3.11+, type hints, `ruff` for linting and formatting, `pytest`
+  for tests. Kinematics functions are pure: no hidden global state.
+- **TypeScript:** strict mode, ESLint, Vitest. Protocol and API message types
+  live in one shared module.
+- **Naming:** a *joint* is a robot-model concept; a *channel* is one
+  actuator + feedback on a device. *Mapping* connects the two.
+
+## Do not
+
+- Edit `legacy/v4/`. It is the reference implementation and the source of
+  regression baselines. Copy from it; don't change it.
+- Add CDN `<script>` tags. Install dependencies through npm or pip.
+- Hardcode a robot type (`if robot == "scara"`) outside robot files and
+  optional solver plugins.
+- Send motion commands to hardware without the safety checks in
+  [SAFETY.md](docs/SAFETY.md).
+
+## Commands
+
+Today only the legacy prototype runs:
+
+```bash
+python3 legacy/v4/robot_visualizer_4.py --no-browser
+```
+
+The commands for the new layout are in [DEVELOPMENT.md](docs/DEVELOPMENT.md).
+They are 📋 planned until Phase 1.5 Step 1 lands.

@@ -1,0 +1,277 @@
+{
+  "robots": {
+    "articulated": {
+      "parts": 38,
+      "fk_samples": 60,
+      "fk_max_dev_mm": 0.000690748900396472,
+      "sweep_poses": 5832,
+      "sweep_hits": {
+        "floor flange <-> gripper finger": {
+          "bodies": "base/j6",
+          "count": 33,
+          "example": [
+            0,
+            -60,
+            -140,
+            -90,
+            -27,
+            0
+          ]
+        },
+        "anchor bolt <-> gripper finger": {
+          "bodies": "base/j6",
+          "count": 8,
+          "example": [
+            0,
+            -60,
+            -140,
+            -90,
+            -27,
+            0
+          ]
+        },
+        "gripper finger <-> floor": {
+          "bodies": "j6/floor",
+          "count": 435,
+          "example": [
+            0,
+            -60,
+            -140,
+            -90,
+            -27,
+            0
+          ]
+        },
+        "pedestal <-> gripper finger": {
+          "bodies": "base/j6",
+          "count": 15,
+          "example": [
+            0,
+            -60,
+            -140,
+            -90,
+            0,
+            90
+          ]
+        },
+        "pedestal <-> gripper body": {
+          "bodies": "base/j6",
+          "count": 3,
+          "example": [
+            0,
+            -60,
+            -140,
+            0,
+            -55,
+            0
+          ]
+        },
+        "turntable <-> gripper finger": {
+          "bodies": "j1/j6",
+          "count": 5,
+          "example": [
+            0,
+            -60,
+            -140,
+            0,
+            -55,
+            0
+          ]
+        },
+        "turntable <-> gripper body": {
+          "bodies": "j1/j6",
+          "count": 2,
+          "example": [
+            0,
+            -60,
+            -140,
+            0,
+            -27,
+            0
+          ]
+        },
+        "gripper body <-> floor": {
+          "bodies": "j6/floor",
+          "count": 173,
+          "example": [
+            0,
+            89,
+            30,
+            0,
+            28,
+            0
+          ]
+        },
+        "forearm housing <-> floor": {
+          "bodies": "j3/floor",
+          "count": 288,
+          "example": [
+            0,
+            110,
+            -140,
+            -90,
+            -110,
+            0
+          ]
+        },
+        "tool flange <-> floor": {
+          "bodies": "j6/floor",
+          "count": 160,
+          "example": [
+            0,
+            110,
+            -12,
+            0,
+            28,
+            0
+          ]
+        },
+        "wrist nose <-> floor": {
+          "bodies": "j5/floor",
+          "count": 150,
+          "example": [
+            0,
+            110,
+            -12,
+            0,
+            55,
+            0
+          ]
+        },
+        "wrist fork plate <-> floor": {
+          "bodies": "j4/floor",
+          "count": 306,
+          "example": [
+            0,
+            110,
+            -12,
+            45,
+            -110,
+            0
+          ]
+        },
+        "roll collar <-> floor": {
+          "bodies": "j4/floor",
+          "count": 144,
+          "example": [
+            0,
+            110,
+            9,
+            -90,
+            -110,
+            0
+          ]
+        },
+        "forearm tube <-> floor": {
+          "bodies": "j4/floor",
+          "count": 144,
+          "example": [
+            0,
+            110,
+            9,
+            -90,
+            -110,
+            0
+          ]
+        },
+        "wrist fork block <-> floor": {
+          "bodies": "j4/floor",
+          "count": 144,
+          "example": [
+            0,
+            110,
+            9,
+            -90,
+            -110,
+            0
+          ]
+        },
+        "wrist hub <-> floor": {
+          "bodies": "j5/floor",
+          "count": 144,
+          "example": [
+            0,
+            110,
+            9,
+            -90,
+            -110,
+            0
+          ]
+        },
+        "J4 roll bearing <-> floor": {
+          "bodies": "j3/floor",
+          "count": 72,
+          "example": [
+            0,
+            110,
+            30,
+            -90,
+            -110,
+            0
+          ]
+        }
+      },
+      "paths": {
+        "lissajous": {
+          "samples": 180,
+          "max_err_mm": 0.02,
+          "max_tilt_deg": 0,
+          "clamped": 0,
+          "interference": 0,
+          "examples": []
+        },
+        "circle": {
+          "samples": 180,
+          "max_err_mm": 0.01,
+          "max_tilt_deg": 0,
+          "clamped": 0,
+          "interference": 0,
+          "examples": []
+        },
+        "box": {
+          "samples": 180,
+          "max_err_mm": 0.02,
+          "max_tilt_deg": 0,
+          "clamped": 0,
+          "interference": 0,
+          "examples": []
+        }
+      },
+      "home_hits": []
+    },
+    "scara": {
+      "parts": 19,
+      "fk_samples": 60,
+      "fk_max_dev_mm": 0.0007462324616868067,
+      "sweep_poses": 1050,
+      "sweep_hits": {},
+      "paths": {
+        "lissajous": {
+          "samples": 180,
+          "max_err_mm": 0,
+          "max_tilt_deg": 0,
+          "clamped": 0,
+          "interference": 0,
+          "examples": []
+        },
+        "circle": {
+          "samples": 180,
+          "max_err_mm": 0,
+          "max_tilt_deg": 0,
+          "clamped": 0,
+          "interference": 0,
+          "examples": []
+        },
+        "box": {
+          "samples": 180,
+          "max_err_mm": 0,
+          "max_tilt_deg": 0,
+          "clamped": 0,
+          "interference": 0,
+          "examples": []
+        }
+      },
+      "home_hits": []
+    }
+  }
+}
