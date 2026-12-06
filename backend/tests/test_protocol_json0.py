@@ -362,6 +362,20 @@ def test_six_channel_status_and_telemetry_fit() -> None:
     assert len(payload_of(telemetry)) <= MAX_PAYLOAD
 
 
+def test_a_runaway_line_in_many_chunks_is_counted_once() -> None:
+    d = Json0Decoder("device")
+    events = [e for _ in range(5) for e in d.feed(b"y" * 600)]
+    events += d.feed(b"\n" + encode(m.Ack(s=1, re=1)))
+    assert [type(e) for e in events] == [Dropped, Received]
+    assert d.stats["too_long"] == 1
+
+
+def test_a_long_unframed_line_is_too_long_not_framing() -> None:
+    d = Json0Decoder("host")
+    [event] = d.feed(b"z" * 600 + b"\n")
+    assert isinstance(event, Dropped) and event.reason == "too_long"
+
+
 def test_a_runaway_line_without_newline_is_discarded_then_resyncs() -> None:
     d = Json0Decoder("host")
     events = d.feed(b"x" * 5000)
@@ -401,11 +415,53 @@ def test_each_side_only_accepts_the_other_sides_messages() -> None:
         b'{"v":0,"s":1,"t":"STOP","mode":"brake"}',
         b'{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
         b'"limits":{"min":1,"max":-1,"vel":1,"acc":1}}',
+        # Wrong JSON types are not coerced (reviews of #19 by w2, w3).
+        b'{"v":0,"s":true,"t":"STOP"}',
+        b'{"v":0,"s":1.0,"t":"STOP"}',
+        b'{"v":0,"s":1,"t":"SET_POSITION","ch":"0","pos":"1.5"}',
+        b'{"v":0,"s":1,"t":"SET_POSITION","ch":true,"pos":1}',
+        b'{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":"1"}',
+        b'{"v":0,"s":1,"t":"ENABLE","ch":0.0}',
+        b'{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":"100","fields":["pos"]}',
+        b'{"v":0,"s":1,"t":"SET_VELOCITY","ch":0,"vel":1,"ack":0}',
+        b'{"v":0,"s":1,"t":"HELLO","host":7,"protocols":[0]}',
     ],
 )
 def test_invalid_fields_are_dropped(payload: bytes) -> None:
     [event] = Json0Decoder("host").feed(frame(payload))
     assert isinstance(event, Dropped) and event.reason == "invalid", event
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"v":false,"s":1,"t":"GET_STATUS"}',
+        b'{"v":0.0,"s":1,"t":"GET_STATUS"}',
+        b'{"v":"0","s":1,"t":"GET_STATUS"}',
+        b'{"s":1,"t":"GET_STATUS"}',
+    ],
+)
+def test_a_version_that_is_not_the_integer_0_is_dropped(payload: bytes) -> None:
+    [event] = Json0Decoder("host").feed(frame(payload))
+    assert isinstance(event, Dropped) and event.reason == "version", event
+    assert event.s == 1
+
+
+def test_a_bool_or_float_s_is_never_echoed_as_re() -> None:
+    for payload in (b'{"v":1,"s":true,"t":"STOP"}', b'{"v":1,"s":1.0,"t":"STOP"}'):
+        [event] = Json0Decoder("host").feed(frame(payload))
+        assert isinstance(event, Dropped) and event.reason == "version"
+        assert event.s is None
+
+
+def test_integers_are_accepted_for_numbers() -> None:
+    [event] = Json0Decoder("host").feed(frame(b'{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1}'))
+    assert event == Received(m.SetPosition(s=1, ch=0, pos=1.0))
+
+
+def test_duplicate_keys_are_dropped() -> None:
+    [event] = Json0Decoder("host").feed(frame(b'{"v":0,"s":1,"t":"STOP","t":"STOP"}'))
+    assert isinstance(event, Dropped) and event.reason == "json"
 
 
 def test_encode_refuses_nan() -> None:

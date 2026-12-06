@@ -37,7 +37,9 @@ implements behaviour. Each layer can be swapped without touching the others.
 - **Receiving:** a `\r`
   before the `\n` is accepted (Arduino `println`). CRC digits must be
   uppercase, so even a flipped case bit is caught. Unknown fields,
-  wrong field types, `NaN` and infinity are rejected. Every dropped line is
+  duplicate keys, `NaN` and infinity are rejected, and so are wrong JSON
+  types: `"pos":"1.5"`, `"ch":true` and `"v":0.0` are errors (an integer is
+  fine where a number is expected). Every dropped line is
   counted by reason (`framing`, `too_long`, `encoding`, `crc`, `json`,
   `version`, `unknown_type`, `invalid`).
 

@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import ValidationError
 
@@ -48,6 +48,14 @@ DropReason = Literal[
     "unknown_type",  # "t" isn't a message this side accepts
     "invalid",  # right type, wrong fields
 ]
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """``json.loads`` hook: a key twice is an error (parsers disagree on which one wins)."""
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("duplicate key")
+    return data
 
 
 class FrameTooLong(ValueError):
@@ -130,7 +138,9 @@ class Json0Decoder:
                 events.append(event)
         if len(self._buffer) > _MAX_LINE:
             # No line end in sight: drop what we have and skip to the next "\n".
-            events.append(self._drop("too_long", bytes(self._buffer[:64]), "no line end"))
+            # A runaway line is reported (and counted) once, however many chunks it spans.
+            if not self._discarding:
+                events.append(self._drop("too_long", bytes(self._buffer[:64]), "no line end"))
             self._buffer.clear()
             self._discarding = True
         return events
@@ -144,6 +154,8 @@ class Json0Decoder:
         if line.startswith(b"#"):
             self.stats["debug"] += 1
             return DebugLine(line[1:].decode("ascii", errors="replace").strip())
+        if len(line) > _MAX_LINE - 1:  # longer than a full payload + "*XXXX", framed or not
+            return self._drop("too_long", line, f"{len(line)} bytes")
         if not line.isascii():
             return self._drop("encoding", line, "non-ASCII bytes")
         payload, star, crc_hex = line.rpartition(b"*")
@@ -154,15 +166,17 @@ class Json0Decoder:
         if int(crc_hex, 16) != crc16_ccitt_false(payload):
             return self._drop("crc", line)
         try:
-            data = json.loads(payload)
+            data = json.loads(payload, object_pairs_hook=_no_duplicate_keys)
         except ValueError as exc:
             return self._drop("json", line, str(exc))
         if not isinstance(data, dict):
             return self._drop("json", line, "not a JSON object")
-        s = data.get("s") if isinstance(data.get("s"), int) else None
-        t = data.get("t") if isinstance(data.get("t"), str) else None
-        if data.get("v") != PROTOCOL_VERSION:
-            return self._drop("version", line, f"v={data.get('v')!r}", s, t)
+        # type() rather than isinstance()/==: True == 1 and 0.0 == 0 in Python, not on the wire.
+        s = data.get("s") if type(data.get("s")) is int else None
+        t = data.get("t") if type(data.get("t")) is str else None
+        v = data.get("v")
+        if type(v) is not int or v != PROTOCOL_VERSION:
+            return self._drop("version", line, f"v={v!r}", s, t)
         if t not in self._types:
             return self._drop("unknown_type", line, f"t={t!r}", s, t)
         try:

@@ -5,8 +5,9 @@ major version, 0), ``s`` (the sender's sequence number) and ``t`` (the type).
 Replies carry ``re``, the ``s`` they answer. Units on the wire are actuator
 SI at the actuator output: rad (or m), rad/s, A, s.
 
-Validation is strict, as in the WebSocket API: unknown fields, NaN and
-infinity are rejected, so a typo in firmware or host shows up as a dropped,
+Validation is strict: unknown fields, NaN, infinity and wrong JSON types
+(``"1"`` or ``true`` for a number) are rejected; an integer is accepted where a
+number is expected, so a typo in firmware or host shows up as a dropped,
 counted line instead of a silent default.
 
 ``HostMessage`` is what the host sends (the device decodes it);
@@ -59,7 +60,7 @@ IDEMPOTENT_TYPES = frozenset(
 
 
 class Message(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True, strict=True)
 
     v: Literal[0] = PROTOCOL_VERSION
     s: Seq
@@ -87,7 +88,7 @@ class GetStatus(Message):
 
 
 class JointLimits(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True, strict=True)
 
     min: float
     max: float
@@ -102,7 +103,7 @@ class JointLimits(BaseModel):
 
 
 class PidGains(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True, strict=True)
 
     kp: float = Field(ge=0)
     ki: float = Field(ge=0)
@@ -197,7 +198,7 @@ class HelloAck(Reply):
 
 
 class ChannelCapabilities(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True, strict=True)
 
     ch: Channel
     motor: list[str]
@@ -216,7 +217,7 @@ class Capabilities(Reply):
 
 
 class ChannelStatus(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True, strict=True)
 
     enabled: bool
     fault: str | None = None
