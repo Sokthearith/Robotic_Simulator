@@ -7,12 +7,12 @@ _Last updated: 2026-12-06_
 ```mermaid
 flowchart LR
     P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>✅ done"]
-    P15 --> P2["2 · Local hardware comms<br/>📋"]
+    P15 --> P2["2 · Local hardware comms<br/>🚧 in progress"]
     P2 --> P3["3 · ESP32 + custom PCB<br/>📋"]
     P3 --> P4["4 · Universal hardware<br/>📋"]
     P4 --> P5["5 · Control & analysis<br/>📋"]
     P5 --> P6["6 · CAD · URDF · ROS 2<br/>🔮"]
-    style P15 fill:#4F46E5,color:#fff
+    style P2 fill:#4F46E5,color:#fff
 ```
 
 ---
@@ -43,7 +43,7 @@ hardware work starts.
 | 5 | Joint-state source, sessions, WebSocket state stream | ✅ |
 | ✔ | **Done when:** a 3rd robot works by adding only a YAML file | ✅ `robots/planar_3dof.yaml` (and `two_link_arm.yaml`) |
 
-## Phase 2: Local hardware communication · 📋
+## Phase 2: Local hardware communication · 🚧 in progress ([detailed plan](PLAN-phase-2.md))
 
 | Item | Status |
 |---|---|

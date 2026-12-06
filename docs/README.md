@@ -10,7 +10,7 @@ Pick the path that fits you.
 ## 🧑‍💻 I want to contribute
 1. [Project Specification](PROJECT_SPEC.md): goals and requirements
 2. [Architecture](ARCHITECTURE.md): how the pieces fit
-3. [Roadmap](ROADMAP.md) → [current plan: Phase 1.5](PLAN-phase-1.5.md)
+3. [Roadmap](ROADMAP.md) → [current plan: Phase 2](PLAN-phase-2.md)
 4. [Development Guide](DEVELOPMENT.md): setup, tests, conventions
 5. [Decision Records](adr/): why things are the way they are
 
@@ -35,7 +35,8 @@ Pick the path that fits you.
 | [PROJECT_SPEC](PROJECT_SPEC.md) | Stable | Goals, scope, requirements |
 | [ARCHITECTURE](ARCHITECTURE.md) | Design | Layers, modules, data flow, extension points |
 | [ROADMAP](ROADMAP.md) | Living | Phases, feature status, open decisions |
-| [PLAN-phase-1.5](PLAN-phase-1.5.md) | Active | Steps, tasks, acceptance tests |
+| [PLAN-phase-2](PLAN-phase-2.md) | Active | Hardware communication: steps, acceptance tests, task board |
+| [PLAN-phase-1.5](PLAN-phase-1.5.md) | ✅ Done | Foundation: steps, tasks, acceptance tests |
 | [ROBOT_DESCRIPTION](ROBOT_DESCRIPTION.md) | 0.1, ✅ loader (Phase 1.5 Step 2) | Robot file format |
 | [WEBSOCKET_API](WEBSOCKET_API.md) | Draft | Browser ↔ backend messages |
 | [DEVICE_PROTOCOL](DEVICE_PROTOCOL.md) | Draft | Backend ↔ device messages, framing, faults |
