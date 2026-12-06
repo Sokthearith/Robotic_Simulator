@@ -8,7 +8,7 @@ An open-source, beginner-friendly robotics platform: 3D visualization,
 kinematics, simulation and hardware control in one local app.
 
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
-![Phase](https://img.shields.io/badge/phase-1.5%20foundation-4F46E5)
+![Phase](https://img.shields.io/badge/phase-2%20hardware%20comms-4F46E5)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/frontend-Vite%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Three.js](https://img.shields.io/badge/3D-Three.js-000000?logo=threedotjs)
@@ -54,11 +54,11 @@ flowchart LR
 | Feature | Status |
 |---|---|
 | 3D visualizer, themes, animation | ✅ Vite + TypeScript app, works offline |
-| FK, IK, manual joint control | 🟡 in the Python backend, but 2 hardcoded robots (6-DOF arm, SCARA) |
-| Collision checking | 🟡 v4: visual only |
-| Any robot from a YAML file | 📋 Phase 1.5, **next** |
-| Python backend (FastAPI) | 🟡 serves the v4 REST API; WebSocket 📋 Phase 1.5 |
-| Serial discovery and device handshake | 📋 Phase 2 |
+| FK, IK, manual joint control | ✅ generic, in the Python backend, for any robot file |
+| Collision checking | ✅ backend check (in every state update) + browser highlight; blocking hardware moves 📋 Phase 3 |
+| Any robot from a YAML file | ✅ |
+| Python backend (FastAPI) | ✅ REST + WebSocket `/ws` |
+| Serial discovery and device handshake | ✅ backend and WebSocket API, with a simulated device (Phase 2); connect UI 📋 (P2-T8/T9) |
 | ESP32 firmware + custom stepper PCB | 📋 Phase 3 |
 | STM32 / RP2040 / Arduino | 📋 Phase 4 |
 | Telemetry graphs, PID tuning | 📋 Phase 5 |
@@ -102,7 +102,7 @@ target, press play. More in [Getting Started](docs/GETTING_STARTED.md).
 | For… | Start with |
 |---|---|
 | Beginners | [Getting Started](docs/GETTING_STARTED.md) · [Glossary](docs/GLOSSARY.md) |
-| Contributors | [Architecture](docs/ARCHITECTURE.md) · [Phase 1.5 plan](docs/PLAN-phase-1.5.md) · [Development](docs/DEVELOPMENT.md) |
+| Contributors | [Architecture](docs/ARCHITECTURE.md) · [Phase 2 plan](docs/PLAN-phase-2.md) · [Development](docs/DEVELOPMENT.md) |
 | Hardware people | [Safety](docs/SAFETY.md) · [Hardware abstraction](docs/HARDWARE_ABSTRACTION.md) · [Device protocol](docs/DEVICE_PROTOCOL.md) |
 | UI people | [UI design guide](docs/UI_DESIGN.md) · [WebSocket API](docs/WEBSOCKET_API.md) |
 

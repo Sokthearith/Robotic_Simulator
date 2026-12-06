@@ -82,6 +82,16 @@ shows a page explaining these two options.
 browser self-test report, and `--robots-dir DIR` to load robot files from
 another folder (default: `robots/` in the repository).
 
+**A simulated device** (no hardware needed; Linux and macOS):
+
+```bash
+python -m robotic_simulator.hardware.devices.fake --pty
+```
+
+This runs a FakeDevice on a pseudo-terminal and prints its serial port path
+as the first line. Options: `--channels` (default 2) and `--watchdog-ms`
+(default 250).
+
 ## Test
 
 | What | Command |
@@ -110,8 +120,6 @@ If `robotic-simulator` isn't on your `PATH` (venv not activated), point to it:
 - The browser self-test (`/?selftest=1`) is compared with
   `legacy/v4/robot_visualizer_4_selftest.json` by
   `frontend/tests/e2e/selftest.spec.ts`.
-- `frontend/tests/unit/robots.test.ts` checks the legacy rigs' drawn TCP
-  against the golden FK without a browser.
 - `frontend/tests/unit/buildRobot.test.ts` checks the generic builder
   (`viewer/buildRobot.ts`) against the legacy rigs: every part's name,
   shape, material and world-space collision samples, and the drawn TCP

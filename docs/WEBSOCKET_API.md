@@ -134,8 +134,10 @@ end effector at `q`. `collision` is the backend interference check at `q`
 (`collision/`, [SAFETY.md](SAFETY.md) rule 7): `pairs` lists the parts that
 touch, by name, with `"floor"` for the floor.
 
-The viewer applies `q` to its scene graph. In hardware mode `q` is
-**measured** and `q_cmd` is **commanded** (drawn as the ghost robot).
+The viewer applies `q` to its scene graph. From Phase 3 (`HardwareJoints`),
+in hardware mode `q` is **measured** and `q_cmd` is **commanded** (drawn as
+the ghost robot). In Phase 2, hardware mode moves nothing and `state` keeps
+the last simulated pose (`source: "simulated"`).
 
 ## 5. Hardware (🟡 Phase 2, motion 📋 Phase 3)
 

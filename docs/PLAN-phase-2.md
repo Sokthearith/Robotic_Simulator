@@ -16,11 +16,11 @@
 
 | Step | What | Status |
 |---|---|---|
-| 1 | Protocol v0 codec and transports | 📋 |
-| 2 | FakeDevice and DeviceClient | 📋 |
-| 3 | Device manager and the WebSocket hardware API | 📋 |
-| 4 | Backend collision check | 📋 |
-| 5 | Connect wizard, status bar, STOP, fault banner | 📋 |
+| 1 | Protocol v0 codec and transports | ✅ |
+| 2 | FakeDevice and DeviceClient | ✅ |
+| 3 | Device manager and the WebSocket hardware API | ✅ |
+| 4 | Backend collision check | ✅ |
+| 5 | Connect wizard, status bar, STOP, fault banner | 🚧 |
 
 Each task on the [task board](#task-board) is its own branch and pull request.
 Each one leaves the app working.
@@ -28,6 +28,11 @@ Each one leaves the app working.
 **Decisions already made:** protocol v0 is JSON lines + CRC-16
 ([ADR-0007](adr/0007-device-protocol-v0-framing.md)); serial and device I/O
 run on asyncio ([ADR-0008](adr/0008-serial-io-asyncio.md)).
+Decided during the phase: `CAPABILITIES` may span several lines with `more`
+([ADR-0009](adr/0009-capabilities-across-lines.md)); `WATCHDOG` latches like
+every other fault (DEVICE_PROTOCOL §5/§6, SAFETY rule 3); motion on hardware
+(`hw.enable`, `hw.jog`, mapping math, `HardwareJoints`) is Phase 3 and
+answers `NOT_AVAILABLE`.
 `legacy/v5/` has serial discovery, a device manager, a transport base and a
 start screen on aiohttp. Port the **ideas** (VID/PID display hints, the
 connection state machine, hot-plug), not the code.
@@ -36,11 +41,11 @@ connection state machine, hot-plug), not the code.
 
 ```
 hardware/
-  protocol/   crc.py, json0.py, messages.py      codec: bytes ⇄ messages
-  transports/ base.py, loopback.py, serial.py   bytes in and out
-  discovery.py                                  serial ports + display hints
-  devices/    client.py, fake.py                behaviour on each side
-  manager.py                                    connected devices, ownership
+  protocol/   crc.py, json0.py, messages.py, capabilities.py   codec: bytes ⇄ messages
+  transports/ base.py, loopback.py, serial.py, pty.py          bytes in and out
+  discovery.py                                                 serial ports + display hints
+  devices/    client.py, fake.py                               behaviour on each side
+  manager.py                                                   connected devices, ownership
 ```
 
 Transport, protocol and device code stay separate (CLAUDE.md invariant).
@@ -50,8 +55,8 @@ Transport, protocol and device code stay separate (CLAUDE.md invariant).
 ## Step 1: Protocol v0 codec and transports
 
 ### Tasks
-- [ ] **P2-T1** `hardware/protocol/`: CRC-16/CCITT-FALSE; encode a message to `{json}*CRC\n`; a stream decoder that splits lines, drops bad-CRC lines (counted), passes `#` debug lines separately, and rejects lines over 512 bytes; typed message models for every type in [DEVICE_PROTOCOL.md §3](DEVICE_PROTOCOL.md#3-messages) with field validation; per-sender sequence counter (0–65535, wrapping)
-- [ ] **P2-T2** `hardware/transports/`: async `Transport` interface (`read`, `write`, `close`), `LoopbackTransport` (an in-memory pair, for tests), `SerialTransport` (asyncio serial); `hardware/discovery.py`: list ports with name, VID:PID, description and a display-only board hint (idea from `legacy/v5/backend/devices/board_hints.py`); add `pyserial`, the asyncio serial package and `pytest-asyncio` to `backend/pyproject.toml`
+- [x] **P2-T1** `hardware/protocol/`: CRC-16/CCITT-FALSE; encode a message to `{json}*CRC\n`; a stream decoder that splits lines, drops bad-CRC lines (counted), passes `#` debug lines separately, and rejects lines over 512 bytes; typed message models for every type in [DEVICE_PROTOCOL.md §3](DEVICE_PROTOCOL.md#3-messages) with field validation; per-sender sequence counter (0–65535, wrapping) (#19, #20, #24)
+- [x] **P2-T2** `hardware/transports/`: async `Transport` interface (`read`, `write`, `close`), `LoopbackTransport` (an in-memory pair, for tests), `SerialTransport` (asyncio serial); `hardware/discovery.py`: list ports with name, VID:PID, description and a display-only board hint (idea from `legacy/v5/backend/devices/board_hints.py`); add `pyserial`, the asyncio serial package and `pytest-asyncio` to `backend/pyproject.toml` (#18, #21)
 
 ### Acceptance
 - CRC of `123456789` is `0x29B1` (the standard check value); 10,000 random valid messages round-trip through encode → decode unchanged
@@ -71,8 +76,8 @@ exactly as documented; no change to it.
 ## Step 2: FakeDevice and DeviceClient
 
 ### Tasks
-- [ ] **P2-T3** `hardware/devices/fake.py`: **FakeDevice**, the device side of protocol v0 in Python. N channels with simulated motors (position control with velocity and acceleration limits, first-order lag), telemetry at the requested rate, watchdog, limits, fault latch, `STOP` before queued messages, `NACK UNSUPPORTED_VERSION`, test hooks to inject faults (`FOLLOWING_ERROR`, `ENCODER`, `ESTOP`) and to drop or delay replies. A command line to run it on a pseudo-terminal (`python -m robotic_simulator.hardware.devices.fake --pty`) prints the port path, for UI work and the e2e test
-- [ ] **P2-T4** `hardware/devices/client.py`: **DeviceClient**. `HELLO` → `HELLO_ACK`, `GET_CAPABILITIES`; version mismatch → clear error and disconnect; requests with ACK timeout and retries for idempotent messages only ([§5](DEVICE_PROTOCOL.md#5-reliability-rules)); heartbeat every `watchdog_ms / 3` when idle; callbacks for telemetry, faults and debug lines; link state `ok` / `degraded` / `lost` and round-trip time
+- [x] **P2-T3** `hardware/devices/fake.py`: **FakeDevice**, the device side of protocol v0 in Python. N channels with simulated motors (position control with velocity and acceleration limits, first-order lag), telemetry at the requested rate, watchdog, limits, fault latch, `STOP` before queued messages, `NACK UNSUPPORTED_VERSION`, test hooks to inject faults (`FOLLOWING_ERROR`, `ENCODER`, `ESTOP`) and to drop or delay replies. A command line to run it on a pseudo-terminal (`python -m robotic_simulator.hardware.devices.fake --pty`) prints the port path, for UI work and the e2e test (#27, #30)
+- [x] **P2-T4** `hardware/devices/client.py`: **DeviceClient**. `HELLO` → `HELLO_ACK`, `GET_CAPABILITIES`; version mismatch → clear error and disconnect; requests with ACK timeout and retries for idempotent messages only ([§5](DEVICE_PROTOCOL.md#5-reliability-rules)); heartbeat every `watchdog_ms / 3` when idle; callbacks for telemetry, faults and debug lines; link state `ok` / `degraded` / `lost` and round-trip time (#25, #29)
 
 ### Acceptance
 - Handshake against FakeDevice over loopback completes in < 50 ms
@@ -95,8 +100,8 @@ the conformance tool (Phase 4).
 ## Step 3: Device manager and the WebSocket hardware API
 
 ### Tasks
-- [ ] **P2-T5** `hardware/manager.py`: one registry of connected devices for the whole backend. `connect(transport spec)` (`serial`, or `fake` for an in-process FakeDevice), `disconnect` (sends `STOP` first), **one controller per device** with any number of read-only observers ([SAFETY.md](SAFETY.md) rule 10); **`STOP` is accepted from any session attached to the device**, controller or observer, because stopping is always safe, events fanned out to subscribers, `STOP` to every device on backend shutdown (rule 5)
-- [ ] **P2-T6** WebSocket hardware messages ([WEBSOCKET_API.md §5](WEBSOCKET_API.md#5-hardware--phase-23)): `hw.ports.list`, `hw.connect`, `hw.disconnect`, `hw.map` (validated against the robot's joints and the device's channels, stored in the session, no motion), `hw.stop` (handled ahead of anything queued), `hw.clear_fault`; server messages `hw.ports`, `hw.device`, `hw.status`, `hw.fault`, `hw.telemetry`. `session.set_mode: hardware` is accepted once a device is connected. `hw.enable`, `hw.disable` and `hw.jog` answer `error NOT_AVAILABLE` until Phase 3; add `NOT_AVAILABLE` to `ErrorCode`, `messages.ts` and the error table in WEBSOCKET_API.md §6. The session's `state` message carries the backend collision result (from P2-T7). Pydantic schemas, `messages.ts` types and the contract examples cover every new message
+- [x] **P2-T5** `hardware/manager.py`: one registry of connected devices for the whole backend. `connect(transport spec)` (`serial`, or `fake` for an in-process FakeDevice), `disconnect` (sends `STOP` first), **one controller per device** with any number of read-only observers ([SAFETY.md](SAFETY.md) rule 10); **`STOP` is accepted from any session attached to the device**, controller or observer, because stopping is always safe, events fanned out to subscribers, `STOP` to every device on backend shutdown (rule 5) (#31)
+- [x] **P2-T6** WebSocket hardware messages ([WEBSOCKET_API.md §5](WEBSOCKET_API.md#5-hardware--phase-2-motion--phase-3)): `hw.ports.list`, `hw.connect`, `hw.disconnect`, `hw.map` (validated against the robot's joints and the device's channels, stored in the session, no motion), `hw.stop` (handled ahead of anything queued), `hw.clear_fault`; server messages `hw.ports`, `hw.device`, `hw.status`, `hw.fault`, `hw.telemetry`. `session.set_mode: hardware` is accepted once a device is connected. `hw.enable`, `hw.disable` and `hw.jog` answer `error NOT_AVAILABLE` until Phase 3; add `NOT_AVAILABLE` to `ErrorCode`, `messages.ts` and the error table in WEBSOCKET_API.md §6. The session's `state` message carries the backend collision result (from P2-T7). Pydantic schemas, `messages.ts` types and the contract examples cover every new message (#32)
 
 ### Acceptance
 - Contract test: every `hw.*` message round-trips through pydantic and the TS types
@@ -117,7 +122,7 @@ the device protocol is unchanged.
 ## Step 4: Backend collision check
 
 ### Tasks
-- [ ] **P2-T7** `collision/`: the v4 sampled-surface interference check (`frontend/src/collision/`) ported to Python and driven by the robot description: parts with `collide: true`, `collision.ignore_adjacent`, `ignore_pairs`, `floor`. A pure function `check(model, fk) → CollisionReport(ok, pairs)` (vectorised with numpy). A baseline `backend/tests/golden/v4_interference.json` recorded from the TypeScript check by a Vitest test, like `v4_parts.json`
+- [x] **P2-T7** `collision/`: the v4 sampled-surface interference check (`frontend/src/collision/`) ported to Python and driven by the robot description: parts with `collide: true`, `collision.ignore_adjacent`, `ignore_pairs`, `floor`. A pure function `check(model, fk) → CollisionReport(ok, pairs)` (vectorised with numpy). A baseline `backend/tests/golden/v4_interference.json` recorded from the TypeScript check by a Vitest test, like `v4_parts.json` (#22)
 
 ### Acceptance
 - On the v4 joint sweep, the backend finds the same colliding pairs as v4 (checked against the v4 self-test report, `legacy/v4/robot_visualizer_4_selftest.json`, directly; the TypeScript baseline is now recorded from the generic rig, which `buildRobot.test.ts` shows samples the same as v4): **17 pair types over 5,832 poses** for the articulated arm and **0 over 1,050** for the SCARA ([V4_AUDIT.md](V4_AUDIT.md))
@@ -149,6 +154,20 @@ messages ⇄ DOM. **Depends on:** `frontend.api`. **Protocol / HAL impact:**
 none. The UI knows capabilities only, never board types (CLAUDE.md).
 
 ---
+
+## Follow-ups (not in Phase 2)
+
+- Asyncio serial on Windows is untested
+  ([ADR-0008](adr/0008-serial-io-asyncio.md)).
+- Rejecting colliding hardware targets is Phase 3
+  ([SAFETY.md](SAFETY.md) rule 7).
+- `tcp` devices are Phase 4.
+- Two small mismatches in Accepted ADRs, noted here rather than edited:
+  [ADR-0007](adr/0007-device-protocol-v0-framing.md) says the device lists
+  its encodings in `HELLO`; it is `HELLO_ACK`
+  ([DEVICE_PROTOCOL.md §3](DEVICE_PROTOCOL.md#3-messages)).
+  [ADR-0008](adr/0008-serial-io-asyncio.md) says a session owns the client;
+  the backend-wide `DeviceManager` does.
 
 ## Hardware tests
 

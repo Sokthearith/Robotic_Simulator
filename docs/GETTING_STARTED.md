@@ -2,9 +2,8 @@
 
 New to robotics? Start here. You don't need any hardware.
 
-> **What works today:** the app with two built-in robots (part 1 below).
-> **Coming in Phase 1.5:** making your own robot from a file (part 2 below,
-> marked 📋).
+> **What works today:** the app, and any robot you describe in a file
+> (parts 1 and 2). Real hardware is 📋 (Phase 3).
 
 ---
 
@@ -79,7 +78,7 @@ Press `Ctrl+C` in the terminal.
 
 ---
 
-## Part 2: Coming next · 📋 Phase 1.5
+## Part 2: Make your own robot · ✅
 
 ### Make your own robot
 
