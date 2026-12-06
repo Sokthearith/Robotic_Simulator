@@ -165,10 +165,10 @@ frontend. **Depends on:** `math3d`. **Protocol / HAL impact:** reserves the
 ## Step 5: Joint-state source, sessions, WebSocket
 
 ### Tasks
-- [ ] `joints/source.py` (`JointStateSource`) and `joints/simulated.py` (velocity-limited motion, so simulated moves look realistic)
-- [ ] `session/`: one `RobotSession` per WebSocket; no global engine state (fixes v4's tabs overwriting each other)
-- [ ] `WS /ws` with the session, kinematics and state messages from [WEBSOCKET_API.md](WEBSOCKET_API.md) §2–4
-- [ ] Frontend `api/ws.ts` client with reconnect, and typed messages in `api/messages.ts`
+- [x] `joints/source.py` (`JointStateSource`) and `joints/simulated.py` (velocity-limited motion, so simulated moves look realistic)
+- [x] `session/`: one `RobotSession` per WebSocket; no global engine state (fixes v4's tabs overwriting each other)
+- [x] `WS /ws` with the session, kinematics and state messages from [WEBSOCKET_API.md](WEBSOCKET_API.md) §2–4 (`path.*` 📋: paths aren't in the robot description yet, so the browser plays them with `ik.solve`)
+- [x] Frontend `api/ws.ts` client with reconnect, and typed messages in `api/messages.ts`
 - [ ] Remove the legacy REST endpoints `/api/ik` and `/api/fk`
 
 ### Acceptance

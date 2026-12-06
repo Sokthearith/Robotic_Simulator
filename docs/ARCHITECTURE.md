@@ -86,9 +86,9 @@ abstraction.
 | `kinematics.fk`, `kinematics.jacobian` | Forward kinematics and the geometric Jacobian | `RobotModel`, joint vector → `FkResult` (transform per link and per end effector, world frame per moving joint); + end-effector name → 6×n Jacobian | `model`, numpy | Equal to the v4 FK on 1,000 random poses; reference tree walk; branched test robot; Jacobian vs finite differences | None | ✅ Phase 1.5 Steps 3–4 (🟡 not used by the API until Step 5) |
 | `kinematics.ik` | IK: `solve_ik`, the solver registry, workspace projection, the `dls` solver and the `scara_analytic` plugin | model, target, seed (+ end effector, optional rpy) → `IKResult` | `fk`, `jacobian`, `model`, numpy | v4 path baselines; every v4 SCARA IK step; IK→FK round trip on 1,000 random targets per robot | None | ✅ Phase 1.5 Step 4 (🟡 not used by the API until Step 5) |
 | `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
-| `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | 📋 Phase 1.5 (sim), Phase 3 (hw) |
-| `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | 📋 Phase 1.5 |
-| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 FastAPI serving the v4 REST endpoints (Step 1) and `GET /api/robots[/{name}]` (Step 2); WebSocket in Step 5 |
+| `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | ✅ `JointStateSource`, `SimulatedJoints` (Step 5); 📋 `HardwareJoints` (Phase 3) |
+| `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | ✅ `RobotSession` per WebSocket (Step 5) |
+| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 `GET /api/robots[/{name}]` (Step 2) and `WS /ws` (Step 5); the v4 REST solver endpoints remain until the frontend uses `/ws` |
 | `hardware.transports` | Byte streams: serial, TCP, loopback | bytes ↔ bytes | pyserial | Loopback tests | Transport only | 📋 Phase 2 |
 | `hardware.protocol` | Framing, CRC, versioning, codec | bytes ↔ typed messages | — | Codec fuzz tests | **Defines the protocol** | 📋 Phase 2 |
 | `hardware.devices` | `DeviceClient`: handshake, requests, ACKs, telemetry, `FakeDevice` | messages ↔ device state | protocol, transports | Against `FakeDevice` | Uses the protocol | 📋 Phase 2 |
@@ -101,18 +101,18 @@ abstraction.
 
 ### 4.1 Simulation, manual joint slider
 ```
-slider (deg) ─ui→ ws {type:"joints.command", positions:[rad…]}
+slider (deg) ─ui→ ws {type:"joints.command", q:[rad…]}
   → session → SimulatedJoints.command(q) → JointState
-  → ws {type:"state", q, link poses?, tcp} → viewer sets joint transforms
+  → ws {type:"state", q, qd, q_cmd, ee} (60 Hz while moving) → viewer sets joint transforms
 ```
 The viewer applies joint values to its scene graph, so drawing isn't a second
 FK engine. The self-test checks that drawn TCP positions match the backend FK.
 
 ### 4.2 Simulation, IK target
 ```
-drag target ─ui→ ws {type:"ik.solve", ee:"tool", target:{xyz, rpy?}}
-  → session → kinematics.ik.solve(model, target, seed=current q)
-  → IKResult{q, error, clamped} → SimulatedJoints.command(q) → state → viewer
+drag target ─ui→ ws {type:"ik.solve", ee:"tool", target:{xyz}}
+  → session → kinematics.ik.solve_ik(model, target, seed=last commanded q)
+  → IKResult{q, error, clamped} → ws ik.result; SimulatedJoints.command(q) → state → viewer
 ```
 
 ### 4.3 Hardware, command and feedback
