@@ -83,7 +83,7 @@ The backend's mapping converts joint values to actuator values
 | Type | Fields |
 |---|---|
 | `HELLO_ACK` | `device`, `board`, `fw`, `protocol`, `uid`, `channels`, `encodings: ["json0"]` |
-| `CAPABILITIES` | See §4 |
+| `CAPABILITIES` | See §4; `more?` when it continues on another line |
 | `STATUS` | `state: "idle" \| "enabled" \| "fault" \| "estop"`, `channels: [{enabled, fault?, homed}]`, `uptime_ms`, `vbus?` |
 | `ACK` / `NACK` | `re`; NACK adds `code`, `msg` |
 | `FEEDBACK` | `ch`, `pos`, `vel`, `cur?`, `t_us`; `re` when it answers `GET_FEEDBACK` |
@@ -106,11 +106,25 @@ The backend's mapping converts joint values to actuator values
 The frontend builds its UI from capabilities. For example, the current graph
 is only offered if `"cur"` appears in `telemetry`.
 
+**More channels than fit in one line**
+([ADR-0009](adr/0009-capabilities-across-lines.md)): a 512-byte line holds
+about two channels like the one above. A bigger board answers one
+`GET_CAPABILITIES` with several `CAPABILITIES` lines:
+- all with the same `re`, each with its own `s`;
+- each with some of the channels, in order, and the same `watchdog_ms`,
+  `max_telemetry_hz` and `features`;
+- `"more": true` on every line but the last.
+
+The host appends the `channels` lists until a line without `more`. A board
+whose capabilities fit in one line sends one line without `more`. In the
+backend, `split_capabilities` and `CapabilitiesCollector`
+(`hardware/protocol/capabilities.py`) do this.
+
 ## 5. Reliability rules
 
 | Rule | Value (default) |
 |---|---|
-| ACK timeout | 100 ms over serial, 300 ms over Wi-Fi |
+| ACK timeout | 100 ms over serial, 300 ms over Wi-Fi. For a multi-line `CAPABILITIES` it restarts with each line |
 | Retries | 2, only for idempotent messages (`CONFIGURE_JOINT`, `SET_*`, `GET_*`, `STOP`) |
 | Streaming setpoints | `SET_POSITION` at 50–200 Hz may run with `ack: false`. Loss is detected through telemetry. |
 | Watchdog | No valid message (a `HEARTBEAT` counts) within `watchdog_ms` → device performs `stop_mode` and reports `FAULT WATCHDOG` |

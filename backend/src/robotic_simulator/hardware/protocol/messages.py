@@ -214,6 +214,9 @@ class Capabilities(Reply):
     watchdog_ms: int = Field(gt=0)
     max_telemetry_hz: int = Field(gt=0)
     features: list[str] = []
+    more: bool | None = None
+    """True on every reply but the last when the channels need several lines
+    (ADR-0009). See ``hardware.protocol.capabilities``."""
 
 
 class ChannelStatus(BaseModel):

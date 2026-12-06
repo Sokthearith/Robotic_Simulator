@@ -122,11 +122,12 @@ FACTORIES: dict[str, Callable[[random.Random, int], Message]] = {
                 telemetry=_fields(r),
                 max_rate_hz=1000,
             )
-            for c in range(r.randint(0, 2))  # 3+ don't fit one line: ADR-0009
+            for c in range(r.randint(0, 2))  # more need several lines: ADR-0009
         ],
         watchdog_ms=250,
         max_telemetry_hz=500,
         features=r.sample(["set_zero", "pid_tuning", "step_test"], r.randint(0, 3)),
+        more=_maybe(r, True),
     ),
     "STATUS": lambda r, s: m.Status(
         s=s,
@@ -317,34 +318,27 @@ def test_512_bytes_pass_and_513_are_rejected() -> None:
     assert isinstance(event, Dropped) and event.reason == "too_long"
 
 
-def test_capabilities_fit_two_channels_only() -> None:
-    """Known gap, docs/adr/0009 (Proposed): with the 512-byte line limit a
-    CAPABILITIES reply describes at most 2 channels. This pins today's spec;
-    the ADR's decision will change it."""
-
-    def caps(n: int) -> m.Capabilities:
-        return m.Capabilities(
-            s=2,
-            re=2,
-            channels=[
-                m.ChannelCapabilities(
-                    ch=i,
-                    motor=["stepper_closed_loop"],
-                    encoder=["quadrature", "as5047_spi"],
-                    control=["position", "velocity"],
-                    telemetry=["pos", "vel", "cur", "err", "out"],
-                    max_rate_hz=1000,
-                )
-                for i in range(n)
-            ],
-            watchdog_ms=250,
-            max_telemetry_hz=500,
-            features=["set_zero", "pid_tuning", "step_test"],
-        )
-
-    assert len(payload_of(caps(2))) <= MAX_PAYLOAD
+def test_capabilities_for_3_channels_need_more_than_one_line() -> None:
+    """Why ADR-0009 exists; tests/test_protocol_capabilities.py covers the split."""
+    caps = m.Capabilities(
+        s=2,
+        re=2,
+        channels=[
+            m.ChannelCapabilities(
+                ch=i,
+                motor=["stepper_closed_loop"],
+                encoder=["quadrature", "as5047_spi"],
+                control=["position", "velocity"],
+                telemetry=["pos", "vel", "cur", "err", "out"],
+                max_rate_hz=1000,
+            )
+            for i in range(3)
+        ],
+        watchdog_ms=250,
+        max_telemetry_hz=500,
+    )
     with pytest.raises(FrameTooLong):
-        encode(caps(3))
+        encode(caps)
 
 
 def test_six_channel_status_and_telemetry_fit() -> None:
