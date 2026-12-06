@@ -1,0 +1,857 @@
+"""FakeDevice: the device side of protocol v0, in Python (Phase 2, P2-T3).
+
+It speaks DEVICE_PROTOCOL.md like the firmware will, so the backend, the UI
+and the tests can be built without a board. It's the reference for protocol
+behaviour until the firmware exists (Phase 3), and the target of the
+conformance tool (Phase 4).
+
+Run it in-process over a loopback link::
+
+    host, device = await start_fake_device(channels=2)
+    # ... talk protocol v0 over `host` ...
+    await device.close()
+
+or as a serial port on a pseudo-terminal (Linux, macOS), for UI work and the
+end-to-end test. The first line on stdout is the port to open::
+
+    python -m robotic_simulator.hardware.devices.fake --pty
+
+What it simulates, per channel: a motor under position or velocity control.
+A trajectory limited by the channel's ``limits.vel`` and ``limits.acc``, and
+the motor following it with a first-order lag (``LAG_S``). Telemetry comes at
+the requested rate.
+
+Behaviour (DEVICE_PROTOCOL.md §3-6):
+
+- Up to 7 channels: ``STATUS`` and ``TELEMETRY`` must fit one line.
+  ``CAPABILITIES`` takes several lines (``"more": true``) when it doesn't
+  fit in one (ADR-0009).
+- ``STOP`` is handled as soon as it is decoded, ahead of anything queued.
+  Motion commands still queued for the stopped channels (``SET_POSITION``,
+  ``SET_VELOCITY``, ``ENABLE``) are discarded: they were sent before the
+  stop, so carrying them out after it would restart the motion. Each one is
+  answered ``NACK STOPPED`` (none for ``ack: false``).
+- **Watchdog**, armed by the first valid message. If no valid message
+  arrives for ``watchdog_ms``, each enabled channel does its ``stop_mode``,
+  the device reports ``FAULT WATCHDOG`` once, and it turns telemetry off
+  (the host is gone, so it stops streaming). The next valid message re-arms
+  it. ``HELLO`` also turns telemetry off, so a new session starts clean.
+- **Faults** (§6) are reported with ``FAULT`` at once.
+  - ``LIMIT`` (driving past ``limits.min``/``max``) does a decel stop.
+  - ``FOLLOWING_ERROR``, ``ENCODER`` and the driver faults disable the channel.
+  - ``ESTOP`` disables every channel.
+  All of these latch. While a fault is latched, motion is refused with the
+  fault's code. After ``CLEAR_FAULT``, motion needs ``ENABLE`` again.
+  ``ESTOP`` can be cleared only once the input is released.
+- **NACK codes**:
+  - the fault codes of §6;
+  - ``UNSUPPORTED_VERSION`` (§5);
+  - ``NOT_ENABLED``: motion on a disabled channel, or before ``ENABLE`` after a cleared fault;
+  - ``STOPPED``: discarded by ``STOP``;
+  - ``INVALID``: right type, wrong fields;
+  - ``UNKNOWN_TYPE``.
+  ``CONFIG`` is also used for a channel that doesn't exist, a telemetry rate
+  over ``max_telemetry_hz``, or ``CONFIGURE_JOINT`` on an enabled channel.
+  Lines with a bad CRC or bad framing get no reply: the host's timeout and
+  retry handle them (§5).
+
+Test hooks: ``inject_fault``, ``set_estop``, ``stall`` (the motor stops
+following, so a following error builds up), ``drop_replies``,
+``reply_delay``, and a log of every received message (``received``,
+``wait_for``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import math
+import sys
+import time
+from collections import Counter, deque
+from collections.abc import Collection
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from robotic_simulator import __version__
+from robotic_simulator.hardware.protocol import messages as m
+from robotic_simulator.hardware.protocol.capabilities import split_capabilities
+from robotic_simulator.hardware.protocol.json0 import (
+    DebugLine,
+    Dropped,
+    FrameTooLong,
+    Json0Decoder,
+    Received,
+    encode,
+)
+from robotic_simulator.hardware.transports import (
+    LoopbackTransport,
+    Transport,
+    TransportClosed,
+    loopback_pair,
+    open_pty,
+)
+
+LAG_S = 0.02
+"""Time constant of the motor's first-order lag behind its trajectory (s)."""
+PHYSICS_STEP_S = 0.001
+"""Integration step (s). The physics catches up in whole steps of this size."""
+PHYSICS_PERIOD_S = 0.005
+"""How often the physics runs when nothing else asks for it, so faults show up on time."""
+WRITE_TIMEOUT_S = 0.5
+"""A write that blocks this long is dropped (a pseudo-terminal nobody reads)."""
+
+DEFAULT_LIMITS = m.JointLimits(min=-2 * math.pi, max=2 * math.pi, vel=6.0, acc=30.0)
+MOTORS = ("stepper_closed_loop",)
+ENCODERS = ("quadrature", "as5047_spi")
+TELEMETRY_FIELDS: tuple[m.TelemetryField, ...] = ("pos", "vel", "cur", "err", "out")
+
+NOT_ENABLED = "NOT_ENABLED"
+STOPPED = "STOPPED"
+INVALID = "INVALID"
+UNKNOWN_TYPE = "UNKNOWN_TYPE"
+UNSUPPORTED_VERSION = "UNSUPPORTED_VERSION"
+INJECTABLE_FAULTS = (
+    "FOLLOWING_ERROR",
+    "ENCODER",
+    "LIMIT",
+    "OVERCURRENT",
+    "OVERTEMP",
+    "UNDERVOLTAGE",
+)
+"""Faults ``inject_fault`` accepts. ``ESTOP`` has its own hook, ``set_estop``."""
+
+_MOTION_TYPES = frozenset({"SET_POSITION", "SET_VELOCITY", "ENABLE"})
+_DROP_NACK = {"version": UNSUPPORTED_VERSION, "invalid": INVALID, "unknown_type": UNKNOWN_TYPE}
+"""Dropped lines that are answered (when their ``s`` could be read); the rest get no reply."""
+_FAULT_ACTION: dict[str, Literal["decel", "disable"]] = {"LIMIT": "decel"}  # the rest: disable
+
+Mode = Literal["hold", "position", "velocity", "decel"]
+
+
+class _Refused(Exception):
+    """Raised by a handler: answer the request with ``NACK code``."""
+
+    def __init__(self, code: str, msg: str) -> None:
+        super().__init__(msg)
+        self.code = code
+        self.msg = msg
+
+
+@dataclass
+class SimChannel:
+    """One simulated actuator. Values are actuator SI (rad, rad/s) at the output."""
+
+    ch: int
+    limits: m.JointLimits
+    stop_mode: m.StopMode = "decel"
+    motor: dict[str, Any] = field(default_factory=dict)
+    encoder: dict[str, Any] = field(default_factory=dict)
+    enabled: bool = False
+    fault: str | None = None
+    needs_enable: bool = False
+    """Set by ``CLEAR_FAULT``: motion is refused until the next ``ENABLE``."""
+    homed: bool = False
+    stalled: bool = False
+    pos: float = 0.0
+    """Where the motor is (what the encoder reads)."""
+    vel: float = 0.0
+    sp: float = 0.0
+    """Where the trajectory is: the motor follows it with a first-order lag."""
+    sp_vel: float = 0.0
+    sp_acc: float = 0.0
+    mode: Mode = "hold"
+    target: float = 0.0
+    target_vel: float = 0.0
+    vel_cap: float = math.inf
+
+    @property
+    def can_move(self) -> bool:
+        return self.enabled and self.fault is None and not self.needs_enable
+
+    @property
+    def err(self) -> float:
+        return self.sp - self.pos
+
+    @property
+    def cur(self) -> float:
+        """A toy motor current (A): holding current plus terms for acceleration and speed."""
+        if not self.enabled:
+            return 0.0
+        return (
+            0.3 + 0.5 * abs(self.sp_acc) / self.limits.acc + 0.2 * abs(self.vel) / self.limits.vel
+        )
+
+    @property
+    def out(self) -> float:
+        """Controller output, -1 .. 1."""
+        if not self.enabled:
+            return 0.0
+        return max(-1.0, min(1.0, self.sp_vel / self.limits.vel + 5.0 * self.err))
+
+    def value(self, name: m.TelemetryField) -> float:
+        return {
+            "pos": self.pos,
+            "vel": self.vel,
+            "cur": self.cur,
+            "err": self.err,
+            "out": self.out,
+        }[name]
+
+    def stop(self, mode: m.StopMode) -> None:
+        if mode == "disable":
+            self.enabled = False
+            self.mode = "hold"
+            self.sp, self.sp_vel = self.pos, 0.0
+        elif not self.enabled:
+            return
+        elif mode == "hold":
+            self.mode = "hold"
+            self.sp_vel = 0.0
+            self.target = self.sp
+        else:
+            self.mode = "decel"
+
+    def step(self, dt: float, following_error_limit: float) -> str | None:
+        """Advance ``dt`` seconds. Returns a fault code if this step detects one."""
+        if not self.enabled:
+            self.vel = self.sp_vel = self.sp_acc = 0.0
+            self.sp = self.pos
+            return None
+        acc = self.limits.acc
+        before = self.sp_vel
+        d = self.target - self.sp
+        if self.mode == "hold":
+            self.sp_vel = 0.0
+        else:
+            if self.mode == "position":
+                vmax = min(self.limits.vel, self.vel_cap)
+                want = math.copysign(min(vmax, math.sqrt(2 * acc * abs(d))), d)
+            elif self.mode == "velocity":
+                want = self.target_vel
+            else:  # decel
+                want = 0.0
+            self.sp_vel += max(-acc * dt, min(acc * dt, want - self.sp_vel))
+        step = self.sp_vel * dt
+        if self.mode == "position" and abs(d) <= abs(step) + 1e-12 and d * step >= 0:
+            self.sp, self.sp_vel = self.target, 0.0  # arrived
+        else:
+            self.sp += step
+        if self.mode == "decel" and self.sp_vel == 0.0:
+            self.mode, self.target = "hold", self.sp
+        self.sp_acc = (self.sp_vel - before) / dt
+        new = self.pos if self.stalled else self.pos + self.err * (1 - math.exp(-dt / LAG_S))
+        self.vel = (new - self.pos) / dt
+        self.pos = new
+        lim = self.limits
+        if (self.pos > lim.max and self.sp_vel > 0) or (self.pos < lim.min and self.sp_vel < 0):
+            return "LIMIT"
+        if abs(self.err) > following_error_limit:
+            return "FOLLOWING_ERROR"
+        return None
+
+
+@dataclass(frozen=True)
+class LoggedMessage:
+    time: float
+    """``time.monotonic()`` when it was decoded."""
+    message: m.Message
+
+
+class FakeDevice:
+    """Serve protocol v0 on ``transport`` (the device end of a link)."""
+
+    def __init__(
+        self,
+        transport: Transport,
+        *,
+        channels: int = 1,
+        watchdog_ms: int = 250,
+        max_telemetry_hz: int = 500,
+        limits: m.JointLimits = DEFAULT_LIMITS,
+        following_error_limit: float = 0.5,
+        device: str = "fake-device",
+        board: str = "fake",
+        fw: str = __version__,
+        uid: str = "FAKE0001",
+    ) -> None:
+        if not 1 <= channels <= 255:
+            raise ValueError("channels must be 1 .. 255")
+        self.transport = transport
+        self.channels = [SimChannel(i, limits) for i in range(channels)]
+        self.watchdog_ms = watchdog_ms
+        self.max_telemetry_hz = max_telemetry_hz
+        self.following_error_limit = following_error_limit
+        self.identity = {"device": device, "board": board, "fw": fw, "uid": uid}
+        self._capabilities = m.Capabilities(
+            s=0,
+            re=0,
+            channels=[
+                m.ChannelCapabilities(
+                    ch=c.ch,
+                    motor=list(MOTORS),
+                    encoder=list(ENCODERS),
+                    control=["position", "velocity"],
+                    telemetry=list(TELEMETRY_FIELDS),
+                    max_rate_hz=1000,
+                )
+                for c in self.channels
+            ],
+            watchdog_ms=watchdog_ms,
+            max_telemetry_hz=max_telemetry_hz,
+            features=["set_zero"],
+        )
+        # CAPABILITIES may take several lines (ADR-0009); STATUS and TELEMETRY can't.
+        worst_status = m.Status(
+            s=65535,
+            re=65535,
+            state="estop",
+            channels=[m.ChannelStatus(enabled=True, fault="FOLLOWING_ERROR", homed=True)]
+            * channels,
+            uptime_ms=10**12,
+            vbus=-123.456789,
+        )
+        worst_row = [-123.456789] * len(TELEMETRY_FIELDS)
+        worst_telemetry = m.Telemetry(s=65535, t_us=10**15, d=[worst_row] * channels)
+        try:
+            encode(worst_status)
+            encode(worst_telemetry)
+        except FrameTooLong as exc:
+            raise ValueError(
+                f"{channels} channels: STATUS or TELEMETRY wouldn't fit one protocol line"
+            ) from exc
+
+        # Test hooks and observations
+        self.reply_delay = 0.0
+        """Seconds to hold every reply back before sending it."""
+        self.received: list[LoggedMessage] = []
+        """Every valid message from the host, in order, ``STOP`` included."""
+        self.stats: Counter[str] = Counter()
+        """``received``, ``sent``, ``replies_dropped``, ``writes_dropped``, ``frames_too_long``."""
+        self._drop_count = 0
+        self._drop_types: frozenset[str] | None = None
+
+        self._decoder = Json0Decoder("host")
+        self._seq = m.SequenceCounter()
+        self._inbox: deque[m.Message] = deque()
+        self._inbox_ready = asyncio.Event()
+        self._outbox: asyncio.Queue[bytes] = asyncio.Queue()
+        self._log_changed = asyncio.Event()
+        self._estop = False
+        self._watchdog_armed = asyncio.Event()
+        self._telemetry_changed = asyncio.Event()
+        self._telemetry_hz = 0
+        self._telemetry_fields: list[m.TelemetryField] = []
+        self._t0 = self._t_physics = self._last_rx = time.monotonic()
+        self._task: asyncio.Task[None] | None = None
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    def start(self) -> asyncio.Task[None]:
+        """Run in the background (see ``run``)."""
+        if self._task is None:
+            self._task = asyncio.create_task(self.run(), name="fake-device")
+        return self._task
+
+    async def run(self) -> None:
+        """Serve until the link closes or ``close()`` is called."""
+        self._t0 = self._t_physics = self._last_rx = time.monotonic()
+        tasks = [
+            asyncio.create_task(coro, name=f"fake-device {coro.__name__}")
+            for coro in (
+                self._read_loop(),
+                self._work_loop(),
+                self._write_loop(),
+                self._physics_loop(),
+                self._telemetry_loop(),
+                self._watchdog_loop(),
+            )
+        ]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in tasks:
+                t.cancel()
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+        for r in results:
+            if isinstance(r, BaseException) and not isinstance(
+                r, TransportClosed | asyncio.CancelledError
+            ):
+                raise r
+
+    async def close(self) -> None:
+        """Close the link and wait for the device to stop."""
+        await self.transport.close()
+        if self._task is not None:
+            with contextlib.suppress(TransportClosed, asyncio.CancelledError):
+                await self._task
+
+    async def __aenter__(self) -> FakeDevice:
+        self.start()
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
+
+    # ------------------------------------------------------------------
+    # Test hooks
+    def inject_fault(self, code: str, ch: int | None = 0, msg: str = "") -> None:
+        """Raise a fault as the hardware would: ``FAULT`` is sent, the device acts and latches."""
+        if code not in INJECTABLE_FAULTS:
+            raise ValueError(f"inject_fault takes one of {INJECTABLE_FAULTS}; use set_estop")
+        self._advance()
+        target = None if ch is None else self.channels[ch]
+        self._fault(code, target, msg or "injected by a test")
+
+    def set_estop(self, active: bool) -> None:
+        """Press (True) or release (False) the hardware E-stop input."""
+        if active and not self._estop:
+            self._estop = True
+            self._advance()
+            self._fault("ESTOP", None, "E-stop input active")
+        elif not active:
+            self._estop = False
+
+    def stall(self, ch: int, stalled: bool = True) -> None:
+        """Block a motor: it stops following its trajectory (a following error builds up)."""
+        self.channels[ch].stalled = stalled
+
+    def drop_replies(self, count: int = 1, types: Collection[str] | None = None) -> None:
+        """Don't answer the next ``count`` requests (of ``types``, if given)."""
+        self._drop_count = count
+        self._drop_types = frozenset(types) if types is not None else None
+
+    async def wait_for(self, t: str, *, timeout: float = 1.0, start: int = 0) -> LoggedMessage:
+        """The first received message of type ``t`` at index ``start`` or later in ``received``."""
+
+        async def find() -> LoggedMessage:
+            seen = start
+            while True:
+                for logged in self.received[seen:]:
+                    if logged.message.t == t:
+                        return logged
+                seen = max(seen, len(self.received))
+                self._log_changed.clear()
+                await self._log_changed.wait()
+
+        return await asyncio.wait_for(find(), timeout)
+
+    @property
+    def telemetry(self) -> tuple[int, tuple[m.TelemetryField, ...]]:
+        """The current telemetry rate (Hz, 0 = off) and fields."""
+        return self._telemetry_hz, tuple(self._telemetry_fields)
+
+    # ------------------------------------------------------------------
+    # Tasks
+    async def _read_loop(self) -> None:
+        while True:
+            data = await self.transport.read()
+            for event in self._decoder.feed(data):
+                self._on_event(event)
+
+    async def _work_loop(self) -> None:
+        while True:
+            while not self._inbox:
+                self._inbox_ready.clear()
+                await self._inbox_ready.wait()
+            self._handle(self._inbox.popleft())
+
+    async def _write_loop(self) -> None:
+        while True:
+            chunks = [await self._outbox.get()]
+            while not self._outbox.empty():
+                chunks.append(self._outbox.get_nowait())
+            try:
+                await asyncio.wait_for(self.transport.write(b"".join(chunks)), WRITE_TIMEOUT_S)
+            except TimeoutError:
+                self.stats["writes_dropped"] += len(chunks)
+
+    async def _physics_loop(self) -> None:
+        while True:
+            await asyncio.sleep(PHYSICS_PERIOD_S)
+            self._advance()
+
+    async def _telemetry_loop(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            if self._telemetry_hz == 0:
+                self._telemetry_changed.clear()
+                await self._telemetry_changed.wait()
+                continue
+            period = 1.0 / self._telemetry_hz
+            due = loop.time() + period
+            self._telemetry_changed.clear()
+            while self._telemetry_hz and not self._telemetry_changed.is_set():
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(
+                        self._telemetry_changed.wait(), max(0.0, due - loop.time())
+                    )
+                if self._telemetry_changed.is_set():
+                    break
+                self._advance()
+                fields = self._telemetry_fields
+                rows = [[round(c.value(f), 6) for f in fields] for c in self.channels]
+                self._send(m.Telemetry(s=self._seq.next(), t_us=self._t_us(), d=rows))
+                due += period
+                if loop.time() - due > period:  # fell behind: don't burst to catch up
+                    due = loop.time() + period
+
+    async def _watchdog_loop(self) -> None:
+        timeout = self.watchdog_ms / 1000
+        while True:
+            await self._watchdog_armed.wait()
+            remaining = self._last_rx + timeout - time.monotonic()
+            if remaining > 0:
+                await asyncio.sleep(remaining)
+                continue
+            self._watchdog_armed.clear()
+            self._advance()
+            for c in self.channels:
+                if c.enabled:
+                    c.stop(c.stop_mode)
+            self._set_telemetry(0, [])
+            self._send(
+                m.Fault(
+                    s=self._seq.next(), code="WATCHDOG", msg=f"no message for {self.watchdog_ms} ms"
+                )
+            )
+
+    # ------------------------------------------------------------------
+    # Incoming
+    def _on_event(self, event: Received | DebugLine | Dropped) -> None:
+        if isinstance(event, Received):
+            msg = event.message
+            self._last_rx = time.monotonic()
+            self._watchdog_armed.set()
+            self.received.append(LoggedMessage(self._last_rx, msg))
+            self.stats["received"] += 1
+            self._log_changed.set()
+            if isinstance(msg, m.Stop):
+                self._handle(msg)  # ahead of everything queued
+            else:
+                self._inbox.append(msg)
+                self._inbox_ready.set()
+        elif isinstance(event, Dropped) and event.s is not None:
+            code = _DROP_NACK.get(event.reason)
+            if code is not None:
+                text = (
+                    "this device speaks protocol 0" if code == UNSUPPORTED_VERSION else event.detail
+                )
+                self._send(m.Nack(s=self._seq.next(), re=event.s, code=code, msg=text[:200]))
+
+    def _handle(self, msg: m.Message) -> None:
+        handler = getattr(self, f"_on_{msg.t.lower()}")
+        try:
+            replies = handler(msg)
+        except _Refused as refused:
+            replies = [m.Nack(s=self._seq.next(), re=msg.s, code=refused.code, msg=refused.msg)]
+        if getattr(msg, "ack", None) is False:
+            return
+        for reply in replies:
+            self._reply(msg, reply)
+
+    def _reply(self, request: m.Message, reply: m.Message) -> None:
+        if self._drop_count and (self._drop_types is None or request.t in self._drop_types):
+            self._drop_count -= 1
+            self.stats["replies_dropped"] += 1
+            return
+        if self.reply_delay > 0:
+            asyncio.get_running_loop().call_later(self.reply_delay, self._send, reply)
+        else:
+            self._send(reply)
+
+    def _send(self, msg: m.Message) -> None:
+        try:
+            line = encode(msg)
+        except FrameTooLong:  # a value far bigger than the size check at start-up allowed for
+            self.stats["frames_too_long"] += 1
+            return
+        self._outbox.put_nowait(line)
+        self.stats["sent"] += 1
+
+    # ------------------------------------------------------------------
+    # Handlers: each returns the replies to send, or raises _Refused.
+    def _ack(self, msg: m.Message) -> list[m.Message]:
+        return [m.Ack(s=self._seq.next(), re=msg.s)]
+
+    def _on_hello(self, msg: m.Hello) -> list[m.Message]:
+        if m.PROTOCOL_VERSION not in msg.protocols:
+            raise _Refused(UNSUPPORTED_VERSION, "this device speaks protocol 0")
+        self._set_telemetry(0, [])
+        return [
+            m.HelloAck(
+                s=self._seq.next(),
+                re=msg.s,
+                protocol=m.PROTOCOL_VERSION,
+                channels=len(self.channels),
+                encodings=["json0"],
+                **self.identity,
+            )
+        ]
+
+    def _on_get_capabilities(self, msg: m.GetCapabilities) -> list[m.Message]:
+        # One line, or several with "more" for a big board (ADR-0009).
+        return list(
+            split_capabilities(self._capabilities.model_copy(update={"re": msg.s}), self._seq)
+        )
+
+    def _on_get_status(self, msg: m.GetStatus) -> list[m.Message]:
+        self._advance()
+        if self._estop:
+            state: m.DeviceState = "estop"
+        elif any(c.fault for c in self.channels):
+            state = "fault"
+        elif any(c.enabled for c in self.channels):
+            state = "enabled"
+        else:
+            state = "idle"
+        return [
+            m.Status(
+                s=self._seq.next(),
+                re=msg.s,
+                state=state,
+                channels=[
+                    m.ChannelStatus(enabled=c.enabled, fault=c.fault, homed=c.homed)
+                    for c in self.channels
+                ],
+                uptime_ms=int((time.monotonic() - self._t0) * 1000),
+                vbus=24.0,
+            )
+        ]
+
+    def _on_configure_joint(self, msg: m.ConfigureJoint) -> list[m.Message]:
+        c = self._channel(msg.ch)
+        if c.enabled:
+            raise _Refused("CONFIG", f"disable channel {c.ch} before configuring it")
+        for what, given, supported in (
+            ("motor", msg.motor, MOTORS),
+            ("encoder", msg.encoder, ENCODERS),
+        ):
+            kind = given.get("type")
+            if kind is not None and kind not in supported:
+                raise _Refused(
+                    "CONFIG", f"{what} type {kind!r} isn't supported (this device has {supported})"
+                )
+        c.limits, c.stop_mode, c.motor, c.encoder = (
+            msg.limits,
+            msg.stop_mode,
+            msg.motor,
+            msg.encoder,
+        )
+        return self._ack(msg)
+
+    def _on_enable(self, msg: m.Enable) -> list[m.Message]:
+        chans = self._channels(msg.ch)
+        if self._estop:
+            raise _Refused("ESTOP", "the E-stop input is active")
+        for c in chans:
+            if c.fault:
+                raise _Refused(c.fault, f"channel {c.ch} has a {c.fault} fault: CLEAR_FAULT first")
+        self._advance()
+        for c in chans:
+            if not c.enabled:
+                c.sp, c.sp_vel, c.target = c.pos, 0.0, c.pos
+            c.enabled, c.needs_enable, c.mode = True, False, "hold"
+        return self._ack(msg)
+
+    def _on_disable(self, msg: m.Disable) -> list[m.Message]:
+        chans = self._channels(msg.ch)
+        self._advance()
+        for c in chans:
+            c.stop("disable")
+        return self._ack(msg)
+
+    def _movable(self, ch: int) -> SimChannel:
+        c = self._channel(ch)
+        if c.fault:
+            raise _Refused(c.fault, f"channel {c.ch} has a {c.fault} fault")
+        if not c.can_move:
+            raise _Refused(NOT_ENABLED, f"channel {c.ch} isn't enabled")
+        return c
+
+    def _on_set_position(self, msg: m.SetPosition) -> list[m.Message]:
+        c = self._movable(msg.ch)
+        if not c.limits.min <= msg.pos <= c.limits.max:
+            raise _Refused(
+                "LIMIT",
+                f"{msg.pos} is outside channel {c.ch}'s limits {c.limits.min} .. {c.limits.max}",
+            )
+        self._advance()
+        c.mode, c.target = "position", msg.pos
+        c.vel_cap = msg.vel_max if msg.vel_max is not None else math.inf
+        return self._ack(msg)
+
+    def _on_set_velocity(self, msg: m.SetVelocity) -> list[m.Message]:
+        c = self._movable(msg.ch)
+        if abs(msg.vel) > c.limits.vel:
+            raise _Refused(
+                "LIMIT", f"{msg.vel} is over channel {c.ch}'s speed limit {c.limits.vel}"
+            )
+        self._advance()
+        c.mode, c.target_vel = "velocity", msg.vel
+        return self._ack(msg)
+
+    def _on_get_feedback(self, msg: m.GetFeedback) -> list[m.Message]:
+        chans = self._channels(msg.ch)
+        self._advance()
+        t_us = self._t_us()
+        return [
+            m.Feedback(
+                s=self._seq.next(), re=msg.s, ch=c.ch, pos=c.pos, vel=c.vel, cur=c.cur, t_us=t_us
+            )
+            for c in chans
+        ]
+
+    def _on_set_telemetry(self, msg: m.SetTelemetry) -> list[m.Message]:
+        if msg.rate_hz > self.max_telemetry_hz:
+            raise _Refused(
+                "CONFIG", f"{msg.rate_hz} Hz is over this device's {self.max_telemetry_hz} Hz"
+            )
+        self._set_telemetry(msg.rate_hz, list(msg.fields))
+        return self._ack(msg)
+
+    def _on_heartbeat(self, msg: m.Heartbeat) -> list[m.Message]:
+        return []
+
+    def _on_stop(self, msg: m.Stop) -> list[m.Message]:
+        chans = self._channels(msg.ch)
+        self._advance()
+        for c in chans:
+            c.stop(msg.mode)
+        stopped = {c.ch for c in chans}
+        discarded = [
+            q for q in self._inbox if q.t in _MOTION_TYPES and (q.ch is None or q.ch in stopped)
+        ]
+        for q in discarded:
+            self._inbox.remove(q)
+        replies = self._ack(msg)
+        for q in discarded:
+            if getattr(q, "ack", None) is not False:
+                self._reply(
+                    q, m.Nack(s=self._seq.next(), re=q.s, code=STOPPED, msg="discarded by STOP")
+                )
+        return replies
+
+    def _on_clear_fault(self, msg: m.ClearFault) -> list[m.Message]:
+        chans = self._channels(msg.ch)
+        if self._estop:
+            raise _Refused("ESTOP", "release the E-stop before clearing the fault")
+        for c in chans:
+            if c.fault:
+                c.fault, c.needs_enable = None, True
+        return self._ack(msg)
+
+    def _on_set_zero(self, msg: m.SetZero) -> list[m.Message]:
+        c = self._channel(msg.ch)
+        self._advance()
+        shift = msg.pos - c.pos
+        c.pos += shift
+        c.sp += shift
+        c.target += shift
+        c.homed = True
+        return self._ack(msg)
+
+    # ------------------------------------------------------------------
+    # Helpers
+    def _channel(self, ch: int) -> SimChannel:
+        if ch >= len(self.channels):
+            raise _Refused("CONFIG", f"no channel {ch}: this device has {len(self.channels)}")
+        return self.channels[ch]
+
+    def _channels(self, ch: int | None) -> list[SimChannel]:
+        return list(self.channels) if ch is None else [self._channel(ch)]
+
+    def _set_telemetry(self, rate_hz: int, fields: list[m.TelemetryField]) -> None:
+        self._telemetry_hz, self._telemetry_fields = rate_hz, fields
+        self._telemetry_changed.set()
+
+    def _t_us(self) -> int:
+        return int((time.monotonic() - self._t0) * 1e6)
+
+    def _advance(self) -> None:
+        """Bring the physics up to now in whole steps of ``PHYSICS_STEP_S``.
+
+        Every step has the same length, so the simulated motor behaves the same
+        however often it is asked (the state is at most one step old).
+        """
+        now = time.monotonic()
+        if now - self._t_physics > 1.0:  # after a long stall, don't replay it
+            self._t_physics = now - 1.0
+        n = int((now - self._t_physics) / PHYSICS_STEP_S)
+        self._t_physics += n * PHYSICS_STEP_S
+        for _ in range(n):
+            for c in self.channels:
+                code = c.step(PHYSICS_STEP_S, self.following_error_limit)
+                if code is not None and c.fault is None:
+                    self._fault(code, c, _FAULT_TEXT[code])
+
+    def _fault(self, code: str, target: SimChannel | None, msg: str) -> None:
+        action = _FAULT_ACTION.get(code, "disable")
+        for c in [target] if target is not None else self.channels:
+            c.stop(action)
+            c.fault = code
+        ch = target.ch if target is not None else None
+        self._send(m.Fault(s=self._seq.next(), ch=ch, code=code, msg=msg))
+
+
+_FAULT_TEXT = {
+    "LIMIT": "position outside the configured limits",
+    "FOLLOWING_ERROR": "the motor isn't following its target (stall or collision?)",
+}
+
+
+async def start_fake_device(**options: Any) -> tuple[LoopbackTransport, FakeDevice]:
+    """An in-process FakeDevice on a loopback link. Returns ``(host end, device)``.
+
+    ``options`` go to ``FakeDevice``. Stop it with ``await device.close()``.
+    """
+    host, end = loopback_pair(names=("host", "fake-device"))
+    device = FakeDevice(end, **options)
+    device.start()
+    return host, device
+
+
+# ----------------------------------------------------------------------
+# Command line
+def _parse(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="python -m robotic_simulator.hardware.devices.fake",
+        description="Run a FakeDevice (protocol v0) on a pseudo-terminal serial port.",
+    )
+    parser.add_argument(
+        "--pty",
+        action="store_true",
+        required=True,
+        help="serve on a new pseudo-terminal; its path is the first line on stdout",
+    )
+    parser.add_argument("--channels", type=int, default=2, help="number of channels (default 2)")
+    parser.add_argument(
+        "--watchdog-ms", type=int, default=250, help="watchdog timeout (default 250)"
+    )
+    return parser.parse_args(argv)
+
+
+async def _serve_pty(args: argparse.Namespace) -> None:
+    end = await open_pty()
+    device = FakeDevice(end, channels=args.channels, watchdog_ms=args.watchdog_ms)
+    print(end.port, flush=True)
+    print(
+        f"FakeDevice ({args.channels} channels) on {end.port}. Open that port; Ctrl-C to stop.",
+        file=sys.stderr,
+        flush=True,
+    )
+    await device.run()
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse(argv)
+    try:
+        asyncio.run(_serve_pty(args))
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
