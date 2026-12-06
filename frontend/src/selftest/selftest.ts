@@ -19,7 +19,7 @@ import { ROBOT_TYPES } from '../api/messages';
 import { postReport, solveFk, solveIk } from '../api/rest';
 import type { App } from '../app/controller';
 import { PATH_TYPES, pathTarget } from '../app/paths';
-import { fromSi, jointRange, sweepGrid } from '../robots/description';
+import { fromSi, jointRange } from '../robots/description';
 
 export interface PathReport {
   samples: number;
@@ -87,7 +87,7 @@ export async function runSelfTest(app: App): Promise<SelfTestReport> {
     }
 
     // 2) Joint-space sweep: home pose + grid (SI, in joint order)
-    const grid = sweepGrid(model);
+    const grid = model.collision.sweep;
     rig.setJointPositions(model.home);
     R.home_hits = app.checker.check().hits.map((h) => `${h.a} <-> ${h.b}`);
     const idx = grid.map(() => 0);

@@ -230,6 +230,37 @@ def test_tcp_frame_matches_v4(robot: tuple[str, RobotModel]) -> None:
         assert close(column(new, 2), column(old, 1), 1e-9)
 
 
+def _linspace(a: float, b: float, n: int) -> list[float]:
+    return [a + (b - a) * i / (n - 1) for i in range(n)]
+
+
+# The sweep grids of the v4 browser self-test, in UI units (degrees, mm).
+V4_SWEEP = {
+    "articulated": [
+        [0],
+        _linspace(-60, 110, 9),
+        _linspace(-140, 30, 9),
+        [-90, 0, 45, 90],
+        _linspace(-110, 110, 9),
+        [0, 90],
+    ],
+    "scara": [[-135, -45, 0, 90, 135], _linspace(-140, 140, 15), _linspace(0, 300, 7), [0, 90]],
+}
+
+
+def test_sweep_grid_matches_the_v4_self_test(robot: tuple[str, RobotModel]) -> None:
+    name, model = robot
+    sweep = model.collision.sweep
+    assert len(sweep) == len(V4_SWEEP[name])
+    for joint, values, v4 in zip(model.moving_joints, sweep, V4_SWEEP[name], strict=True):
+        scale = 1 / 1000.0 if joint.type == "prismatic" else math.pi / 180.0
+        assert values == pytest.approx([v * scale for v in v4], abs=EXACT), joint.name
+    v4_report = json.loads(
+        (ROOT / "legacy" / "v4" / "robot_visualizer_4_selftest.json").read_text()
+    )
+    assert math.prod(len(v) for v in sweep) == v4_report["robots"][name]["sweep_poses"]
+
+
 def test_conversion_matrix_is_a_rotation() -> None:
     assert matmul(V4_TO_ZUP, [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]) == V4_TO_ZUP
     assert zup(Vec3(1, 2, 3)) == [1, -3, 2]
