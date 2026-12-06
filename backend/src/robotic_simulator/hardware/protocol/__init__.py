@@ -1,5 +1,9 @@
 """Device protocol v0 (docs/DEVICE_PROTOCOL.md): messages, CRC and line framing."""
 
+from robotic_simulator.hardware.protocol.capabilities import (
+    CapabilitiesCollector,
+    split_capabilities,
+)
 from robotic_simulator.hardware.protocol.crc import crc16_ccitt_false
 from robotic_simulator.hardware.protocol.json0 import (
     MAX_PAYLOAD,
@@ -28,6 +32,7 @@ __all__ = [
     "IDEMPOTENT_TYPES",
     "MAX_PAYLOAD",
     "PROTOCOL_VERSION",
+    "CapabilitiesCollector",
     "DebugLine",
     "Dropped",
     "Event",
@@ -38,4 +43,5 @@ __all__ = [
     "SequenceCounter",
     "crc16_ccitt_false",
     "encode",
+    "split_capabilities",
 ]
