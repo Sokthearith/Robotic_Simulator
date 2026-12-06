@@ -1,0 +1,61 @@
+# 🛑 Safety
+
+> Real motors can pinch fingers, break parts and start fires. Software can
+> fail. Safety is layered so that **no single failure** (browser crash, USB
+> unplugged, backend bug, firmware bug) can cause uncontrolled motion.
+>
+> Status: 📋 **requirements for Phases 2–3**. Simulation mode has no physical risk.
+
+## 1. Layers of protection
+
+```mermaid
+flowchart LR
+    U[User] --> UI["UI<br/>Enable step · STOP button · Space key"]
+    UI --> BE["Backend<br/>limit, velocity, collision checks · device ownership"]
+    BE --> FW["Firmware<br/>limits · watchdog · following-error · fault latch"]
+    FW --> HW["Hardware<br/>⚠ physical E-stop cuts motor power"]
+```
+
+| Layer | Protects against | Mechanism |
+|---|---|---|
+| **Physical E-stop** | Everything above failing | A latching mushroom switch that cuts **motor power**, not just a signal. **Strongly recommended for any robot that can hurt you.** |
+| **Firmware** | Backend or link failures, bad commands | Limits enforced on the device, watchdog stop, following-error detection, latched faults, E-stop input |
+| **Backend** | UI bugs, unsafe targets | Rejects out-of-limit or colliding commands, rate-limits velocity, one owner per device |
+| **UI** | User mistakes | Explicit *Enable motors*, always-visible STOP, ghost preview of the target |
+
+A **software STOP is not an emergency stop.** It's a convenience. Real
+emergency stopping needs the physical switch.
+
+## 2. Rules (must hold for every release with hardware support)
+
+1. **Motors start disabled.** After connecting, motion needs an explicit
+   *Enable motors* action. Reconnecting always disables.
+2. **The device enforces limits** (position, velocity, acceleration), using
+   values sent in `CONFIGURE_JOINT`. The backend checks them as well.
+3. **Watchdog:** if the device hears nothing for `watchdog_ms` (default 250 ms),
+   it stops on its own.
+4. **Faults latch:** a fault stops motion and stays until cleared. After
+   clearing, the user must enable again.
+5. **Closing the UI, disconnecting or the backend exiting** sends `STOP`, and
+   the device watchdog covers the case where that fails.
+6. **Following error:** if the actual position lags the target beyond a
+   threshold, the device treats it as a stall or collision and disables.
+7. **Collision check before commanding (backend):** in hardware mode, targets
+   that collide with the robot itself or the floor are rejected. (v4's check
+   is visual only and runs in the browser. Moving it to the backend is a
+   Phase 2 task.)
+8. **Homing and zeroing** are explicit actions. The software never assumes an
+   incremental encoder's position at power-up.
+9. **First motion after enable is slow:** the speed is capped at 25% until
+   the user raises it.
+10. **One controller per device:** a second browser tab can only watch.
+
+## 3. Bench-test procedure for new hardware (Phase 3)
+
+1. Motor **disconnected from the mechanism** (or with a flag on the shaft) and current limit set low.
+2. Connect, check `HELLO_ACK` and `CAPABILITIES`.
+3. Jog ±5° and check the direction and scale against reality.
+4. Pull the USB cable while moving: motion must stop within `watchdog_ms`.
+5. Block the motor by hand at low current: a following-error fault must appear.
+6. Press the physical E-stop: power is cut and `ESTOP` is reported.
+7. Only then attach the mechanism and set the real limits.

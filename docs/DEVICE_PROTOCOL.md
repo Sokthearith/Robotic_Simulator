@@ -1,0 +1,147 @@
+# 📡 Device Protocol (backend ↔ microcontroller)
+
+> Status: 📋 **draft for Phase 2–3**. The framing is
+> [ADR-0007](adr/0007-device-protocol-v0-framing.md) (Proposed). Message
+> semantics are independent of the encoding, so a binary v1 can be added
+> without changing them.
+
+## 1. Layers
+
+```mermaid
+flowchart LR
+    A["Device client<br/>(handshake, requests, telemetry)"] --> B["Protocol codec<br/>(v0 JSON lines · v1 binary)"]
+    B --> C["Transport<br/>(USB serial · TCP · CAN · RS-485)"]
+    C --> D[(Microcontroller)]
+```
+
+The transport moves bytes; the codec turns bytes into messages; the client
+implements behaviour. Each layer can be swapped without touching the others.
+
+## 2. v0 framing: JSON line + CRC
+
+```
+{"v":0,"s":17,"t":"SET_POSITION","ch":0,"pos":1.5708}*7A3C\n
+└──────────────────── JSON payload ──────────────────┘ └CRC┘
+```
+
+- **Payload:** compact JSON, ASCII, at most **512 bytes** per line.
+- `*` followed by **CRC-16/CCITT-FALSE** (poly 0x1021, init 0xFFFF) over the
+  payload bytes, as 4 uppercase hex digits, then `\n`.
+- A line with a bad CRC is dropped and counted. The sender relies on its
+  timeout and retries.
+- Lines starting with `#` are **debug logs** from the device. They are shown
+  in the backend log and never parsed as messages.
+
+### Common fields
+
+| Field | Meaning |
+|---|---|
+| `v` | Protocol major version (`0`) |
+| `s` | Sequence number, 0–65535, wrapping. One counter per sender. |
+| `t` | Message type |
+| `re` | In replies: the `s` being answered |
+| `ch` | Channel index (actuator + feedback), when relevant |
+
+**Units on the wire are actuator SI:** rad (or m for linear actuators) at the
+**actuator output**, rad/s, A, s. The firmware never knows robot geometry.
+The backend's mapping converts joint values to actuator values
+([HARDWARE_ABSTRACTION.md §4](HARDWARE_ABSTRACTION.md#4-joint--channel-mapping-backend)).
+
+## 3. Messages
+
+### Host → device
+
+| Type | Fields | Reply |
+|---|---|---|
+| `HELLO` | `host`, `protocols: [0]` | `HELLO_ACK` |
+| `GET_CAPABILITIES` | — | `CAPABILITIES` |
+| `GET_STATUS` | — | `STATUS` |
+| `CONFIGURE_JOINT` | `ch`, `motor: {...}`, `encoder: {...}`, `limits: {min, max, vel, acc}`, `pid?: {kp, ki, kd, i_max}`, `stop_mode` | `ACK` / `NACK` |
+| `ENABLE` / `DISABLE` | `ch?` (all if omitted) | `ACK` / `NACK` |
+| `SET_POSITION` | `ch`, `pos`, `vel_max?` | `ACK` (optional, see §5) |
+| `SET_VELOCITY` | `ch`, `vel` | `ACK` (optional) |
+| `GET_FEEDBACK` | `ch?` | `FEEDBACK` |
+| `SET_TELEMETRY` | `rate_hz`, `fields: ["pos","vel","cur","err","out"]` | `ACK` |
+| `HEARTBEAT` | — | none (resets the watchdog) |
+| `STOP` | `ch?`, `mode: "decel" \| "hold" \| "disable"` | `ACK` (always processed first) |
+| `CLEAR_FAULT` | `ch?` | `ACK` / `NACK` |
+| `SET_ZERO` | `ch`, `pos` | `ACK`: sets the current encoder reading to `pos` |
+
+### Device → host
+
+| Type | Fields |
+|---|---|
+| `HELLO_ACK` | `device`, `board`, `fw`, `protocol`, `uid`, `channels`, `encodings: ["json0"]` |
+| `CAPABILITIES` | See §4 |
+| `STATUS` | `state: "idle" \| "enabled" \| "fault" \| "estop"`, `channels: [{enabled, fault?, homed}]`, `uptime_ms`, `vbus?` |
+| `ACK` / `NACK` | `re`; NACK adds `code`, `msg` |
+| `FEEDBACK` | `ch`, `pos`, `vel`, `cur?`, `t_us` |
+| `TELEMETRY` | `t_us`, `d: [[pos, vel, …], …]`, one row per channel in `SET_TELEMETRY` field order |
+| `FAULT` | `ch?`, `code`, `msg`. Sent immediately and unsolicited |
+
+## 4. Capabilities example
+
+```json
+{"v":0,"s":2,"re":2,"t":"CAPABILITIES",
+ "channels":[
+   {"ch":0,"motor":["stepper_closed_loop"],"encoder":["quadrature","as5047_spi"],
+    "control":["position","velocity"],"telemetry":["pos","vel","err","out"],
+    "max_rate_hz":1000}
+ ],
+ "watchdog_ms":250,"max_telemetry_hz":500,
+ "features":["set_zero","pid_tuning","step_test"]}
+```
+
+The frontend builds its UI from capabilities. For example, the current graph
+is only offered if `"cur"` appears in `telemetry`.
+
+## 5. Reliability rules
+
+| Rule | Value (default) |
+|---|---|
+| ACK timeout | 100 ms over serial, 300 ms over Wi-Fi |
+| Retries | 2, only for idempotent messages (`CONFIGURE_JOINT`, `SET_*`, `GET_*`, `STOP`) |
+| Streaming setpoints | `SET_POSITION` at 50–200 Hz may run with `ack: false`. Loss is detected through telemetry. |
+| Watchdog | No valid message (a `HEARTBEAT` counts) within `watchdog_ms` → device performs `stop_mode` and reports `FAULT WATCHDOG` |
+| Heartbeat | The host sends one every `watchdog_ms / 3` when no other traffic |
+| STOP priority | The device processes `STOP` before any queued message |
+| Version mismatch | The device replies `NACK UNSUPPORTED_VERSION` to unknown `v`; the host disconnects with a clear message |
+
+## 6. Fault codes
+
+| Code | Meaning | Device action |
+|---|---|---|
+| `WATCHDOG` | Link silent too long | stop_mode |
+| `LIMIT` | Position or velocity outside configured limits | decel stop, latch |
+| `FOLLOWING_ERROR` | Tracking error above threshold (stall or collision) | disable, latch |
+| `ENCODER` | Encoder lost, implausible jump, or magnet missing | disable, latch |
+| `OVERCURRENT` / `OVERTEMP` / `UNDERVOLTAGE` | Driver protection | disable, latch |
+| `ESTOP` | Hardware E-stop input active | disable all, latch until released + `CLEAR_FAULT` |
+| `CONFIG` | Invalid configuration | NACK, stay disabled |
+
+"Latch" means the fault stays until the host sends `CLEAR_FAULT`, and
+motion needs `ENABLE` again.
+
+## 7. Example session
+
+```
+→ {"v":0,"s":1,"t":"HELLO","host":"robotic_simulator 0.2","protocols":[0]}*1F2B
+← {"v":0,"s":1,"re":1,"t":"HELLO_ACK","device":"esp32-stepper","board":"custom-pcb-r1","fw":"0.3.1","protocol":0,"uid":"A4CF12","channels":1,"encodings":["json0"]}*9C01
+→ {"v":0,"s":2,"t":"GET_CAPABILITIES"}*44D0
+← {"v":0,"s":2,"re":2,"t":"CAPABILITIES", ...}*...
+→ {"v":0,"s":3,"t":"CONFIGURE_JOINT","ch":0,"motor":{"type":"stepper_closed_loop","steps_per_rev":200,"microsteps":16},"encoder":{"type":"as5047_spi","cpr":16384},"limits":{"min":-6.28,"max":6.28,"vel":12.0,"acc":60.0},"stop_mode":"decel"}*...
+← {"v":0,"s":3,"re":3,"t":"ACK"}*...
+→ {"v":0,"s":4,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos","vel","err"]}*...
+→ {"v":0,"s":5,"t":"ENABLE"}*...
+→ {"v":0,"s":6,"t":"SET_POSITION","ch":0,"pos":1.5708}*...
+← {"v":0,"s":9,"t":"TELEMETRY","t_us":1203400,"d":[[1.2011,3.95,0.37]]}*...
+```
+
+(The CRC values above are placeholders.)
+
+## 8. v1 binary (🔮 future)
+
+The same messages, encoded as **COBS** frames: `[ver][type][seq][payload…][CRC-16]`,
+with the payload in CBOR or fixed structs per message type. It's negotiated
+through `encodings` in `HELLO_ACK`. Required for 8-bit boards and for
+telemetry above ~300 Hz × 6 channels.

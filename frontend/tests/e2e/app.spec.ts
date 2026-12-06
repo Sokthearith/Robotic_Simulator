@@ -1,0 +1,38 @@
+/** Smoke test of the normal UI: loads offline-capable assets, moves both robots. */
+import { expect, test } from '@playwright/test';
+
+test('app loads, solves IK and switches robots and modes', async ({ page }) => {
+  const errors: string[] = [];
+  const external: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('request', (req) => {
+    const host = new URL(req.url()).hostname;
+    if (!['localhost', '127.0.0.1'].includes(host)) external.push(req.url());
+  });
+
+  await page.goto('/');
+  // IK result arrives: the error readout and the reach status are filled in.
+  await expect(page.locator('#hud-reach')).toHaveText('Reachable');
+  await expect(page.locator('#hud-coll')).toContainText('Clear');
+  await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(4);
+  await page.screenshot({ path: 'test-results/scara-dark.png' });
+
+  await page.selectOption('#select-robot-type', 'articulated');
+  await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(6);
+  await expect(page.locator('#hud-reach')).toHaveText('Reachable');
+
+  await page.click('#btn-mode-fk');
+  await expect(page.locator('#panel-fk')).toBeVisible();
+  await expect(page.locator('#btn-mode-fk')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#slider-q2').fill('60');
+  await expect(page.locator('#val-q2')).toHaveText('+60.0°');
+  await expect(page.locator('#hud-reach')).toHaveText('FK (manual)');
+
+  await page.click('#btn-theme-toggle');
+  await expect(page.locator('html')).toHaveClass(/light/);
+  await page.waitForTimeout(400); // let the 200 ms theme transition finish
+  await page.screenshot({ path: 'test-results/articulated-light.png' });
+
+  expect(errors).toEqual([]);
+  expect(external, 'no CDN or other external requests').toEqual([]);
+});

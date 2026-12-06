@@ -1,0 +1,171 @@
+# 🏗️ Architecture
+
+> Status: **design**. It describes the target system. Since Phase 1.5 Step 1
+> the code has this layout, but still runs the two v4 robots with their v4
+> engines and meshes ([audit](V4_AUDIT.md)); Steps 2–5 make them generic.
+> Each module below is marked with its status.
+
+## 1. Layers
+
+```mermaid
+flowchart TB
+    subgraph FE ["🖥️ Browser · frontend/ · Vite + TypeScript + Three.js"]
+        V["3D viewer"] --- UI["Panels: joints · IK target · paths<br/>hardware wizard · telemetry graphs"]
+    end
+    subgraph BE ["🐍 Python backend · backend/ · FastAPI"]
+        API["api/ · REST + WebSocket"] --> SES["session/ · RobotSession per client"]
+        SES --> MOD["model/ · robot description"]
+        SES --> KIN["kinematics/ · FK · Jacobian · IK"]
+        SES --> COL["collision/"]
+        SES --> JS["joints/ · SimulatedJoints | HardwareJoints"]
+        JS --> HW["hardware/ · transports · protocol · devices · mapping"]
+    end
+    subgraph FW ["🔌 Firmware · firmware/ · C++ / PlatformIO"]
+        PH["protocol handler"] --> CH["channels: motor + encoder + PID"]
+        SAFE["limits · watchdog · fault latch · safe stop"] -.-> CH
+    end
+    R[("📄 robots/*.yaml")] --> MOD
+    FE <-->|"HTTP + WebSocket /ws"| API
+    HW <-->|"device protocol over USB serial · TCP · CAN"| PH
+```
+
+| Layer | Does | Never does |
+|---|---|---|
+| Browser | Draws, takes input, shows graphs | Kinematics, control loops, hardware-specific logic |
+| Backend | Kinematics, sessions, safety checks, device connections | Real-time feedback loops |
+| Firmware | PID, encoders, limits, watchdog, safe stop | Robot geometry |
+
+**The robot description** (`robots/*.yaml`) is read by the backend, which
+serves the parsed version to the frontend. It is the one shared definition of
+the robot's structure.
+
+## 2. Repository layout (target)
+
+```
+Robotic_Simulator/
+├── backend/                     Python package `robotic_simulator`
+│   ├── pyproject.toml
+│   ├── src/robotic_simulator/
+│   │   ├── math3d.py            Transform, rotations (numpy-backed)
+│   │   ├── model/               description schema, loader, unit parsing
+│   │   ├── kinematics/          fk.py, jacobian.py, ik_dls.py, plugins/scara_analytic.py
+│   │   ├── collision/
+│   │   ├── joints/              source.py, simulated.py, hardware.py
+│   │   ├── hardware/            transports/, protocol/, devices/, mapping.py
+│   │   ├── session/
+│   │   ├── api/                 app.py, ws.py, schemas.py
+│   │   ├── cli.py               `robotic-simulator` command
+│   │   └── web/                 built frontend (copied at release)
+│   └── tests/
+├── frontend/                    Vite + TypeScript
+│   ├── src/
+│   │   ├── app/                 app state, main loop, auto paths
+│   │   ├── viewer/              scene, robot builder from description, materials
+│   │   ├── robots/              v4 hand-built robots (removed in Step 3)
+│   │   ├── ui/                  panels, sliders, HUD, theme
+│   │   ├── api/                 WebSocket client, typed messages
+│   │   ├── collision/           visual interference highlight (display only)
+│   │   └── selftest/
+│   └── tests/
+├── firmware/                    PlatformIO project(s) (Phase 3)
+├── robots/                      robot description files (YAML)
+├── tools/                       baseline generators, converters (URDF later)
+├── legacy/v4/                   frozen prototype and regression baselines
+└── docs/
+```
+
+## 3. Modules
+
+For each module: owner directory, inputs and outputs, dependencies, how it is
+tested, and whether it affects the device protocol or the hardware
+abstraction.
+
+| Module | Owns | Inputs → Outputs | Depends on | Tested by | Protocol / HAL impact | Status |
+|---|---|---|---|---|---|---|
+| `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | 📋 Phase 1.5 |
+| `kinematics.fk` | Forward kinematics | `RobotModel`, joint vector → transform per link, per end effector | `model`, `math3d` | Golden values from v4; property tests | None | 📋 (v4 has robot-specific FK) |
+| `kinematics.ik` | IK solvers | model, target, seed, options → `IKResult` | `fk`, Jacobian | IK→FK round trip; v4 path baselines | None | 📋 (v4 has robot-specific IK) |
+| `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
+| `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | 📋 Phase 1.5 (sim), Phase 3 (hw) |
+| `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | 📋 Phase 1.5 |
+| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 FastAPI serving the v4 REST endpoints (Step 1); WebSocket in Step 5 |
+| `hardware.transports` | Byte streams: serial, TCP, loopback | bytes ↔ bytes | pyserial | Loopback tests | Transport only | 📋 Phase 2 |
+| `hardware.protocol` | Framing, CRC, versioning, codec | bytes ↔ typed messages | — | Codec fuzz tests | **Defines the protocol** | 📋 Phase 2 |
+| `hardware.devices` | `DeviceClient`: handshake, requests, ACKs, telemetry, `FakeDevice` | messages ↔ device state | protocol, transports | Against `FakeDevice` | Uses the protocol | 📋 Phase 2 |
+| `hardware.mapping` | Joint ↔ channel conversion (gear ratio, offset, direction) | joint units ↔ actuator units | `model` | Unit tests | **Defines the HAL boundary** | 📋 Phase 3 |
+| `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | 🟡 ported to TS (Step 1); meshes still hand-built per robot |
+| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI ported to TS with the design tokens (Step 1) |
+| `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | 📋 Phase 3 |
+
+## 4. Key data flows
+
+### 4.1 Simulation, manual joint slider
+```
+slider (deg) ─ui→ ws {type:"joints.command", positions:[rad…]}
+  → session → SimulatedJoints.command(q) → JointState
+  → ws {type:"state", q, link poses?, tcp} → viewer sets joint transforms
+```
+The viewer applies joint values to its scene graph, so drawing isn't a second
+FK engine. The self-test checks that drawn TCP positions match the backend FK.
+
+### 4.2 Simulation, IK target
+```
+drag target ─ui→ ws {type:"ik.solve", ee:"tool", target:{xyz, rpy?}}
+  → session → kinematics.ik.solve(model, target, seed=current q)
+  → IKResult{q, error, clamped} → SimulatedJoints.command(q) → state → viewer
+```
+
+### 4.3 Hardware, command and feedback
+```
+ui ─ws→ joints.command(q)
+  → session → safety checks (limits, collision, velocity) → HardwareJoints.command(q)
+  → mapping: joint → channel units → DeviceClient.SET_POSITION(ch, pos)
+  ⇄ device (firmware PID loop at kHz rate)
+  ← TELEMETRY(ch, pos, vel, faults) at 50–200 Hz
+  → mapping: channel → joint units → JointState → session → ws state → viewer
+```
+In hardware mode the viewer shows **measured** positions. The commanded pose
+can be shown as a ghost overlay.
+
+## 5. Sessions and state
+
+- One `RobotSession` per WebSocket connection. It holds the loaded model,
+  mode, current joint state and the active `JointStateSource`.
+- Kinematics and collision are **pure functions**. Unlike v4's global
+  engines, they hold no state.
+- A **hardware device belongs to at most one session at a time**. Other
+  sessions may observe it read-only. This prevents two tabs from fighting over
+  a real motor.
+
+## 6. Frames and units
+
+Right-handed, **Z-up**, SI units (m, rad, s) everywhere in code and on the
+wire. See [ADR-0002](adr/0002-frames-and-units.md). Conversions happen in
+exactly three places:
+
+1. **The robot file loader:** `"90deg"`, `"150mm"` → SI.
+2. **The UI display:** SI → degrees and mm for people.
+3. **The viewer root:** one `rotation.x = -π/2` maps Z-up to Three.js Y-up.
+
+## 7. Extension points
+
+| To add… | You write… | You don't touch… |
+|---|---|---|
+| A new robot | `robots/<name>.yaml` | any code |
+| A special IK solver | `kinematics/plugins/<name>.py`, registered by name | other solvers |
+| A new transport (CAN, RS-485) | `hardware/transports/<name>.py` | protocol, devices |
+| A new board | a firmware port implementing the board HAL | backend, frontend |
+| A new motor or encoder type | firmware driver classes | backend (it sees capabilities only) |
+| An analysis tool | a frontend panel that consumes `telemetry` | control code |
+
+## 8. Decision records
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](adr/0001-kinematics-in-python-backend.md) | Kinematics runs in the Python backend | Accepted |
+| [0002](adr/0002-frames-and-units.md) | Z-up, right-handed, SI units internally | Accepted |
+| [0003](adr/0003-robot-description-format.md) | URDF-like YAML robot description | Accepted |
+| [0004](adr/0004-frontend-vite-typescript.md) | Frontend uses Vite + TypeScript, Three.js via npm | Accepted |
+| [0005](adr/0005-backend-fastapi-websocket.md) | Backend uses FastAPI + WebSocket | Accepted |
+| [0006](adr/0006-real-time-control-on-microcontroller.md) | Real-time control only on the microcontroller | Accepted |
+| [0007](adr/0007-device-protocol-v0-framing.md) | Device protocol v0: JSON lines with CRC | Proposed |
