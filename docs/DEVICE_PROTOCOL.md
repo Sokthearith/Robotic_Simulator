@@ -115,7 +115,10 @@ about two channels like the one above. A bigger board answers one
   `max_telemetry_hz` and `features`;
 - `"more": true` on every line but the last.
 
-The host appends the `channels` lists until a line without `more`. A board
+The host appends the `channels` lists until a line without `more` and, as
+`HELLO_ACK` gives the channel count, until it has every channel. If a line is
+lost, the host retries `GET_CAPABILITIES` (same `s`) and merges the second
+answer into the first; a channel that arrives twice is kept once. A board
 whose capabilities fit in one line sends one line without `more`. In the
 backend, `split_capabilities` and `CapabilitiesCollector`
 (`hardware/protocol/capabilities.py`) do this.

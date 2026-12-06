@@ -106,5 +106,57 @@ def test_the_collector_rejects_replies_that_do_not_belong() -> None:
 
     collector = CapabilitiesCollector(re=7)
     collector.add(first)
-    with pytest.raises(ValueError, match="repeat"):
-        collector.add(first.model_copy(update={"more": None}))
+    changed = first.channels[0].model_copy(update={"max_rate_hz": 1})
+    with pytest.raises(ValueError, match="channel 0"):
+        collector.add(first.model_copy(update={"channels": [changed], "more": None}))
+
+    collector = CapabilitiesCollector(re=7, channels=2)
+    with pytest.raises(ValueError, match="HELLO_ACK said 2"):
+        collector.add(first.model_copy(update={"channels": [channel(i) for i in range(3)]}))
+
+
+def answers(n: int) -> tuple[list[m.Capabilities], list[m.Capabilities]]:
+    """Two answers to one GET_CAPABILITIES: the first and the retry's (same re)."""
+    seq = SequenceCounter()
+    return split_capabilities(caps(n), seq), split_capabilities(caps(n), seq)
+
+
+def collect(parts: list[m.Capabilities], channels: int | None) -> m.Capabilities | None:
+    collector = CapabilitiesCollector(re=7, channels=channels)
+    results = [collector.add(p) for p in parts]
+    assert all(r is None for r in results[:-1])  # done only on the final part
+    return results[-1]
+
+
+@pytest.mark.parametrize("channels", [6, None])
+def test_a_retry_after_a_lost_last_line_completes(channels: int | None) -> None:
+    """Review of #24 by w4: the first answer minus its last line, then the retry's answer."""
+    a, b = answers(6)
+    merged = collect(a[:-1] + b, channels)
+    assert merged is not None and merged.channels == caps(6).channels
+
+
+def test_a_retry_after_a_lost_middle_line_completes() -> None:
+    a, b = answers(6)
+    lossy = [a[0], a[2]]  # a[1] lost; a[2] is the last part, so it ends the first answer
+    collector = CapabilitiesCollector(re=7, channels=6)
+    assert [collector.add(p) for p in lossy] == [None, None]  # 2 channels missing: wait
+    merged = [collector.add(p) for p in b][-1]
+    assert merged is not None and merged.channels == caps(6).channels
+
+
+def test_a_lost_first_line_is_only_noticed_with_the_channel_count() -> None:
+    a, b = answers(6)
+    collector = CapabilitiesCollector(re=7, channels=6)
+    assert [collector.add(p) for p in a[1:]] == [None, None]
+    merged = [collector.add(p) for p in b][-1]
+    assert merged is not None and merged.channels == caps(6).channels
+    # Without the count, the first answer's tail looks complete: why DeviceClient passes it.
+    incomplete = collect(a[1:], channels=None)
+    assert incomplete is not None and len(incomplete.channels) == 4
+
+
+def test_channels_come_back_in_channel_order() -> None:
+    a, _ = answers(6)
+    merged = collect([a[1], a[0], a[2]], channels=6)
+    assert merged is not None and [c.ch for c in merged.channels] == list(range(6))
