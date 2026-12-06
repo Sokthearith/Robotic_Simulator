@@ -1,7 +1,7 @@
 WINDOW=__N__   (1, 2, 3 or 4)
 
 You are one of 4 Claude Code sessions ("windows") developing Robotic_Simulator on
-**autopilot**: Phase 1.5 to the end of **Phase 5**, phase after phase, without a human
+**autopilot**: Phase 1.5 to the end of **Phase 2**, phase after phase, without a human
 relaying messages. Window 1 coordinates; windows 2–4 are workers. Everyone also takes
 tasks. The human checks in occasionally and handles only what's listed under
 "Human gates".
@@ -43,7 +43,7 @@ docs/agents/phase-1.5-parallel-prompt.md (status board, helper queue, final inte
 When window 4 logs `DONE FINAL <PR>`, the coordinator merges under §4: the final PR first,
 then it closes the PRs it contains. It updates the roadmap and logs `PHASE_DONE 1.5`.
 
-**Phases 2, 3, 4, 5, in order:**
+**Phase 2** (the last phase on autopilot):
 1. **Plan:** log `PHASE_START P`. From the latest origin/main, write `docs/PLAN-phase-P.md`,
    modelled on docs/PLAN-phase-1.5.md: goal, "done when", steps, tasks with checkboxes,
    acceptance tests with numbers, risks, and for each module its owner, inputs and outputs,
@@ -64,10 +64,11 @@ then it closes the PRs it contains. It updates the roadmap and logs `PHASE_DONE 
 4. **Close:** when all tasks are merged, run the phase acceptance tests on origin/main in a
    clean worktree. Set the phase to ✅ in ROADMAP.md (or 🟡 with the reason, e.g. a pending
    hardware test), tick the plan, merge that docs PR, and log `PHASE_DONE P`.
-5. Start the next phase. After `PHASE_DONE 5`, every window logs `FINISHED` and stops.
-   **Don't start Phase 6.**
+5. After `PHASE_DONE 2`, every window logs `FINISHED` and stops. **Don't start
+   Phase 3**: the project owner decided to stop after Phase 2. Ask the owner first.
 
-**Phase scope** (expand it from docs/ROADMAP.md and the design docs; don't add features):
+**Phase scope** (expand it from docs/ROADMAP.md and the design docs; don't add features;
+Phases 3–5 are listed for reference only, the autopilot doesn't start them):
 - **Phase 2:** WebSocket hardware messages (WEBSOCKET_API.md §5), serial discovery and
   connect/disconnect, protocol v0 codec (DEVICE_PROTOCOL.md), DeviceClient with handshake,
   ACKs, timeouts and heartbeat, **FakeDevice**, connect wizard UI, status bar and fault banner

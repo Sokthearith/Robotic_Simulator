@@ -37,6 +37,8 @@ and only the backend knows it.
 The same API works in simulation and on hardware. Only the source behind it
 changes.
 
+(📋 A scripting API like this is planned; it isn't built yet.)
+
 ```python
 robot = session.robot                  # loaded from robots/mini_scara.yaml
 q1 = robot.joint("q1")
@@ -78,7 +80,7 @@ All under `backend/src/robotic_simulator/hardware/`.
 | `transports/serial.py` | Serial port on asyncio (pyserial-asyncio-fast) | ✅ 2 |
 | `transports/pty.py` | Pseudo-terminal: FakeDevice as a real serial port (Linux, macOS) | ✅ 2 |
 | `transports/loopback.py` | In-memory pipe for tests and the in-process FakeDevice | ✅ 2 |
-| `transports/tcp.py` | Wi-Fi boards | 🔮 4 |
+| `transports/tcp.py` | Wi-Fi boards | 📋 4 |
 | `discovery.py` | Port list: name, VID:PID, description, display-only board hint | ✅ 2 |
 | `protocol/` | v0 framing, CRC, typed messages, encode and decode | ✅ 2 |
 | `devices/client.py` | Handshake, request/ACK/timeout/retry, heartbeat, link health, event callbacks | ✅ 2 |
@@ -90,7 +92,7 @@ All under `backend/src/robotic_simulator/hardware/`.
 ### Device manager
 
 One `DeviceManager` serves the whole backend. The WebSocket layer calls it
-for every `hw.*` message ([WEBSOCKET_API.md §5](WEBSOCKET_API.md#5-hardware--phase-23));
+for every `hw.*` message ([WEBSOCKET_API.md §5](WEBSOCKET_API.md#5-hardware--phase-2-motion--phase-3));
 each WebSocket is a *session*.
 
 ```python
@@ -167,7 +169,7 @@ mapping:
   q1: {device: arm_controller, channel: 0, gear_ratio: 5.18, direction: 1, zero_offset: "0deg"}
 ```
 
-The `hardware:` block in the robot file ([ROBOT_DESCRIPTION.md §7](ROBOT_DESCRIPTION.md#7-hardware-mapping--phase-3-schema-reserved-now))
+The `hardware:` block in the robot file ([ROBOT_DESCRIPTION.md §7](ROBOT_DESCRIPTION.md#7-hardware-mapping--parsed-and-validated-now-used-for-motion-in-phase-3))
 holds a *default* mapping. A hardware profile overrides it.
 
 ## 6. Firmware library (📋 Phase 3)

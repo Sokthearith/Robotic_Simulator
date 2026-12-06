@@ -38,13 +38,13 @@ Pick the path that fits you.
 | [PLAN-phase-2](PLAN-phase-2.md) | Active | Hardware communication: steps, acceptance tests, task board |
 | [PLAN-phase-1.5](PLAN-phase-1.5.md) | ✅ Done | Foundation: steps, tasks, acceptance tests |
 | [ROBOT_DESCRIPTION](ROBOT_DESCRIPTION.md) | 0.1, ✅ loader (Phase 1.5 Step 2) | Robot file format |
-| [WEBSOCKET_API](WEBSOCKET_API.md) | Draft | Browser ↔ backend messages |
-| [DEVICE_PROTOCOL](DEVICE_PROTOCOL.md) | Draft | Backend ↔ device messages, framing, faults |
-| [HARDWARE_ABSTRACTION](HARDWARE_ABSTRACTION.md) | Design | Joint API, mapping, firmware interfaces |
-| [SAFETY](SAFETY.md) | Requirements | Safety layers and rules |
+| [WEBSOCKET_API](WEBSOCKET_API.md) | ✅ §1–5 (motion 📋 Phase 3) | Browser ↔ backend messages |
+| [DEVICE_PROTOCOL](DEVICE_PROTOCOL.md) | ✅ v0, host side + FakeDevice | Backend ↔ device messages, framing, faults |
+| [HARDWARE_ABSTRACTION](HARDWARE_ABSTRACTION.md) | 🟡 backend built (Phase 2) | Joint API, mapping, firmware interfaces |
+| [SAFETY](SAFETY.md) | 🟡 Phase 2 backend side built | Safety layers and rules |
 | [UI_DESIGN](UI_DESIGN.md) | Partly applied | Visual and interaction design |
 | [DEVELOPMENT](DEVELOPMENT.md) | Live | Tooling and workflow |
-| [GETTING_STARTED](GETTING_STARTED.md) | Partly live | Beginner guide |
+| [GETTING_STARTED](GETTING_STARTED.md) | ✅ (hardware 📋 Phase 3) | Beginner guide |
 | [GLOSSARY](GLOSSARY.md) | Living | Terms |
 | [V4_AUDIT](V4_AUDIT.md) | Snapshot | Prototype review |
-| [adr/](adr/) | — | Decision records 0001–0007 |
+| [adr/](adr/) | — | Decision records 0001–0009 |

@@ -3,8 +3,9 @@
 > Status: ✅ **implemented** (Phase 1.5 Step 2): files load, are checked, and are
 > served by `GET /api/robots/{name}`. ✅ The viewer draws robots from the
 > served model (Step 3, `frontend/src/viewer/buildRobot.ts`), and its
-> interference highlight follows the `collision` block (§8). 🟡 Kinematics
-> still use the v4 code until Steps 3 and 4. Decision record:
+> interference highlight follows the `collision` block (§8). ✅ FK and IK are
+> generic over the loaded model (Phase 1.5), and the backend collision check
+> (`collision/`, Phase 2) uses the `collision` block (§8). Decision record:
 > [ADR-0003](adr/0003-robot-description-format.md).
 >
 > **Editor support:** the JSON Schema is
@@ -193,7 +194,7 @@ and the point it reaches in `target`.
 
 New solvers are plugins: see `kinematics/plugins/__init__.py`.
 
-## 7. Hardware mapping (📋 Phase 3, schema reserved now)
+## 7. Hardware mapping (🟡 parsed and validated now; used for motion in Phase 3)
 
 ```yaml
   hardware:
