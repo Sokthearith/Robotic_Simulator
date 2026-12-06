@@ -282,6 +282,25 @@ describe('step ①: ports and connecting', () => {
     expect(wizard.state.choice).toEqual({ kind: 'fake' });
   });
 
+  it('takes a typed port path, trims it, and keeps it over a refresh', async () => {
+    const fake = new FakeClient();
+    const wizard = new ConnectWizard(fake.api);
+    wizard.open();
+    await settle();
+    wizard.choose({ kind: 'serial', port: '   ', typed: true });
+    expect(wizard.state.choice).toBeNull();
+    wizard.choose({ kind: 'serial', port: ' /dev/pts/7 ', typed: true });
+    await wizard.refreshPorts(); // ptys aren't listed
+    expect(wizard.state.choice).toEqual({ kind: 'serial', port: '/dev/pts/7', typed: true });
+    await wizard.connect();
+    expect(fake.requests.at(-1)).toEqual({
+      type: 'hw.connect',
+      transport: 'serial',
+      port: '/dev/pts/7',
+      baud: 921_600,
+    });
+  });
+
   it('keeps the simulated channel count between 1 and 7', () => {
     const wizard = new ConnectWizard(new FakeClient().api);
     wizard.setFakeChannels(12);
@@ -588,6 +607,74 @@ describe('step ③: mapping joints to channels', () => {
 });
 
 // ---- moving between steps ---------------------------------------------------
+
+describe('several devices and reconnects', () => {
+  it("leaves another device's joints alone and doesn't suggest moving them", async () => {
+    const { wizard, fake } = await connectedWizard(3); // dev1
+    wizard.goTo('map');
+    wizard.setRow('q2', { channel: null });
+    wizard.setRow('q3', { channel: null });
+    await wizard.saveMapping(); // q1 on dev1
+    fake.mapping.push({ joint: 'q2', device: 'board-a', channel: 0, gear_ratio: 1, direction: 1, zero_offset: 0 });
+    fake.emit({ v: 1, type: 'hw.mapping', joints: [...fake.mapping] });
+    fake.emit(device('board-a', { control: 'you' }));
+    wizard.goTo('port');
+    wizard.useDevice('board-a');
+    wizard.goTo('port');
+    wizard.useDevice('dev1');
+    wizard.goTo('map');
+    expect(wizard.state.rows.map((r) => [r.joint, r.channel, r.otherDevice])).toEqual([
+      ['q1', 0, null],
+      ['q2', null, 'board-a'],
+      ['q3', null, null],
+    ]);
+    const before = fake.requests.length;
+    wizard.setRow('q1', { gear_ratio: 2 });
+    expect(await wizard.saveMapping()).toBe(true);
+    const sent = fake.requests.slice(before);
+    expect(sent.some((r) => r.type === 'hw.map' && r.joint === 'q2')).toBe(false);
+    expect(fake.mapping.find((m) => m.joint === 'q2')?.device).toBe('board-a');
+  });
+
+  it('moves a joint from another device when asked to', async () => {
+    const { wizard, fake } = await connectedWizard(3);
+    fake.mapping = [{ joint: 'q1', device: 'board-a', channel: 0, gear_ratio: 1, direction: 1, zero_offset: 0 }];
+    fake.emit({ v: 1, type: 'hw.mapping', joints: [...fake.mapping] });
+    wizard.goTo('map');
+    expect(wizard.state.rows.map((r) => r.channel)).toEqual([null, 1, 2]); // q1 isn't suggested away
+    wizard.setRow('q3', { channel: null });
+    wizard.setRow('q1', { channel: 2 });
+    const before = fake.requests.length;
+    expect(await wizard.saveMapping()).toBe(true);
+    expect(fake.requests.slice(before, before + 1)).toEqual([{ type: 'hw.map', joint: 'q1' }]);
+    expect(fake.mapping.find((m) => m.joint === 'q1')).toMatchObject({ device: 'dev1', channel: 2 });
+  });
+
+  it('reset() forgets the old session and starts over on ①', async () => {
+    const { wizard, fake } = await connectedWizard(2);
+    wizard.goTo('map');
+    await wizard.saveMapping();
+    fake.emit({ v: 1, type: 'hw.status', device: 'dev1', link: 'ok' });
+    const before = fake.requests.length;
+    wizard.reset();
+    expect(wizard.state).toMatchObject({
+      step: 'port',
+      device: null,
+      devices: [],
+      link: null,
+      mapped: [],
+      rows: [],
+      busy: 'ports', // open, so it lists the ports again
+      notice: 'The connection to the backend restarted. Pick your device again.',
+    });
+    await settle();
+    expect(fake.requests.slice(before).map((r) => r.type)).toEqual(['hw.ports.list']);
+    // The new session tells us the device is still there (another tab kept it).
+    fake.emit(device('dev1', { control: 'other' }));
+    wizard.useDevice('dev1');
+    expect(wizard.state.device).toMatchObject({ device: 'dev1', control: 'other' });
+  });
+});
 
 describe('navigation', () => {
   it('only goes where it makes sense', async () => {

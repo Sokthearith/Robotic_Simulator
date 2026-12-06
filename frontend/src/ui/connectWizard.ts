@@ -59,7 +59,8 @@ export const DEFAULT_BAUD = 921_600;
 /** A simulated device has 1 to 7 channels (one TELEMETRY line must hold them). */
 export const MAX_FAKE_CHANNELS = 7;
 
-export type PortChoice = { kind: 'serial'; port: string } | { kind: 'fake' };
+/** `typed`: a path the user entered (e.g. a pseudo-terminal), kept even when the port list doesn't show it. */
+export type PortChoice = { kind: 'serial'; port: string; typed?: boolean } | { kind: 'fake' };
 
 export interface WizardError {
   code: string;
@@ -79,6 +80,8 @@ export interface MapRow {
   zero_offset: number;
   /** Prefilled from the robot file's `hardware` block. */
   fromRobotFile: boolean;
+  /** The joint is mapped on another device; saving with no channel here leaves that mapping alone. */
+  otherDevice: string | null;
   error: string | null;
 }
 
@@ -137,7 +140,11 @@ export class ConnectWizard {
       client.on('hw.status', (msg) => {
         if (msg.device === this.s.device?.device) this.patch({ link: msg });
       }),
-      client.on('hw.mapping', (msg) => this.patch({ mapped: msg.joints })),
+      client.on('hw.mapping', (msg) => {
+        this.patch({ mapped: msg.joints });
+        // Follow changes made elsewhere, but never overwrite rows the user is editing or saving.
+        if (this.s.step !== 'map' && this.s.busy !== 'mapping') this.patch({ rows: this.buildRows() });
+      }),
     ];
   }
 
@@ -154,6 +161,26 @@ export class ConnectWizard {
   dispose(): void {
     for (const off of this.unsubscribe) off();
     this.listeners.clear();
+  }
+
+  /**
+   * Forget every device and mapping. Call it when the WebSocket (re)opens: the new server
+   * session sends the devices and mapping it knows again, and whatever the old session had
+   * may be gone (the backend stops and closes a device when its last session leaves).
+   */
+  reset(): void {
+    const hadDevice = this.s.device !== null;
+    this.patch({
+      device: null,
+      devices: [],
+      link: null,
+      mapped: [],
+      rows: [],
+      busy: null,
+      step: 'port',
+      notice: hadDevice ? 'The connection to the backend restarted. Pick your device again.' : this.s.notice,
+    });
+    if (this.s.open) void this.refreshPorts();
   }
 
   // ---- opening and moving between steps ----------------------------------
@@ -234,7 +261,7 @@ export class ConnectWizard {
     try {
       const reply = await this.client.request({ type: 'hw.ports.list' });
       const choice = this.s.choice;
-      const stillThere = choice?.kind !== 'serial' || reply.ports.some((p) => p.port === choice.port);
+      const stillThere = choice?.kind !== 'serial' || choice.typed || reply.ports.some((p) => p.port === choice.port);
       this.patch({
         ports: reply.ports,
         portsListed: true,
@@ -248,7 +275,11 @@ export class ConnectWizard {
   }
 
   choose(choice: PortChoice | null): void {
-    if (choice?.kind === 'serial' && this.portInUse(choice.port)) return;
+    if (choice?.kind === 'serial') {
+      const port = choice.port.trim();
+      if (!port || this.portInUse(port)) return;
+      choice = { ...choice, port };
+    }
     this.patch({ choice, error: null });
   }
 
@@ -357,6 +388,7 @@ export class ConnectWizard {
       // Free channels first, so moving a channel from one joint to another never clashes.
       for (const row of rows) {
         const was = current.get(row.joint);
+        if (row.channel === null && was?.device !== device.device) continue; // another device's joint: leave it
         if (was && (row.channel === null || was.device !== device.device || was.channel !== row.channel)) {
           await this.mapOne(row, { type: 'hw.map', joint: row.joint });
         }
@@ -440,6 +472,7 @@ export class ConnectWizard {
     if (!device || joints.length === 0) return [];
     const count = channelCount(device);
     const mapped = new Map(this.s.mapped.filter((m) => m.device === device.device).map((m) => [m.joint, m]));
+    const elsewhere = new Map(this.s.mapped.filter((m) => m.device !== device.device).map((m) => [m.joint, m.device]));
     const fromFile = joints.map((j) => robotFileMapping(j.hardware));
     const anyFromFile = fromFile.some((m) => m !== null);
     return joints.map((joint, i) => {
@@ -448,6 +481,7 @@ export class ConnectWizard {
         label: joint.label || joint.name,
         unit: displayUnit(joint),
         fromRobotFile: false,
+        otherDevice: elsewhere.get(joint.name) ?? null,
         error: null,
       };
       const m = mapped.get(joint.name);
@@ -467,7 +501,8 @@ export class ConnectWizard {
           channel: f.channel < count ? f.channel : null,
           fromRobotFile: true,
         };
-      const channel = !anyFromFile && mapped.size === 0 && i < count ? i : null;
+      // Suggest joint i on channel i, but never move a joint that another device drives.
+      const channel = !anyFromFile && mapped.size === 0 && !base.otherDevice && i < count ? i : null;
       return {
         ...base,
         channel,
@@ -928,7 +963,7 @@ export class ConnectWizardView {
     const choice = s.choice;
     const portOption = (p: PortEntry, i: number): HTMLElement => {
       const inUse = this.wizard.portInUse(p.port);
-      const usb = Boolean(p.vid_pid || p.hint);
+      const usb = Boolean(p.vid_pid);
       return h(
         'label',
         {
@@ -955,7 +990,7 @@ export class ConnectWizardView {
             inUse && h('span', { class: 'cw-badge' }, 'connected'),
           ),
           p.description && p.description !== p.port && h('span', { class: 'cw-muted' }, p.description),
-          usb &&
+          (p.hint || p.vid_pid) &&
             h(
               'span',
               { class: 'cw-small' },
@@ -969,8 +1004,8 @@ export class ConnectWizardView {
     // USB adapters first. Ports without USB ids (on Linux often dozens of built-in /dev/ttyS*)
     // are rarely a board, so they wait behind a disclosure.
     const indexed = s.ports.map((p, i) => ({ p, i }));
-    const usbPorts = indexed.filter(({ p }) => p.vid_pid || p.hint);
-    const otherPorts = indexed.filter(({ p }) => !(p.vid_pid || p.hint));
+    const usbPorts = indexed.filter(({ p }) => p.vid_pid);
+    const otherPorts = indexed.filter(({ p }) => !p.vid_pid);
     const radios: Node[] = usbPorts.map(({ p, i }) => portOption(p, i));
     const fakeChosen = choice?.kind === 'fake';
     radios.push(
@@ -1067,6 +1102,7 @@ export class ConnectWizardView {
             ),
             h('div', { class: 'cw-options cw-details-body' }, ...otherPorts.map(({ p, i }) => portOption(p, i))),
           ),
+        this.typedPortField(s),
       ),
       this.details(
         'cw-settings',
@@ -1297,6 +1333,9 @@ export class ConnectWizardView {
         h('span', { class: 'cw-joint' }, row.label),
         row.label !== row.joint && h('span', { class: 'cw-mono cw-small' }, row.joint),
         row.fromRobotFile && h('span', { class: 'cw-badge' }, 'robot file'),
+        row.otherDevice &&
+          row.channel === null &&
+          h('span', { class: 'cw-badge' }, `on ${this.otherDeviceName(row.otherDevice)}`),
       ),
       h(
         'td',
@@ -1389,6 +1428,66 @@ export class ConnectWizardView {
         h('td', { colspan: 5 }, h('p', { id: errId }, icon(CircleAlert, 16), row.error)),
       ),
     ];
+  }
+
+  private typedPath = '';
+
+  /** A port the list doesn't show: a pseudo-terminal, a /dev/serial/by-id/… link, COM10… */
+  private typedPortField(s: Readonly<WizardState>): HTMLElement {
+    const chosen = s.choice?.kind === 'serial' && s.choice.typed ? s.choice.port : null;
+    if (chosen) this.openDetails.add('cw-typed-port');
+    const use = (): void => {
+      const input = document.getElementById('cw-port-path');
+      if (input instanceof HTMLInputElement) this.typedPath = input.value;
+      this.wizard.choose({ kind: 'serial', port: this.typedPath, typed: true });
+    };
+    return this.details(
+      'cw-typed-port',
+      ['Enter a port path'],
+      h(
+        'div',
+        { class: 'cw-field' },
+        h('label', { for: 'cw-port-path' }, 'Port path'),
+        h(
+          'span',
+          { class: 'cw-path-row' },
+          h('input', {
+            id: 'cw-port-path',
+            type: 'text',
+            class: 'cw-mono',
+            spellcheck: 'false',
+            autocomplete: 'off',
+            placeholder: '/dev/ttyUSB0 or COM3',
+            value: this.typedPath,
+            'aria-describedby': 'cw-port-path-help',
+            oninput: (ev: Event) => (this.typedPath = (ev.target as HTMLInputElement).value),
+            onkeydown: (ev: Event) => {
+              if ((ev as KeyboardEvent).key === 'Enter') {
+                ev.preventDefault();
+                use();
+              }
+            },
+          }),
+          h(
+            'button',
+            { id: 'cw-port-path-use', type: 'button', class: 'cw-button cw-button-small', onclick: use },
+            'Use this path',
+          ),
+        ),
+        h(
+          'p',
+          { id: 'cw-port-path-help', class: 'cw-small' },
+          chosen
+            ? h('span', {}, 'Chosen: ', h('span', { class: 'cw-mono' }, chosen), '. Press Connect.')
+            : "For a port that isn't listed, like a /dev/serial/by-id/… link or a simulator's pseudo-terminal.",
+        ),
+      ),
+    );
+  }
+
+  private otherDeviceName(id: string): string {
+    const d = this.wizard.state.devices.find((x) => x.device === id);
+    return d ? deviceName(d) : id;
   }
 
   // ---- ④ test --------------------------------------------------------------
