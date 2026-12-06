@@ -1,126 +1,18 @@
 /**
- * The loaded robot model as served by `GET /api/robots/{name}`
+ * Helpers for the loaded robot model served by `GET /api/robots/{name}`
  * (docs/ROBOT_DESCRIPTION.md §10): SI units, Z-up, defaults filled in.
- *
- * Phase 1.5 Step 3. These types mirror `RobotModel.to_json()` in
- * backend/src/robotic_simulator/model/robot.py; they move to
- * `api/messages.ts` with the WebSocket messages of Step 5.
+ * The types themselves live in `api/messages.ts`.
  */
+import type { DisplayUnit, JointJson, RobotModelJson, RobotSummary } from '../api/messages';
 import type { CheckerOptions } from '../collision/interference';
 
-export type Vec3Tuple = [number, number, number];
+export type * from '../api/messages';
 
-export interface OriginJson {
-  xyz: Vec3Tuple;
-  /** Roll, pitch, yaw about fixed X, Y, Z (URDF): R = Rz(yaw) Ry(pitch) Rx(roll). */
-  rpy: Vec3Tuple;
-}
-
-export interface MaterialJson {
-  color: string;
-  metalness: number;
-  roughness: number;
-}
-
-export interface BoxParams {
-  size: Vec3Tuple;
-}
-
-export interface CylinderParams {
-  radius_top: number;
-  radius_bottom: number;
-  length: number;
-  radius_inner: number;
-  segments: number | null;
-}
-
-export interface SphereParams {
-  radius: number;
-}
-
-export interface HullParams {
-  r1: number;
-  r2: number;
-  length: number;
-  thickness: number;
-  holes: { center: [number, number]; radius: number }[];
-}
-
-interface ShapeBase {
-  origin: OriginJson;
-  name: string | null;
-  material: string | null;
-  collide: boolean;
-}
-
-export type ShapeJson =
-  | (ShapeBase & { shape: 'box'; params: BoxParams })
-  | (ShapeBase & { shape: 'cylinder'; params: CylinderParams })
-  | (ShapeBase & { shape: 'sphere'; params: SphereParams })
-  | (ShapeBase & { shape: 'hull'; params: HullParams })
-  | (ShapeBase & { shape: 'mesh'; params: Record<string, unknown> });
-
-export interface LinkJson {
-  name: string;
-  visuals: ShapeJson[];
-  collisions: ShapeJson[];
-  mass: number | null;
-  com: Vec3Tuple | null;
-}
-
-export type JointType = 'revolute' | 'continuous' | 'prismatic' | 'fixed';
-export type DisplayUnit = 'deg' | 'rad' | 'mm' | 'm';
-
-export interface JointJson {
-  name: string;
-  type: JointType;
-  parent: string;
-  child: string;
-  origin: OriginJson;
-  /** Unit vector in the joint frame. */
-  axis: Vec3Tuple;
-  limits: { lower: number | null; upper: number | null; velocity: number | null; acceleration: number | null };
-  label: string;
-  display_unit: DisplayUnit | null;
-  hardware: unknown;
-}
-
-export interface EndEffectorJson {
-  name: string;
-  parent: string;
-  origin: OriginJson;
-}
-
-export interface CollisionJson {
-  ignore_adjacent: boolean;
-  ignore_pairs: [string, string][];
-  floor: boolean;
-  /**
-   * Joint values the self-test's interference sweep tries, one list per
-   * moving joint in `joint_order` (SI). The sweep is their product.
-   */
-  sweep: number[][];
-}
-
-export interface RobotModelJson {
-  schema: 'robot-description/0.1';
-  name: string;
-  title: string;
-  description: string | null;
-  base_link: string;
-  materials: Record<string, MaterialJson>;
-  links: LinkJson[];
-  joints: JointJson[];
-  end_effectors: EndEffectorJson[];
-  /** In `joint_order`, SI. */
-  home: number[];
-  ik: Record<string, unknown>;
-  collision: CollisionJson;
-  display: {
-    target_range: { x: [number, number]; y: [number, number]; z: [number, number] } | null;
-    default_target: Vec3Tuple | null;
-  };
-  joint_order: string[];
+/** `GET /api/robots`: every robot file, with load problems if any. */
+export async function fetchRobotList(): Promise<RobotSummary[]> {
+  const resp = await fetch('/api/robots');
+  if (!resp.ok) throw new Error(`/api/robots -> HTTP ${resp.status}`);
+  return (await resp.json()) as RobotSummary[];
 }
 
 /** `GET /api/robots/{name}`. */

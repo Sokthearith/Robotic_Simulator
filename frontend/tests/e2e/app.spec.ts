@@ -1,4 +1,4 @@
-/** Smoke test of the normal UI: loads offline-capable assets, moves both robots. */
+/** Smoke test of the normal UI: loads offline-capable assets, moves the robots over WS /ws. */
 import { expect, test } from '@playwright/test';
 
 test('app loads, solves IK and switches robots and modes', async ({ page }) => {
@@ -10,7 +10,7 @@ test('app loads, solves IK and switches robots and modes', async ({ page }) => {
     if (!['localhost', '127.0.0.1'].includes(host)) external.push(req.url());
   });
 
-  await page.goto('/');
+  await page.goto('/?robot=scara');
   // IK result arrives: the error readout and the reach status are filled in.
   await expect(page.locator('#hud-reach')).toHaveText('Reachable');
   await expect(page.locator('#hud-coll')).toContainText('Clear');
@@ -21,6 +21,14 @@ test('app loads, solves IK and switches robots and modes', async ({ page }) => {
   await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(6);
   await expect(page.locator('#hud-reach')).toHaveText('Reachable');
 
+  // Phase 1.5 acceptance: a robot added as a file only, with no code change.
+  await page.selectOption('#select-robot-type', 'planar_3dof');
+  await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(3);
+  await expect(page.locator('#hud-reach')).toHaveText('Reachable');
+  await expect(page.locator('#btn-path-circle')).toBeVisible();
+  await expect(page.locator('#btn-path-box')).toBeHidden();
+
+  await page.selectOption('#select-robot-type', 'articulated');
   await page.click('#btn-mode-fk');
   await expect(page.locator('#panel-fk')).toBeVisible();
   await expect(page.locator('#btn-mode-fk')).toHaveAttribute('aria-pressed', 'true');

@@ -12,9 +12,10 @@
 |---|---|---|
 | 1 | Restructure + upgrade, with no behaviour change | ✅ done (branch `refactor/phase-1.5-step-1`, PR #1) |
 | 2 | Robot description + convert the two robots | ✅ done (branch `refactor/phase-1.5-step-2`) |
-| 3 | Generic FK + generic mesh builder | 📋 next |
-| 4 | Generic IK | 📋 |
-| 5 | Joint-state source, sessions, WebSocket | 📋 |
+| 3 | Generic FK + generic mesh builder | ✅ done (PRs #11, #12) |
+| 4 | Generic IK | ✅ done |
+| 5 | Joint-state source, sessions, WebSocket | ✅ done (PR #13) |
+| ✔ | Final integration: the app on `/ws`, legacy code removed, `planar_3dof.yaml` | ✅ done (branch `feat/p15-final`) |
 
 Each step is its own branch and pull request. Each one leaves the app working.
 
@@ -109,7 +110,7 @@ frontend. **Depends on:** `math3d`. **Protocol / HAL impact:** reserves the
 - [x] `kinematics/fk.py`: walk the tree → world transform per link and per end effector (numpy, vectorised where useful)
 - [x] `frontend/src/viewer/buildRobot.ts`: description → `THREE.Group` tree, with shapes from §3 of the spec and the Y-up root rotation
 - [x] Generic joint update: revolute → `quaternion.setFromAxisAngle(axis, q)`; prismatic → `position = origin + axis·q`
-- [ ] Delete the legacy robot builders and the hardcoded `updateRobot3DMesh` (🟡 the app no longer uses them; they stay as the test reference until the final integration)
+- [x] Delete the legacy robot builders and the hardcoded `updateRobot3DMesh` (final integration; the tests now compare with the frozen `backend/tests/golden/v4_parts.json`)
 - [x] Self-test reads its sample joints from the description instead of hardcoded lists (limits, home, and the new `collision.sweep` grid)
 
 ### Acceptance
@@ -167,9 +168,9 @@ frontend. **Depends on:** `math3d`. **Protocol / HAL impact:** reserves the
 ### Tasks
 - [x] `joints/source.py` (`JointStateSource`) and `joints/simulated.py` (velocity-limited motion, so simulated moves look realistic)
 - [x] `session/`: one `RobotSession` per WebSocket; no global engine state (fixes v4's tabs overwriting each other)
-- [x] `WS /ws` with the session, kinematics and state messages from [WEBSOCKET_API.md](WEBSOCKET_API.md) §2–4 (`path.*` 📋: paths aren't in the robot description yet, so the browser plays them with `ik.solve`)
+- [x] `WS /ws` with the session, kinematics and state messages from [WEBSOCKET_API.md](WEBSOCKET_API.md) §2–4 (`path.*` 📋: the paths are in the robot description as `display.paths`, and the browser plays them with `ik.solve`)
 - [x] Frontend `api/ws.ts` client with reconnect, and typed messages in `api/messages.ts`
-- [ ] Remove the legacy REST endpoints `/api/ik` and `/api/fk`
+- [x] Remove the legacy REST endpoints `/api/ik` and `/api/fk` (and `/api/config`; final integration)
 
 ### Acceptance
 - Contract test: every message type round-trips through pydantic and the TS types

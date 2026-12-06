@@ -1,9 +1,10 @@
 # 🏗️ Architecture
 
-> Status: **design**. It describes the target system. Since Phase 1.5 Step 1
-> the code has this layout, but still runs the two v4 robots with their v4
-> engines and meshes ([audit](V4_AUDIT.md)); Steps 2–5 make them generic.
-> Each module below is marked with its status.
+> Status: **design**. It describes the target system. Since Phase 1.5 the
+> code has this layout and is generic: every robot, the two v4 robots
+> included, comes from its file in `robots/`, with kinematics in Python
+> behind `WS /ws`. Hardware (Phases 2–4) is still to come. Each module below
+> is marked with its status.
 
 ## 1. Layers
 
@@ -61,7 +62,7 @@ Robotic_Simulator/
 │   ├── src/
 │   │   ├── app/                 app state, main loop, auto paths
 │   │   ├── viewer/              scene, robot builder from description, materials
-│   │   ├── robots/              served-model types; v4 hand-built robots (test reference, removed after Step 5)
+│   │   ├── robots/              helpers for the served robot model (types in api/messages.ts)
 │   │   ├── ui/                  panels, sliders, HUD, theme
 │   │   ├── api/                 WebSocket client, typed messages
 │   │   ├── collision/           visual interference highlight (display only)
@@ -88,13 +89,13 @@ abstraction.
 | `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
 | `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | ✅ `JointStateSource`, `SimulatedJoints` (Step 5); 📋 `HardwareJoints` (Phase 3) |
 | `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | ✅ `RobotSession` per WebSocket (Step 5) |
-| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 `GET /api/robots[/{name}]` (Step 2) and `WS /ws` (Step 5); the v4 REST solver endpoints remain until the frontend uses `/ws` |
+| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | ✅ `GET /api/robots[/{name}]` (Step 2) and `WS /ws` (Step 5); the v4 REST endpoints are gone (final integration); `path.*` and hardware messages 📋 |
 | `hardware.transports` | Byte streams: serial, TCP, loopback | bytes ↔ bytes | pyserial | Loopback tests | Transport only | 📋 Phase 2 |
 | `hardware.protocol` | Framing, CRC, versioning, codec | bytes ↔ typed messages | — | Codec fuzz tests | **Defines the protocol** | 📋 Phase 2 |
 | `hardware.devices` | `DeviceClient`: handshake, requests, ACKs, telemetry, `FakeDevice` | messages ↔ device state | protocol, transports | Against `FakeDevice` | Uses the protocol | 📋 Phase 2 |
 | `hardware.mapping` | Joint ↔ channel conversion (gear ratio, offset, direction) | joint units ↔ actuator units | `model` | Unit tests | **Defines the HAL boundary** | 📋 Phase 3 |
-| `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | 🟡 ported to TS (Step 1); meshes still hand-built per robot |
-| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI ported to TS with the design tokens (Step 1) |
+| `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | ✅ every robot built from its description (Step 3); Z-up world group for target and trail |
+| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI on `WS /ws`, generic over joints, units and paths (Phase 1.5); hardware panel 📋 |
 | `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | 📋 Phase 3 |
 
 ## 4. Key data flows

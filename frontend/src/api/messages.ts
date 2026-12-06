@@ -1,96 +1,156 @@
 /**
  * Message types shared with the backend. This is the only place they are
- * defined on the frontend (CLAUDE.md conventions).
+ * defined on the frontend (CLAUDE.md conventions). SI units, Z-up.
  *
- * The first part mirrors the v4 REST API unchanged (Phase 1.5 Step 1), including its
- * Y-up frame and mixed UI units (`q_ui` in degrees / mm). Step 2 moves to the
- * robot description and SI units; the WebSocket types at the end (Step 5) replace
- * the REST ones once the app has moved over (docs/WEBSOCKET_API.md).
+ * - The robot model served by `GET /api/robots/{name}` (docs/ROBOT_DESCRIPTION.md §10),
+ *   mirroring `RobotModel.to_json()` in backend/src/robotic_simulator/model/robot.py.
+ * - The WebSocket messages (docs/WEBSOCKET_API.md), mirroring
+ *   backend/src/robotic_simulator/api/schemas.py.
  */
 
-export interface JointLimit {
-  name: string;
-  min: number;
-  max: number;
-  /** Display unit of `min` / `max` / `q_ui`: "°" or "mm". */
-  unit: string;
+// ---------------------------------------------------------------------------
+// Robot model (GET /api/robots/{name})
+// ---------------------------------------------------------------------------
+
+export type Vec3Tuple = [number, number, number];
+
+export interface OriginJson {
+  xyz: Vec3Tuple;
+  /** Roll, pitch, yaw about fixed X, Y, Z (URDF): R = Rz(yaw) Ry(pitch) Rx(roll). */
+  rpy: Vec3Tuple;
 }
 
-export interface LegacyRobotConfigBase {
+export interface MaterialJson {
+  color: string;
+  metalness: number;
+  roughness: number;
+}
+
+export interface BoxParams {
+  size: Vec3Tuple;
+}
+
+export interface CylinderParams {
+  radius_top: number;
+  radius_bottom: number;
+  length: number;
+  radius_inner: number;
+  segments: number | null;
+}
+
+export interface SphereParams {
+  radius: number;
+}
+
+export interface HullParams {
+  r1: number;
+  r2: number;
+  length: number;
+  thickness: number;
+  holes: { center: [number, number]; radius: number }[];
+}
+
+interface ShapeBase {
+  origin: OriginJson;
+  name: string | null;
+  material: string | null;
+  collide: boolean;
+}
+
+export type ShapeJson =
+  | (ShapeBase & { shape: 'box'; params: BoxParams })
+  | (ShapeBase & { shape: 'cylinder'; params: CylinderParams })
+  | (ShapeBase & { shape: 'sphere'; params: SphereParams })
+  | (ShapeBase & { shape: 'hull'; params: HullParams })
+  | (ShapeBase & { shape: 'mesh'; params: Record<string, unknown> });
+
+export interface LinkJson {
   name: string;
-  joints: JointLimit[];
-  /** Home pose in UI units (degrees / mm). */
+  visuals: ShapeJson[];
+  collisions: ShapeJson[];
+  mass: number | null;
+  com: Vec3Tuple | null;
+}
+
+export type JointType = 'revolute' | 'continuous' | 'prismatic' | 'fixed';
+export type DisplayUnit = 'deg' | 'rad' | 'mm' | 'm';
+
+export interface JointJson {
+  name: string;
+  type: JointType;
+  parent: string;
+  child: string;
+  origin: OriginJson;
+  /** Unit vector in the joint frame. */
+  axis: Vec3Tuple;
+  limits: { lower: number | null; upper: number | null; velocity: number | null; acceleration: number | null };
+  label: string;
+  display_unit: DisplayUnit | null;
+  hardware: unknown;
+}
+
+export interface EndEffectorJson {
+  name: string;
+  parent: string;
+  origin: OriginJson;
+}
+
+export interface CollisionJson {
+  ignore_adjacent: boolean;
+  ignore_pairs: [string, string][];
+  floor: boolean;
+  /**
+   * Joint values the self-test's interference sweep tries, one list per
+   * moving joint in `joint_order` (SI). The sweep is their product.
+   */
+  sweep: number[][];
+}
+
+export interface RobotModelJson {
+  schema: 'robot-description/0.1';
+  name: string;
+  title: string;
+  description: string | null;
+  base_link: string;
+  materials: Record<string, MaterialJson>;
+  links: LinkJson[];
+  joints: JointJson[];
+  end_effectors: EndEffectorJson[];
+  /** In `joint_order`, SI. */
   home: number[];
-  /** IK target slider ranges, metres, v4 Y-up world. */
-  workspace: { x: [number, number]; y: [number, number]; z: [number, number] };
-  default_target: [number, number, number];
+  ik: Record<string, unknown>;
+  collision: CollisionJson;
+  display: {
+    target_range: TargetRange | null;
+    default_target: Vec3Tuple | null;
+    paths: DisplayPathsJson;
+  };
+  joint_order: string[];
 }
 
-export interface ArticulatedConfig extends LegacyRobotConfigBase {
-  L_base: number;
-  L_boom: number;
-  L_forearm: number;
-  L_tool: number;
-  keepout_radius: number;
-  keepout_height: number;
-  floor_clearance: number;
+export interface TargetRange {
+  x: [number, number];
+  y: [number, number];
+  z: [number, number];
 }
 
-export interface ScaraConfig extends LegacyRobotConfigBase {
-  L1: number;
-  L2: number;
-  column_top: number;
-  link1_y: number;
-  link1_t: number;
-  link2_y: number;
-  link2_t: number;
-  nut_bottom: number;
-  nut_top: number;
-  shaft_len: number;
-  flange_y0: number;
-  tool_len: number;
+/** Demo trajectories (docs/ROBOT_DESCRIPTION.md §8a); `null` when the file has none. */
+export interface DisplayPathsJson {
+  /** `center_i + amplitude_i · sin(frequency_i · t)`. */
+  lissajous: { center: Vec3Tuple; amplitude: Vec3Tuple; frequency: [number, number, number] } | null;
+  /** A horizontal circle: `center + radius · (cos t, -sin t, 0)`. */
+  circle: { center: Vec3Tuple; radius: number } | null;
+  /** Pick and place between the spots `a` and `b` (x, y). */
+  box: { a: [number, number]; b: [number, number]; z_high: number; z_low: number } | null;
 }
 
-/** `GET /api/config` */
-export interface LegacyConfig {
-  articulated: ArticulatedConfig;
-  scara: ScaraConfig;
-}
-
-export type RobotType = keyof LegacyConfig;
-export const ROBOT_TYPES: readonly RobotType[] = ['articulated', 'scara'];
-
-export interface Vec3Json {
-  x: number;
-  y: number;
-  z: number;
-}
-
-/** `POST /api/ik` request body. */
-export interface IkRequest extends Vec3Json {
-  robot_type: RobotType;
-}
-
-/** `POST /api/fk` request body; `q` in UI units (degrees / mm). */
-export interface FkRequest {
-  robot_type: RobotType;
-  q: number[];
-}
-
-/** Response of both `POST /api/ik` and `POST /api/fk`. */
-export interface SolverResult {
-  robot_type: RobotType;
-  q_ui: number[];
-  q_deg: number[];
-  q_raw: number[];
-  ee_pos: Vec3Json;
-  target_pos: Vec3Json;
-  requested_pos: Vec3Json;
-  clamped: boolean;
-  offset_mm: number;
-  nodes: Vec3Json[];
-  error_mm: number;
-  tool_tilt_deg: number;
+/** One entry of `GET /api/robots`. A file that doesn't load has `joints: null` and `problems`. */
+export interface RobotSummary {
+  name: string;
+  title: string;
+  description: string | null;
+  joints: number | null;
+  problems: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -103,7 +163,7 @@ export interface SolverResult {
 
 export const API_VERSION = 1;
 
-export type Vec3 = [number, number, number];
+export type Vec3 = Vec3Tuple;
 export type Mode = 'simulation' | 'hardware';
 export type ErrorCode =
   | 'BAD_MESSAGE'

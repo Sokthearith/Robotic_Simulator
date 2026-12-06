@@ -1,16 +1,31 @@
 /**
- * DOM side of the v4 UI: robot picker, mode switch, IK target sliders, joint
+ * DOM side of the UI: robot picker, mode switch, IK target sliders, joint
  * sliders, joint telemetry, HUD and theme toggle. No robotics logic here.
+ *
+ * Everything comes from the robot description: joint labels, limits and
+ * display units, target ranges and which demo paths exist. Values arrive in
+ * SI (rad, m, Z-up) and are converted for display only (ADR-0002).
  */
-import type { JointLimit, LegacyConfig, RobotType, SolverResult, Vec3Json } from '../api/messages';
-import { ROBOT_TYPES } from '../api/messages';
+import type { DisplayUnit, IkResult, JointJson, RobotSummary, TargetRange, Vec3 } from '../api/messages';
 import type { PathType } from '../app/paths';
 import type { InterferenceResult } from '../collision/interference';
+import { displayUnit, fromSi, jointRange, toSi } from '../robots/description';
 import { byId } from './dom';
 import { fmtJoint, fmtM } from './format';
 
 export type Mode = 'ik' | 'fk' | 'selftest';
 const AXES = ['x', 'y', 'z'] as const;
+
+/** How each display unit is written and how fine its slider steps are. */
+const UNITS: Record<DisplayUnit, { symbol: string; step: number; spoken: string }> = {
+  deg: { symbol: '°', step: 1, spoken: 'degrees' },
+  rad: { symbol: ' rad', step: 0.01, spoken: 'radians' },
+  mm: { symbol: 'mm', step: 1, spoken: 'millimetres' },
+  m: { symbol: ' m', step: 0.001, spoken: 'metres' },
+};
+
+/** Target slider range when the robot file has no `display.target_range`. */
+const DEFAULT_RANGE: TargetRange = { x: [-0.6, 0.6], y: [-0.6, 0.6], z: [0, 0.8] };
 
 export class Ui {
   readonly robotSelect = byId<HTMLSelectElement>('select-robot-type');
@@ -30,9 +45,16 @@ export class Ui {
   };
   readonly selftestOutput = byId<HTMLPreElement>('selftest-output');
 
-  fillRobotOptions(cfg: LegacyConfig, selected: RobotType): void {
+  /** Robots that load go in the picker; broken files are listed but disabled, with their first problem. */
+  fillRobotOptions(robots: RobotSummary[], selected: string): void {
     this.robotSelect.replaceChildren(
-      ...ROBOT_TYPES.map((type) => new Option(cfg[type].name, type, false, type === selected)),
+      ...robots.map((r) => {
+        const ok = r.joints !== null;
+        const opt = new Option(ok ? r.title : `${r.name} (file has problems)`, r.name, false, r.name === selected);
+        opt.disabled = !ok;
+        if (!ok) opt.title = r.problems[0] ?? '';
+        return opt;
+      }),
     );
   }
 
@@ -58,33 +80,42 @@ export class Ui {
     }
   }
 
-  configureTargetSliders(ws: { x: [number, number]; y: [number, number]; z: [number, number] }): void {
-    for (const ax of AXES) {
-      this.targetSliders[ax].min = String(ws[ax][0]);
-      this.targetSliders[ax].max = String(ws[ax][1]);
+  /** Show only the path buttons this robot has a path for. */
+  setAvailablePaths(paths: readonly PathType[]): void {
+    for (const [name, btn] of Object.entries(this.pathButtons)) {
+      btn.classList.toggle('hidden', name !== 'off' && !paths.includes(name as PathType));
     }
   }
 
-  readTargetSliders(): Vec3Json {
-    return {
-      x: parseFloat(this.targetSliders.x.value),
-      y: parseFloat(this.targetSliders.y.value),
-      z: parseFloat(this.targetSliders.z.value),
-    };
-  }
-
-  showTarget(target: Vec3Json): void {
+  configureTargetSliders(range: TargetRange | null): void {
+    const r = range ?? DEFAULT_RANGE;
     for (const ax of AXES) {
-      this.targetSliders[ax].value = String(target[ax]);
-      this.targetSliders[ax].setAttribute('aria-valuetext', `${target[ax].toFixed(2)} metres`);
-      byId(`val-target-${ax}`).innerText = fmtM(target[ax]);
+      this.targetSliders[ax].min = String(r[ax][0]);
+      this.targetSliders[ax].max = String(r[ax][1]);
     }
   }
 
-  buildFkSliders(joints: JointLimit[], values: number[], onInput: (idx: number, value: number) => void): void {
+  readTargetSliders(): Vec3 {
+    return AXES.map((ax) => parseFloat(this.targetSliders[ax].value)) as Vec3;
+  }
+
+  showTarget(target: Vec3): void {
+    AXES.forEach((ax, i) => {
+      const v = target[i]!;
+      this.targetSliders[ax].value = String(v);
+      this.targetSliders[ax].setAttribute('aria-valuetext', `${v.toFixed(2)} metres`);
+      byId(`val-target-${ax}`).innerText = fmtM(v);
+    });
+  }
+
+  /** One slider per moving joint, in its display unit. `onInput` gets the joint index and the SI value. */
+  buildFkSliders(joints: JointJson[], q: readonly number[], onInput: (idx: number, si: number) => void): void {
     const container = byId('joint-sliders-container');
     container.replaceChildren();
-    joints.forEach((lim, idx) => {
+    const shown = fromSi(joints, q);
+    joints.forEach((joint, idx) => {
+      const unit = UNITS[displayUnit(joint)];
+      const [lo, hi] = fromSi([joint, joint], jointRange(joint));
       const div = document.createElement('div');
       div.className = 'card rounded-xl p-2.5';
       const head = document.createElement('div');
@@ -92,31 +123,33 @@ export class Ui {
       const label = document.createElement('label');
       label.htmlFor = `slider-q${idx + 1}`;
       label.className = 'font-semibold';
-      label.textContent = lim.name;
+      label.textContent = joint.label;
       const value = document.createElement('span');
       value.id = `val-q${idx + 1}`;
       value.className = 'num font-bold text-primary';
-      value.textContent = fmtJoint(values[idx]!, lim.unit);
+      value.textContent = fmtJoint(shown[idx]!, unit.symbol);
       head.append(label, value);
 
       const slider = document.createElement('input');
-      Object.assign(slider, { type: 'range', id: `slider-q${idx + 1}`, min: String(lim.min), max: String(lim.max), step: '1' });
-      slider.value = String(values[idx]);
-      slider.addEventListener('input', () => onInput(idx, parseFloat(slider.value)));
+      Object.assign(slider, { type: 'range', id: `slider-q${idx + 1}`, min: String(lo), max: String(hi), step: String(unit.step) });
+      slider.value = String(shown[idx]);
+      slider.addEventListener('input', () => onInput(idx, toSi([joint], [parseFloat(slider.value)])[0]!));
       div.append(head, slider);
       container.appendChild(div);
     });
   }
 
-  updateTelemetry(joints: JointLimit[], values: number[], mode: Mode): void {
+  /** Joint readouts (and the joint sliders, outside FK mode) from SI values. */
+  updateTelemetry(joints: JointJson[], q: readonly number[], mode: Mode): void {
     const grid = byId('joint-telemetry-grid');
     byId('telemetry-labels').innerText = `Q1..Q${joints.length}`;
     grid.replaceChildren();
-    values.forEach((val, idx) => {
-      const unit = joints[idx]!.unit;
-      const text = fmtJoint(val, unit);
+    fromSi(joints, q).forEach((val, idx) => {
+      const unit = UNITS[displayUnit(joints[idx]!)];
+      const text = fmtJoint(val, unit.symbol);
       const box = document.createElement('div');
       box.className = 'card rounded-lg p-2 text-center';
+      box.title = joints[idx]!.label;
       const name = document.createElement('div');
       name.className = 'text-xs font-bold text-muted';
       name.textContent = `Q${idx + 1}`;
@@ -131,29 +164,40 @@ export class Ui {
       const slider = document.getElementById(`slider-q${idx + 1}`) as HTMLInputElement | null;
       if (slider) {
         if (mode !== 'fk') slider.value = String(val);
-        slider.setAttribute('aria-valuetext', unit === 'mm' ? `${val.toFixed(1)} millimetres` : `${val.toFixed(1)} degrees`);
+        slider.setAttribute('aria-valuetext', `${val.toFixed(1)} ${unit.spoken}`);
       }
     });
   }
 
   showLatency(ms: number): void {
-    byId('hud-latency').innerText = `${ms.toFixed(1)} ms`;
+    byId('hud-latency').innerText = Number.isFinite(ms) ? `${ms.toFixed(1)} ms` : '-- ms';
   }
 
-  /** HUD lines for the latest solver result; returns how the target should look. */
-  showSolverStatus(data: SolverResult, mode: Mode): 'clamped' | 'ok' | 'error' {
-    const p = data.ee_pos;
-    byId('hud-tcp').innerText = `${p.x.toFixed(3)}, ${p.y.toFixed(3)}, ${p.z.toFixed(3)}`;
-    byId('hud-error').innerText = `${data.error_mm.toFixed(2)} mm`;
+  showTcp(p: Vec3 | undefined): void {
+    byId('hud-tcp').innerText = p ? p.map((v) => v.toFixed(3)).join(', ') : '--';
+  }
+
+  /** HUD lines for an IK answer; returns how the target should look. */
+  showIkResult(res: IkResult): 'clamped' | 'ok' | 'error' {
+    const errMm = res.error_m * 1000;
+    byId('hud-error').innerText = `${errMm.toFixed(2)} mm`;
     const reach = byId('hud-reach');
-    if (mode === 'ik' && data.clamped) {
-      reach.innerText = `Limited (${data.offset_mm} mm)`;
+    if (res.clamped) {
+      const offMm = Math.hypot(...res.requested.map((v, i) => v - res.target[i]!)) * 1000;
+      reach.innerText = `Limited (${offMm.toFixed(1)} mm)`;
       reach.className = 'num font-bold text-warn';
       return 'clamped';
     }
-    reach.innerText = mode === 'ik' ? 'Reachable' : 'FK (manual)';
+    reach.innerText = res.ok ? 'Reachable' : 'Out of reach';
+    reach.className = `num font-bold ${res.ok ? 'text-live' : 'text-danger'}`;
+    return res.ok && errMm <= 1.0 ? 'ok' : 'error';
+  }
+
+  showManual(): void {
+    const reach = byId('hud-reach');
+    reach.innerText = 'FK (manual)';
     reach.className = 'num font-bold text-live';
-    return data.error_mm > 1.0 ? 'error' : 'ok';
+    byId('hud-error').innerText = '0.00 mm';
   }
 
   showInterference(result: InterferenceResult): void {

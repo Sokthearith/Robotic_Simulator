@@ -1,24 +1,26 @@
 /**
- * Browser self-test (open `/?selftest=1`), ported from v4:
+ * Browser self-test (open `/?selftest=1`), ported from v4. For every robot
+ * file that loads:
  *
- * 1. Drawn TCP vs backend FK at 60 random joint states within the limits.
+ * 1. Drawn TCP vs backend FK (`fk.compute`) at 60 random joint states within the limits.
  * 2. Joint-space interference sweep: the home pose, then every pose of the
- *    sweep grid.
- * 3. Interference and IK error along the three auto paths (180 samples each).
+ *    `collision.sweep` grid.
+ * 3. Interference and IK error along each of the robot's `display.paths`
+ *    (180 samples each), solved one after another by `ik.solve`, so each
+ *    solve starts from the previous answer, as in v4.
  *
- * Since Phase 1.5 Step 3 the robot is drawn by the generic builder, and the
- * joint limits, home pose and sweep grid come from the robot description.
+ * Nothing here names a robot: a new robot file is tested with no code change.
+ * Errors are rounded like v4's report (0.01 mm, 0.01°).
  *
  * The report is posted to `/api/report` (when the backend runs with
  * `--report`) and exposed as `window.__selftestReport` for Playwright, which
- * compares it with `legacy/v4/robot_visualizer_4_selftest.json`.
+ * compares the v4 robots with `legacy/v4/robot_visualizer_4_selftest.json`.
  */
 import * as THREE from 'three';
-import type { RobotType, Vec3Json } from '../api/messages';
-import { ROBOT_TYPES } from '../api/messages';
-import { postReport, solveFk, solveIk } from '../api/rest';
+import type { Vec3 } from '../api/messages';
+import { postReport } from '../api/rest';
 import type { App } from '../app/controller';
-import { PATH_TYPES, pathTarget } from '../app/paths';
+import { PATH_PERIOD, availablePaths, pathTarget } from '../app/paths';
 import { fromSi, jointRange } from '../robots/description';
 
 export interface PathReport {
@@ -27,7 +29,7 @@ export interface PathReport {
   max_tilt_deg: number;
   clamped: number;
   interference: number;
-  examples: { target: Vec3Json; q: number[]; hits: string[] }[];
+  examples: { target: Vec3; q: number[]; hits: string[] }[];
 }
 
 export interface RobotReport {
@@ -41,7 +43,7 @@ export interface RobotReport {
 }
 
 export interface SelfTestReport {
-  robots: Partial<Record<RobotType, RobotReport>>;
+  robots: Record<string, RobotReport>;
 }
 
 declare global {
@@ -50,16 +52,20 @@ declare global {
   }
 }
 
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
 export async function runSelfTest(app: App): Promise<SelfTestReport> {
   app.mode = 'selftest';
   const out = app.ui.selftestOutput;
   out.classList.remove('hidden');
   const report: SelfTestReport = { robots: {} };
 
-  for (const robot of ROBOT_TYPES) {
-    app.setRobot(robot, false);
-    const { rig } = app;
-    const { model, joints } = rig;
+  for (const { name } of app.robots.filter((r) => r.joints !== null)) {
+    out.textContent = `${name}: loading...`;
+    await app.setRobot(name);
+    const { rig, model, ws } = app;
+    const { joints } = rig;
+    const tcpName = model.end_effectors[0]!.name;
     const R: RobotReport = {
       parts: app.checker.parts.length,
       fk_samples: 0,
@@ -78,10 +84,10 @@ export async function runSelfTest(app: App): Promise<SelfTestReport> {
       });
       rig.setJointPositions(q);
       rig.root.updateMatrixWorld(true);
-      rig.tcp.getWorldPosition(p);
-      // The legacy /api/fk takes UI units (degrees / mm).
-      const res = await solveFk({ robot_type: robot, q: fromSi(joints, q) });
-      const d = Math.hypot(p.x - res.ee_pos.x, p.y - res.ee_pos.y, p.z - res.ee_pos.z) * 1000;
+      rig.tcp.getWorldPosition(p); // three.js Y-up world
+      const m = (await ws.request({ type: 'fk.compute', q })).ee[tcpName]!;
+      // Backend Z-up (x, y, z) is (x, z, -y) in the Y-up scene.
+      const d = Math.hypot(p.x - m[3]!, p.y - m[11]!, p.z + m[7]!) * 1000;
       R.fk_max_dev_mm = Math.max(R.fk_max_dev_mm, d);
       R.fk_samples++;
     }
@@ -91,7 +97,7 @@ export async function runSelfTest(app: App): Promise<SelfTestReport> {
     rig.setJointPositions(model.home);
     R.home_hits = app.checker.check().hits.map((h) => `${h.a} <-> ${h.b}`);
     const idx = grid.map(() => 0);
-    let done = false;
+    let done = grid.length === 0;
     while (!done) {
       const q = idx.map((v, i) => grid[i]![v]!);
       rig.setJointPositions(q);
@@ -102,7 +108,7 @@ export async function runSelfTest(app: App): Promise<SelfTestReport> {
       }
       R.sweep_poses++;
       if (R.sweep_poses % 400 === 0) {
-        out.textContent = `${robot}: sweep ${R.sweep_poses} poses...`;
+        out.textContent = `${name}: sweep ${R.sweep_poses} poses...`;
         await new Promise((r) => setTimeout(r, 0));
       }
       let k = idx.length - 1;
@@ -115,30 +121,30 @@ export async function runSelfTest(app: App): Promise<SelfTestReport> {
       if (k < 0) done = true;
     }
 
-    // 3) Auto trajectories through the backend IK
-    for (const path of PATH_TYPES) {
+    // 3) The robot's demo paths through the backend IK
+    for (const path of availablePaths(model.display.paths)) {
+      out.textContent = `${name}: ${path} path...`;
       const P: PathReport = { samples: 0, max_err_mm: 0, max_tilt_deg: 0, clamped: 0, interference: 0, examples: [] };
-      const span = path === 'box' ? 7.5 : 2 * Math.PI;
       for (let i = 0; i < 180; i++) {
-        const tgt = pathTarget(robot, path, (span * i) / 180);
-        const res = await solveIk({ robot_type: robot, ...tgt });
-        app.jointValues = res.q_ui.slice();
-        app.updateMesh();
+        const tgt = pathTarget(model.display.paths, path, (PATH_PERIOD[path] * i) / 180)!;
+        // apply: the session seeds the next solve from this answer, as v4 did.
+        const res = await ws.request({ type: 'ik.solve', target: { xyz: tgt }, apply: true });
+        rig.setJointPositions(res.q);
         const hits = app.checker.check().hits;
         P.samples++;
-        P.max_err_mm = Math.max(P.max_err_mm, res.error_mm);
-        P.max_tilt_deg = Math.max(P.max_tilt_deg, res.tool_tilt_deg);
+        P.max_err_mm = Math.max(P.max_err_mm, round2(res.error_m * 1000));
+        P.max_tilt_deg = Math.max(P.max_tilt_deg, round2((res.tilt_rad * 180) / Math.PI));
         if (res.clamped) P.clamped++;
         if (hits.length) {
           P.interference++;
           if (P.examples.length < 3) {
-            P.examples.push({ target: tgt, q: app.jointValues, hits: hits.map((h) => `${h.a} <-> ${h.b}`) });
+            P.examples.push({ target: tgt, q: res.q, hits: hits.map((h) => `${h.a} <-> ${h.b}`) });
           }
         }
       }
       R.paths[path] = P;
     }
-    report.robots[robot] = R;
+    report.robots[name] = R;
   }
 
   out.textContent = JSON.stringify(report, null, 2);

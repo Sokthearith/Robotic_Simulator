@@ -19,7 +19,7 @@
  */
 import * as THREE from 'three';
 import type { JointJson, OriginJson, RobotModelJson, ShapeJson } from '../robots/description';
-import { movingJoints, toSi } from '../robots/description';
+import { movingJoints } from '../robots/description';
 import type { ModelRig } from '../robots/types';
 import { PartBuilder } from './parts';
 
@@ -126,7 +126,6 @@ export function buildRobot(model: RobotModelJson): ModelRig {
     endEffectors,
     tcp: endEffectors[model.end_effectors[0]!.name]!,
     setJointPositions,
-    applyJoints: (qUi) => setJointPositions(toSi(joints, qUi)),
   };
 }
 

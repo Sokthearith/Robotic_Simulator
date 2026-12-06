@@ -243,7 +243,21 @@ UI hints only; kinematics never reads them.
 display:
   target_range: {x: [-0.6, 0.6], y: [-0.6, 0.6], z: [0.10, 0.20]}   # IK target slider ranges
   default_target: [0.35, 0.20, 0.15]                                # where the target starts
+  paths:                                                            # demo paths for the target (all optional)
+    lissajous: {center: [0, -0.38, 0.17], amplitude: [0.38, -0.14, 0.10], frequency: [1, 2, 3]}
+    circle: {center: [0, -0.42, 0.12], radius: 0.17}
+    box: {a: [-0.30, -0.30], b: [0.30, -0.30], z_high: 0.26, z_low: 0.05}
 ```
+
+- Without `default_target`, the target starts where the first end effector is at `home`.
+- `paths` drive the "Play a path" buttons and the browser self-test. Only the
+  paths a file lists get a button. With `t` the path time (one loop is 2π for
+  the first two, 7.5 for `box`):
+  - `lissajous`: `center_i + amplitude_i · sin(frequency_i · t)`, per axis; frequencies are whole numbers ≥ 0.
+  - `circle`: a horizontal circle, `center + radius · (cos t, −sin t, 0)`.
+  - `box`: pick and place. Down to `z_low` and back up to `z_high` at the
+    spot `a` (x, y), across to `b`, down and up there, and back, with eased moves.
+- The loader checks `radius > 0` and `z_low < z_high`.
 
 ## 9. Complete example: two-link planar arm with a Z stroke
 
@@ -323,6 +337,7 @@ In the served form:
   `null` when absent), a unit-length `axis`, a `label` (its `display.label`
   or its name) and a `display_unit`.
 - `home` is a list in `joint_order`.
+- `display.paths` always has the keys `lissajous`, `circle` and `box`, `null` for a path the file doesn't list.
 
 Loader code: `backend/src/robotic_simulator/model/`.
 

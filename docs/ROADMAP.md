@@ -6,7 +6,7 @@ _Last updated: 2026-12-06_
 
 ```mermaid
 flowchart LR
-    P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>🚧 in progress"]
+    P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>✅ done"]
     P15 --> P2["2 · Local hardware comms<br/>📋"]
     P2 --> P3["3 · ESP32 + custom PCB<br/>📋"]
     P3 --> P4["4 · Universal hardware<br/>📋"]
@@ -22,14 +22,14 @@ flowchart LR
 | Item | Status |
 |---|---|
 | 3D visualizer, dark and light themes | ✅ Vite + TypeScript port of v4 (Phase 1.5 Step 1) |
-| Robot movement and animation (circle, box, Lissajous paths) | ✅ v4 |
-| Forward kinematics | 🟡 v4, hardcoded per robot |
-| Inverse kinematics (DLS for 6-DOF, analytical SCARA) | 🟡 v4, hardcoded per robot |
+| Robot movement and animation (circle, box, Lissajous paths) | ✅ v4; now from each robot file's `display.paths` (Phase 1.5) |
+| Forward kinematics | ✅ generic, from the robot file (Phase 1.5) |
+| Inverse kinematics (DLS for 6-DOF, analytical SCARA) | ✅ generic DLS + SCARA plugin (Phase 1.5) |
 | Manual joint control | ✅ v4 |
 | Interference checking | 🟡 v4, visual only, in the browser |
-| Reusable robot description | 🟡 files load and are served (Phase 1.5 Step 2); the viewer and kinematics use them from Steps 3–4 |
+| Reusable robot description | ✅ one file feeds the viewer, FK, IK, collision options and demo paths (Phase 1.5) |
 
-## Phase 1.5: Foundation · 🚧 in progress ([detailed plan](PLAN-phase-1.5.md))
+## Phase 1.5: Foundation · ✅ done ([detailed plan](PLAN-phase-1.5.md))
 
 Make what v4 does **generic**, so any robot comes from a file, before any
 hardware work starts.
@@ -38,10 +38,10 @@ hardware work starts.
 |---|---|---|
 | 1 | Repo layout, FastAPI backend package, Vite + TS frontend port, regression tests | ✅ |
 | 2 | Robot description format + the two v4 robots converted (Z-up) | ✅ |
-| 3 | Generic FK (Python) + generic mesh builder (TS) | 📋 next |
-| 4 | Generic IK (DLS + SCARA plugin) | 📋 |
-| 5 | Joint-state source, sessions, WebSocket state stream | 📋 |
-| ✔ | **Done when:** a 3rd robot works by adding only a YAML file | |
+| 3 | Generic FK (Python) + generic mesh builder (TS) | ✅ |
+| 4 | Generic IK (DLS + SCARA plugin) | ✅ |
+| 5 | Joint-state source, sessions, WebSocket state stream | ✅ |
+| ✔ | **Done when:** a 3rd robot works by adding only a YAML file | ✅ `robots/planar_3dof.yaml` (and `two_link_arm.yaml`) |
 
 ## Phase 2: Local hardware communication · 📋
 

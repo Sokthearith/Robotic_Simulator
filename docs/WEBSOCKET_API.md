@@ -2,10 +2,12 @@
 
 > Status: ✅ `GET /api/robots` (Phase 1.5 Step 2) and ✅ `WS /ws` with the
 > session, simulation, kinematics and state messages of §1–4 (Phase 1.5
-> Step 5), except `path.*` (📋). Hardware messages (§5) are 📋 Phase 2–3.
-> Until the frontend has moved to `/ws`, the backend also serves the v4 REST
-> endpoints unchanged: `GET /api/config`, `POST /api/ik`, `POST /api/fk`, and
-> `POST /api/report` for the self-test (types in `frontend/src/api/messages.ts`).
+> Step 5), except `path.*` (📋: the browser plays the robot file's
+> `display.paths` with `ik.solve`). Hardware messages (§5) are 📋 Phase 2–3.
+> The app uses only these. The v4 REST endpoints (`GET /api/config`,
+> `POST /api/ik`, `POST /api/fk`) were removed in the Phase 1.5 final
+> integration; `POST /api/report` stays for the browser self-test. Types:
+> `frontend/src/api/messages.ts`.
 > Server stack: [ADR-0005](adr/0005-backend-fastapi-websocket.md).
 
 The backend listens on **`127.0.0.1:8000`** (localhost only).

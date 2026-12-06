@@ -1,6 +1,9 @@
 /**
- * Phase 1.5 Step 1 acceptance: the browser self-test gives the same results
- * as the v4 prototype (legacy/v4/robot_visualizer_4_selftest.json).
+ * Phase 1.5 acceptance: the browser self-test, now on the generic builder and
+ * the backend's generic FK and IK over WS /ws, gives v4's results for the v4
+ * robots (legacy/v4/robot_visualizer_4_selftest.json): the same parts, sweep
+ * contacts and path counts, and IK errors no larger than v4's. Every other
+ * robot file is tested too, with no code naming it.
  */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -35,10 +38,28 @@ test('self-test matches the v4 report', async ({ page }) => {
         const g = got.paths[path]!;
         const r = ref.paths[path]!;
         expect(g.samples, `${path} samples`).toBe(r.samples);
-        expect(g.max_err_mm, `${path} max IK error (mm)`).toBe(r.max_err_mm);
+        // Plan Step 4: the generic IK is at least as accurate as v4's.
+        expect(g.max_err_mm, `${path} max IK error (mm)`).toBeLessThanOrEqual(r.max_err_mm);
         expect(g.clamped, `${path} clamped`).toBe(r.clamped);
         expect(g.interference, `${path} interference`).toBe(r.interference);
       }
     });
   }
+
+  for (const [robot, got] of Object.entries(report.robots)) {
+    if (robot in v4.robots) continue;
+    await test.step(robot, () => {
+      expect(got.parts, 'collision parts').toBeGreaterThan(0);
+      expect(got.fk_max_dev_mm, 'drawn TCP vs backend FK (mm)').toBeLessThan(0.001);
+      expect(got.home_hits, 'contacts at home').toEqual([]);
+      for (const [path, p] of Object.entries(got.paths)) {
+        expect(p.samples).toBe(180);
+        expect(p.max_err_mm, `${path} max IK error (mm)`).toBeLessThan(0.1);
+        expect(p.clamped, `${path} clamped`).toBe(0);
+      }
+    });
+  }
+  expect(Object.keys(report.robots), 'every robot file is tested').toEqual(
+    expect.arrayContaining(['articulated', 'scara', 'two_link_arm', 'planar_3dof']),
+  );
 });

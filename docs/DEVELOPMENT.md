@@ -122,11 +122,11 @@ If `robotic-simulator` isn't on your `PATH` (venv not activated), point to it:
   stale. Rerun the tool after changing a robot file or the loader.
 - `backend/tests/golden/v4_parts.json` records every v4 part (shape,
   material, world pose at 4 joint poses), written from the v4 mesh builders
-  by `frontend/tests/unit/v4Parts.test.ts`. `backend/tests/test_robot_conversion.py`
-  checks `robots/articulated.yaml` and `robots/scara.yaml` against it and
-  against the golden FK, after the Y-up → Z-up conversion. The test fails if
-  the builders change; regenerate only on purpose, with
-  `npm --prefix frontend test -- -u v4Parts`.
+  in Phase 1.5 Step 2. **It is frozen:** the builders were deleted in the
+  Phase 1.5 final integration, so it can't be regenerated (`legacy/v4/` has
+  the original code). `backend/tests/test_robot_conversion.py` and
+  `frontend/tests/unit/buildRobot.test.ts` check `robots/articulated.yaml`,
+  `robots/scara.yaml` and the generic builder against it.
 
 ### Robot file schema
 

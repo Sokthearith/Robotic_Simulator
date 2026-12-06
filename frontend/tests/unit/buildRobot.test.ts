@@ -3,20 +3,22 @@
  *
  * The models are the served JSON of robots/*.yaml
  * (tests/fixtures/robots, written by tools/make_robot_fixtures.py). For the
- * two v4 robots, every part must match the legacy hand-built rig: same name,
- * shape and world pose, so the interference checker gives the same results.
+ * two v4 robots, every part must match the v4 rig recorded in
+ * backend/tests/golden/v4_parts.json: same name, shape and world pose, so the
+ * interference checker gives the same results.
  */
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { ROBOT_TYPES } from '../../src/api/messages';
 import type { PartData } from '../../src/collision/interference';
 import { InterferenceChecker } from '../../src/collision/interference';
-import { buildLegacyRobot } from '../../src/robots';
+import type { PartShape } from '../../src/collision/shapes';
+import { makeHull, sampleShape } from '../../src/collision/shapes';
 import type { RobotModelJson } from '../../src/robots/description';
 import { checkerOptions, fromSi, movingJoints, toSi } from '../../src/robots/description';
 import { applyOrigin, buildRobot } from '../../src/viewer/buildRobot';
-import { golden } from './golden';
+import type { V4Part } from './golden';
+import { V4_ROBOTS, golden, v4Parts } from './golden';
 
 function fixture(name: string): RobotModelJson {
   return JSON.parse(
@@ -29,20 +31,6 @@ function parts(root: THREE.Object3D): (THREE.Mesh & { userData: PartData })[] {
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh && (o.userData as Partial<PartData>).shape) out.push(o as THREE.Mesh & { userData: PartData });
   });
-  return out;
-}
-
-/**
- * Shape parameters without the derived sample points. A box's half sizes are
- * sorted: the robot files may turn a box onto its edges.
- */
-function shapeParams(data: PartData): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...data.shape };
-  delete out.samples;
-  if (data.shape.type === 'box') {
-    const { hx, hy, hz } = data.shape;
-    [out.hx, out.hy, out.hz] = [hx, hy, hz].sort((u, v) => u - v);
-  }
   return out;
 }
 
@@ -86,20 +74,6 @@ function legacyBodies(model: RobotModelJson): Record<string, string> {
   return out;
 }
 
-function randomPose(model: RobotModelJson, rand: () => number): number[] {
-  return movingJoints(model).map((j) => j.limits.lower! + rand() * (j.limits.upper! - j.limits.lower!));
-}
-
-/** Small deterministic PRNG, so a failure can be reproduced. */
-function mulberry32(seed: number): () => number {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 const V4_PARTS = { articulated: 38, scara: 19 } as const;
 
 /**
@@ -116,26 +90,64 @@ const KNOWN_SAMPLING_DIFFERENCES: Record<string, string> = {
 };
 const HALF_SAMPLE_STEP = 0.006;
 
-describe.each(ROBOT_TYPES)('generic %s rig', (robot) => {
+/** The analytic shape of a recorded v4 part. */
+function v4Shape(s: V4Part['shape']): PartShape {
+  switch (s.type) {
+    case 'box':
+      return { type: 'box', hx: s.size[0] / 2, hy: s.size[1] / 2, hz: s.size[2] / 2 };
+    case 'cyl':
+      return { type: 'cyl', rTop: s.r_top, rBot: s.r_bottom, hy: s.height / 2, rInner: s.r_inner };
+    case 'hull':
+      return makeHull(s.r1, s.r2, s.length, s.thickness, s.holes.length ? s.holes : null);
+  }
+}
+
+/** Where v4 sampled a part at recorded pose `k`, in the Y-up world. */
+function v4Samples(part: V4Part, k: number): THREE.Vector3[] {
+  const s = sampleShape(v4Shape(part.shape));
+  const m = new THREE.Matrix4().fromArray(part.world[k]!);
+  const out: THREE.Vector3[] = [];
+  for (let i = 0; i < s.length; i += 3) out.push(new THREE.Vector3(s[i], s[i + 1], s[i + 2]).applyMatrix4(m));
+  return out;
+}
+
+/** A generic part's shape in the recorded v4 format (box sizes sorted: a box may be turned onto its edges). */
+function asV4Shape(mesh: THREE.Mesh, data: PartData): Record<string, unknown> {
+  const s = data.shape;
+  if (s.type === 'box') return { type: 'box', size: [2 * s.hx, 2 * s.hy, 2 * s.hz].sort((u, v) => u - v) };
+  if (s.type === 'cyl') {
+    const segments = (mesh.geometry as THREE.CylinderGeometry).parameters.radialSegments;
+    return { type: 'cyl', r_top: s.rTop, r_bottom: s.rBot, height: 2 * s.hy, r_inner: s.rInner, segments };
+  }
+  if (s.type === 'hull') return { type: 'hull', r1: s.r1, r2: s.r2, length: s.L, thickness: 2 * s.hz, holes: s.holes ?? [] };
+  return { type: s.type };
+}
+
+function sortedBox(shape: V4Part['shape']): Record<string, unknown> {
+  return shape.type === 'box' ? { ...shape, size: [...shape.size].sort((u, v) => u - v) } : shape;
+}
+
+describe.each(V4_ROBOTS)('generic %s rig vs the recorded v4 parts', (robot) => {
   const model = fixture(robot);
   const rig = buildRobot(model);
-  const legacy = buildLegacyRobot(robot, golden.geometry);
   const joints = movingJoints(model);
+  const ref = v4Parts[robot];
 
   it('has every v4 part, with the same name, body, shape and material', () => {
     const got = parts(rig.root);
-    const ref = parts(legacy.root);
-    expect(got.length).toBe(ref.length);
+    expect(got.length).toBe(ref.parts.length);
     const bodies = legacyBodies(model);
     got.forEach((p, i) => {
-      const r = ref[i]!;
+      const r = ref.parts[i]!;
       expect(p.name).toBe(r.name);
-      expect(p.userData.body).toBe(bodies[r.userData.body]);
-      expect(p.userData.noCollide).toBe(r.userData.noCollide);
-      expectClose(shapeParams(p.userData), shapeParams(r.userData), 1e-12, p.name);
-      const a = p.userData.baseMat as THREE.MeshStandardMaterial;
-      const b = r.userData.baseMat as THREE.MeshStandardMaterial;
-      expect([a.color.getHex(), a.metalness, a.roughness]).toEqual([b.color.getHex(), b.metalness, b.roughness]);
+      expect(p.userData.body).toBe(bodies[r.body]);
+      expect(!p.userData.noCollide).toBe(r.collide);
+      // The recorded file rounds lengths to 1e-9 m.
+      expectClose(asV4Shape(p, p.userData), sortedBox(r.shape), 1e-9, p.name);
+      const mat = p.userData.baseMat as THREE.MeshStandardMaterial;
+      expect({ color: `#${mat.color.getHexString(THREE.SRGBColorSpace)}`, metalness: mat.metalness, roughness: mat.roughness }).toEqual(
+        r.material,
+      );
     });
   });
 
@@ -143,43 +155,38 @@ describe.each(ROBOT_TYPES)('generic %s rig', (robot) => {
     expect(new InterferenceChecker(rig.root).parts.length).toBe(V4_PARTS[robot]);
   });
 
-  it('samples every part at the same world points as the legacy rig (20 random poses)', () => {
+  it('samples every part at the same world points as v4 (4 recorded poses)', () => {
     // The robot files turn some parts by a symmetry of their shape (a box
     // onto its edges, a hull flipped about its length), so mesh matrices may
     // differ. What the interference checker sees are the sample points.
     const got = parts(rig.root);
-    const ref = parts(legacy.root);
-    const rand = mulberry32(42);
     let worst = 0;
     let worstKnown = 0;
-    for (let k = 0; k < 20; k++) {
-      const q = randomPose(model, rand);
-      rig.setJointPositions(q);
-      legacy.applyJoints(fromSi(joints, q));
+    ref.poses_ui.forEach((qUi, k) => {
+      rig.setJointPositions(toSi(joints, qUi));
       rig.root.updateMatrixWorld(true);
-      legacy.root.updateMatrixWorld(true);
       got.forEach((p, i) => {
         if (p.userData.noCollide) return;
-        const d = hausdorff(worldSamples(p), worldSamples(ref[i]!));
+        const d = hausdorff(worldSamples(p), v4Samples(ref.parts[i]!, k));
         if (`${robot}/${p.name}` in KNOWN_SAMPLING_DIFFERENCES) worstKnown = Math.max(worstKnown, d);
         else worst = Math.max(worst, d);
       });
-    }
+      const tcp = new THREE.Matrix4().fromArray(ref.tcp[k]!);
+      expect(rig.tcp.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3().setFromMatrixPosition(tcp))).toBeLessThan(1e-8);
+    });
     // Part positions in the robot files are written with 6 decimals.
     expect(worst).toBeLessThan(2e-6);
     expect(worstKnown).toBeLessThan(HALF_SAMPLE_STEP);
   });
 
   it('draws the TCP where the v4 FK puts it (< 0.001 mm)', () => {
-    const legacyJoints = golden.geometry[robot].joints;
-    const cases = golden.robots[robot].fk.filter((c) =>
-      c.q_ui.every((v, i) => v >= legacyJoints[i]!.min && v <= legacyJoints[i]!.max),
-    );
+    const limits = golden.geometry[robot].joints;
+    const cases = golden.robots[robot].fk.filter((c) => c.q_ui.every((v, i) => v >= limits[i]!.min && v <= limits[i]!.max));
     expect(cases.length).toBeGreaterThan(200);
     const p = new THREE.Vector3();
     let worst = 0;
     for (const c of cases) {
-      rig.applyJoints(c.q_ui);
+      rig.setJointPositions(toSi(joints, c.q_ui));
       rig.root.updateMatrixWorld(true);
       rig.tcp.getWorldPosition(p);
       const e = c.result.ee_pos;
@@ -188,15 +195,9 @@ describe.each(ROBOT_TYPES)('generic %s rig', (robot) => {
     expect(worst * 1000).toBeLessThan(0.001);
   });
 
-  it('starts at home and is collision-free there', () => {
-    const fresh = buildRobot(model);
-    const p = new THREE.Vector3();
-    fresh.root.updateMatrixWorld(true);
-    fresh.tcp.getWorldPosition(p);
-    legacy.applyJoints(golden.geometry[robot].home);
-    legacy.root.updateMatrixWorld(true);
-    expect(p.distanceTo(legacy.tcp.getWorldPosition(new THREE.Vector3()))).toBeLessThan(1e-12);
-    expect(new InterferenceChecker(fresh.root).check().hits).toEqual([]);
+  it("starts at v4's home and is collision-free there", () => {
+    toSi(joints, golden.geometry[robot].home).forEach((v, i) => expect(model.home[i]).toBeCloseTo(v, 12));
+    expect(new InterferenceChecker(buildRobot(model).root).check().hits).toEqual([]);
   });
 });
 
