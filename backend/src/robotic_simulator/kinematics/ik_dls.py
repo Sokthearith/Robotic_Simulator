@@ -189,11 +189,6 @@ class DampedLeastSquares:
         weight = ORIENTATION_WEIGHT if oriented else 0.0
         max_iterations = model.ik.max_iterations
 
-        seeds = [problem.seed]
-        facing = facing_seed(problem)
-        if facing is not None and not np.allclose(facing, problem.seed):
-            seeds.append(facing)
-
         tolerance = model.ik.position_tolerance
         budget = BUDGET * max_iterations
         best_q, best_cost, best_error = problem.seed, math.inf, math.inf
@@ -214,10 +209,11 @@ class DampedLeastSquares:
                 best_q, best_cost, best_error = q, cost, error
             return error, tilt_rad
 
-        for index, seed in enumerate(seeds):
-            error, tilt_rad = attempt(seed)
-            if index == 0 and error < ACCEPT_POSITION and tilt_rad < ACCEPT_TILT:
-                break
+        error, tilt_rad = attempt(problem.seed)
+        if not (error < ACCEPT_POSITION and tilt_rad < ACCEPT_TILT):
+            facing = facing_seed(problem)  # only built when the seed pose isn't good enough
+            if facing is not None and not np.allclose(facing, problem.seed):
+                attempt(facing)
         if best_error > tolerance:
             for seed in restart_seeds(model):
                 if used >= budget:
