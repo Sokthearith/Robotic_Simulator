@@ -71,11 +71,29 @@ function partBelowFloor(P: Part): boolean {
   return false;
 }
 
+/** Which pairs to check; from the robot description's `collision` block. */
+export interface CheckerOptions {
+  /** The body standing on the floor, never checked against it (default `'base'`, as v4). */
+  floorBody?: string;
+  /** Check parts against the floor plane (default true). */
+  floor?: boolean;
+  /** Skip a pair of different bodies (default: check every pair, as v4). */
+  skipPair?: (a: string, b: string) => boolean;
+}
+
 export class InterferenceChecker {
   readonly parts: Part[] = [];
   private readonly pairs: [Part, Part][] = [];
+  private readonly floorBody: string;
+  private readonly floor: boolean;
 
-  constructor(private readonly root: THREE.Object3D) {
+  constructor(
+    private readonly root: THREE.Object3D,
+    options: CheckerOptions = {},
+  ) {
+    this.floorBody = options.floorBody ?? 'base';
+    this.floor = options.floor ?? true;
+    const skip = options.skipPair ?? (() => false);
     root.traverse((o) => {
       const data = o.userData as Partial<PartData>;
       if ((o as THREE.Mesh).isMesh && data.shape && !data.noCollide) {
@@ -87,7 +105,7 @@ export class InterferenceChecker {
       for (let j = i + 1; j < this.parts.length; j++) {
         const a = this.parts[i]!;
         const b = this.parts[j]!;
-        if (a.userData.body !== b.userData.body) this.pairs.push([a, b]);
+        if (a.userData.body !== b.userData.body && !skip(a.userData.body, b.userData.body)) this.pairs.push([a, b]);
       }
     }
   }
@@ -109,8 +127,8 @@ export class InterferenceChecker {
         hitParts.add(B);
       }
     }
-    for (const P of this.parts) {
-      if (P.userData.body === 'base') continue;
+    for (const P of this.floor ? this.parts : []) {
+      if (P.userData.body === this.floorBody) continue;
       if (P.userData.wc!.y - P.geometry.boundingSphere!.radius > 0) continue;
       if (partBelowFloor(P)) {
         hits.push({ a: P.name, b: 'floor', bodies: `${P.userData.body}/floor` });

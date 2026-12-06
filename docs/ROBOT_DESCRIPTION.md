@@ -1,8 +1,10 @@
 # Robot Description Format, `robot-description/0.1`
 
 > Status: ✅ **implemented** (Phase 1.5 Step 2): files load, are checked, and are
-> served by `GET /api/robots/{name}`. 🟡 The viewer and kinematics still use
-> the v4 code until Steps 3 and 4. Decision record:
+> served by `GET /api/robots/{name}`. ✅ The viewer draws robots from the
+> served model (Step 3, `frontend/src/viewer/buildRobot.ts`), and its
+> interference highlight follows the `collision` block (§8). 🟡 Kinematics
+> still use the v4 code until Steps 3 and 4. Decision record:
 > [ADR-0003](adr/0003-robot-description-format.md).
 >
 > **Editor support:** the JSON Schema is
