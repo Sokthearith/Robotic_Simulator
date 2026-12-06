@@ -1,6 +1,6 @@
 # ADR-0009: CAPABILITIES larger than one protocol line
 
-- **Status:** Proposed (recommendation: option 1)
+- **Status:** Accepted (option 1; project owner, 2026-12-07)
 - **Date:** 2026-12-06
 - **Deciders:** project owner
 
@@ -19,15 +19,14 @@ does not fit for most robots. Measured with the §4 example's fields:
 | `TELEMETRY` (5 fields) | | | | 315 B |
 
 A board with more than two channels cannot describe itself. Every other
-message fits for six channels. `backend/tests/test_protocol_json0.py`
-(`test_capabilities_fit_two_channels_only`) pins this until it is decided.
+message fits for six channels (`test_six_channel_status_and_telemetry_fit` in
+`backend/tests/test_protocol_json0.py`).
 
 ## Options considered
 1. **Continuation: several `CAPABILITIES` replies to one request.** Each carries
    some of the channels, with the same `re`; every reply but the last has
-   `"more": true`. Device-level fields (`watchdog_ms`, `max_telemetry_hz`,
-   `features`) go in the first reply. The host merges the `channels` lists
-   until a reply without `more`.
+   `"more": true`. The host merges the `channels` lists until a reply
+   without `more`.
    - Pro: works for any number of channels. The device streams one channel at
      a time, so its buffer stays at 512 bytes (good for small and 8-bit
      boards). The message shape doesn't change, only one optional field.
@@ -49,17 +48,28 @@ message fits for six channels. `backend/tests/test_protocol_json0.py`
      partial fix.
 
 ## Decision
-**Proposed: option 1 (continuation with `more`).** It is the only option that
-keeps the 512-byte buffer and scales to any channel count, and it adds a single
-optional field. Nothing has been built on it yet: the v0 codec implements the
-spec as written today, and FakeDevice tests use at most two channels until this
-ADR is decided.
+**Option 1: continuation with `more`.** It is the only option that keeps the
+512-byte buffer and scales to any channel count, and it adds a single optional
+field.
 
-## Consequences (if accepted)
-- DEVICE_PROTOCOL.md §3/§4: `CAPABILITIES` gains `more?: bool`; the handshake
-  text says replies are merged until `more` is absent.
-- P2-T1 codec: add the field (one line). P2-T3 FakeDevice: send one reply per
-  channel. P2-T4 DeviceClient: collect replies by `re`.
+Details settled while implementing it:
+- Every reply repeats the device-level fields (`watchdog_ms`,
+  `max_telemetry_hz`, `features`), about 70 bytes. Each line is then a
+  complete, valid `CAPABILITIES` message on its own, and the host checks that
+  the parts agree.
+- Each reply has its own `s` (the sender's counter) and the request's `re`.
+- When everything fits in one line, the device sends one line without `more`,
+  as before. Boards with one or two channels like the §4 example never see
+  a difference.
+- The host's ACK timeout restarts with each part.
+
+## Consequences
+- DEVICE_PROTOCOL.md §3/§4/§5: `CAPABILITIES` has `more?: bool`, and the
+  timeout rule covers multi-part replies.
+- Codec (`hardware/protocol/capabilities.py`): `split_capabilities` packs the
+  channels into lines on the device side; `CapabilitiesCollector` merges them
+  on the host side. FakeDevice (P2-T3) and DeviceClient (P2-T4) use these.
+- Firmware (Phase 3) streams one or two channels per line from a fixed buffer.
 - The Phase 4 conformance tool checks devices with three or more channels.
 
 ## Revisit if
