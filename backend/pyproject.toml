@@ -9,6 +9,7 @@ description = "Describe a robot, simulate it in 3D, connect the real one."
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "numpy>=1.26",
     "pydantic>=2.7",
     "pyyaml>=6.0",
     "uvicorn[standard]>=0.30",
