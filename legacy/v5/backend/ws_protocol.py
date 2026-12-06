@@ -1,0 +1,80 @@
+"""
+WebSocket message protocol for DC_LAB Robotic Studio.
+
+Every message in both directions is one JSON object:
+
+    {"type": "<namespace.action>", "id": <optional request id>, "payload": {...}}
+
+A reply to a browser request repeats that request's "id". Events pushed by the
+backend (port changes, device state, incoming data) carry "id": null.
+Errors are sent as {"type": "error", "id": <request id>, "payload": {"code", "message"}}.
+
+The protocol is controller-agnostic: nothing here knows about ESP32, STM32,
+Arduino, RP2040 or any firmware. Board-specific behaviour belongs behind the
+Transport / adapter layer in backend/devices.
+"""
+
+import json
+from typing import Any, Dict, Optional, Tuple
+
+PROTOCOL_VERSION = 1
+
+# Browser -> backend
+CLIENT_MESSAGES = {
+    "hello",              # {client: str}                      -> server.info
+    "ping",               # {}                                 -> pong
+    "session.get",        # {}                                 -> session.state
+    "session.set",        # {robot_type: str}                  -> session.state (broadcast)
+    "ports.list",         # {}                                 -> ports.result
+    "device.connect",     # {transport: "serial", port, baud}  -> device.state (broadcast)
+    "device.disconnect",  # {}                                 -> device.state (broadcast)
+    "device.get",         # {}                                 -> device.state
+}
+
+# Backend -> browser
+SERVER_MESSAGES = {
+    "server.info",
+    "pong",
+    "session.state",
+    "ports.result",
+    "ports.changed",
+    "device.state",
+    "device.log",
+    "error",
+}
+
+
+class ProtocolError(Exception):
+    def __init__(self, code: str, message: str, msg_id: Any = None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.msg_id = msg_id
+
+
+def make_message(msg_type: str, payload: Optional[Dict[str, Any]] = None,
+                 msg_id: Any = None) -> str:
+    return json.dumps({"type": msg_type, "id": msg_id, "payload": payload or {}})
+
+
+def make_error(code: str, message: str, msg_id: Any = None) -> str:
+    return make_message("error", {"code": code, "message": message}, msg_id)
+
+
+def parse_message(raw: str) -> Tuple[str, Any, Dict[str, Any]]:
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise ProtocolError("bad_json", f"Message is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ProtocolError("bad_message", "Message must be a JSON object")
+    msg_id = data.get("id")  # kept on every error so the browser can match the reply
+    msg_type = data.get("type")
+    if not isinstance(msg_type, str):
+        raise ProtocolError("bad_message", "Message needs a string 'type'", msg_id)
+    if msg_type not in CLIENT_MESSAGES:
+        raise ProtocolError("unknown_type", f"Unknown message type '{msg_type}'", msg_id)
+    payload = data.get("payload") or {}
+    if not isinstance(payload, dict):
+        raise ProtocolError("bad_message", "'payload' must be an object", msg_id)
+    return msg_type, msg_id, payload

@@ -53,8 +53,10 @@ Read [`docs/README.md`](docs/README.md) first. The project goals are in
 
 ## Do not
 
-- Edit `legacy/v4/`. It is the reference implementation and the source of
-  regression baselines. Copy from it; don't change it.
+- Edit anything in `legacy/`. `legacy/v4/` is the reference implementation and
+  the source of regression baselines; `legacy/v5/` (start screen, serial
+  discovery and device connection over aiohttp) is reference material for
+  Phase 2. Copy from them; don't change them.
 - Add CDN `<script>` tags. Install dependencies through npm or pip.
 - Hardcode a robot type (`if robot == "scara"`) outside robot files and
   optional solver plugins.

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DC_LAB Robotic Studio</title>
+    <link rel="icon" href="/static/assets/dclab-mark.svg" type="image/svg+xml">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { darkMode: 'class', theme: { extend: {} } }
+    </script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="/static/css/studio.css">
+</head>
+<body class="min-h-screen">
+
+    <!-- Top bar -->
+    <header class="sticky top-0 z-30 studio-topbar">
+        <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+            <a href="#/start" class="flex items-center gap-3 group">
+                <img src="/static/assets/dclab-mark.svg" alt="" class="w-9 h-9">
+                <div class="leading-tight">
+                    <div class="text-sm font-extrabold tracking-wide">DC_LAB <span class="text-blue-500">Robotic Studio</span></div>
+                    <div class="text-[11px] text-muted">Modular robotics development platform</div>
+                </div>
+            </a>
+            <div class="flex items-center gap-3">
+                <span id="backend-pill" class="pill pill-wait">
+                    <span class="dot"></span><span id="backend-pill-text">Connecting…</span>
+                </span>
+                <button id="btn-theme" class="icon-btn" title="Toggle light / dark">
+                    <span id="theme-icon"><i data-lucide="sun" class="w-4 h-4"></i></span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Backend offline banner -->
+    <div id="offline-banner" class="hidden max-w-6xl mx-auto px-6 mt-4">
+        <div class="banner-warn">
+            <i data-lucide="plug-zap" class="w-4 h-4 shrink-0"></i>
+            <span>Lost contact with the studio backend. Make sure <code>python dc_lab_studio.py</code> is still running - reconnecting automatically…</span>
+        </div>
+    </div>
+
+    <main class="max-w-6xl mx-auto px-6 pb-12">
+        <section id="view-start"></section>
+        <section id="view-hardware" class="hidden"></section>
+    </main>
+
+    <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
