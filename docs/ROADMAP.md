@@ -27,7 +27,7 @@ flowchart LR
 | Inverse kinematics (DLS for 6-DOF, analytical SCARA) | 🟡 v4, hardcoded per robot |
 | Manual joint control | ✅ v4 |
 | Interference checking | 🟡 v4, visual only, in the browser |
-| Reusable robot description | 📋 → Phase 1.5 |
+| Reusable robot description | 🟡 files load and are served (Phase 1.5 Step 2); the viewer and kinematics use them from Steps 3–4 |
 
 ## Phase 1.5: Foundation · 🚧 in progress ([detailed plan](PLAN-phase-1.5.md))
 
@@ -37,8 +37,8 @@ hardware work starts.
 | Step | Item | Status |
 |---|---|---|
 | 1 | Repo layout, FastAPI backend package, Vite + TS frontend port, regression tests | ✅ |
-| 2 | Robot description format + the two v4 robots converted (Z-up) | 📋 next |
-| 3 | Generic FK (Python) + generic mesh builder (TS) | 📋 |
+| 2 | Robot description format + the two v4 robots converted (Z-up) | ✅ |
+| 3 | Generic FK (Python) + generic mesh builder (TS) | 📋 next |
 | 4 | Generic IK (DLS + SCARA plugin) | 📋 |
 | 5 | Joint-state source, sessions, WebSocket state stream | 📋 |
 | ✔ | **Done when:** a 3rd robot works by adding only a YAML file | |

@@ -1,10 +1,11 @@
 # 🔌 Browser ↔ Backend API
 
-> Status: 📋 **draft**. Today (Phase 1.5 Step 1) the FastAPI backend serves
-> only the v4 REST endpoints, unchanged: `GET /api/config`, `POST /api/ik`,
-> `POST /api/fk`, and `POST /api/report` for the self-test (types in
-> `frontend/src/api/messages.ts`). This API replaces them in Phase 1.5
-> Step 5 (simulation messages) and Phase 2 (hardware messages).
+> Status: 📋 **draft**, except the two `GET /api/robots` endpoints (✅ Phase 1.5
+> Step 2). Today the FastAPI backend also serves the v4 REST endpoints,
+> unchanged: `GET /api/config`, `POST /api/ik`, `POST /api/fk`, and
+> `POST /api/report` for the self-test (types in `frontend/src/api/messages.ts`).
+> The WebSocket API below replaces those in Phase 1.5 Step 5 (simulation
+> messages) and Phase 2 (hardware messages).
 > Server stack: [ADR-0005](adr/0005-backend-fastapi-websocket.md).
 
 The backend listens on **`127.0.0.1:8000`** (localhost only).
@@ -12,8 +13,8 @@ The backend listens on **`127.0.0.1:8000`** (localhost only).
 | Channel | Used for |
 |---|---|
 | `GET /` | The built frontend |
-| `GET /api/robots` | List robot files: `[{name, title, joints, thumbnail?}]` |
-| `GET /api/robots/{name}` | One loaded, SI-normalized robot model ([format](ROBOT_DESCRIPTION.md#10-loaded-model-served-to-the-frontend)) |
+| `GET /api/robots` | ✅ List robot files: `[{name, title, description, joints, problems}]`. `joints` is the number of moving joints; a file that fails to load has `joints: null` and its error messages in `problems` |
+| `GET /api/robots/{name}` | ✅ One loaded, SI-normalized robot model ([format](ROBOT_DESCRIPTION.md#10-loaded-model-served-to-the-frontend)). `404 {detail, available}` for an unknown name, `422 {detail, problems}` for a file with errors |
 | `GET /api/health` | `{ok, version, protocol_versions}` |
 | `WS /ws` | Everything live: commands, state, hardware, telemetry |
 
