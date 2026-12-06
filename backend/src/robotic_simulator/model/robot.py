@@ -119,9 +119,40 @@ class CollisionConfig:
 
 
 @dataclass(frozen=True)
+class LissajousPath:
+    center: Vec3
+    amplitude: Vec3
+    frequency: tuple[int, int, int]
+
+
+@dataclass(frozen=True)
+class CirclePath:
+    center: Vec3
+    radius: float
+
+
+@dataclass(frozen=True)
+class PickAndPlacePath:
+    a: tuple[float, float]
+    b: tuple[float, float]
+    z_high: float
+    z_low: float
+
+
+@dataclass(frozen=True)
+class DisplayPaths:
+    """Demo trajectories (docs/ROBOT_DESCRIPTION.md §8a); ``None`` when not given."""
+
+    lissajous: LissajousPath | None = None
+    circle: CirclePath | None = None
+    box: PickAndPlacePath | None = None
+
+
+@dataclass(frozen=True)
 class DisplayConfig:
     target_range: dict[str, tuple[float, float]] | None = None
     default_target: Vec3 | None = None
+    paths: DisplayPaths = field(default_factory=DisplayPaths)
 
 
 @dataclass(frozen=True)

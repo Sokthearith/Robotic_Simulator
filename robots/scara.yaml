@@ -121,6 +121,10 @@ collision:
 display:
   target_range: {x: [-0.65, 0.65], y: [-0.65, 0.65], z: [0.02, 0.32]}
   default_target: [0.26, -0.30, 0.15]
+  paths:                              # the v4 auto paths, converted to Z-up
+    lissajous: {center: [0, -0.38, 0.17], amplitude: [0.38, -0.14, 0.10], frequency: [1, 2, 3]}
+    circle: {center: [0, -0.42, 0.12], radius: 0.17}
+    box: {a: [-0.30, -0.30], b: [0.30, -0.30], z_high: 0.26, z_low: 0.05}   # pick and place
 
 home:
   base_yaw: 0

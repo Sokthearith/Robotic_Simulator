@@ -707,4 +707,34 @@ class _Builder:
         return m.DisplayConfig(
             target_range=target_range,
             default_target=tuple(d.default_target) if d.default_target else None,  # type: ignore[arg-type]
+            paths=self.paths(),
         )
+
+    def paths(self) -> m.DisplayPaths:
+        p = self.f.display.paths
+        liss = circle = box = None
+        if p.lissajous is not None:
+            if any(f < 0 for f in p.lissajous.frequency):
+                self.error(
+                    ("display", "paths", "lissajous", "frequency"),
+                    "lissajous frequencies must be 0 or more",
+                )
+            liss = m.LissajousPath(
+                center=tuple(p.lissajous.center),  # type: ignore[arg-type]
+                amplitude=tuple(p.lissajous.amplitude),  # type: ignore[arg-type]
+                frequency=tuple(p.lissajous.frequency),  # type: ignore[arg-type]
+            )
+        if p.circle is not None:
+            if p.circle.radius <= 0:
+                self.error(("display", "paths", "circle", "radius"), "radius must be positive")
+            circle = m.CirclePath(center=tuple(p.circle.center), radius=p.circle.radius)  # type: ignore[arg-type]
+        if p.box is not None:
+            if p.box.z_low >= p.box.z_high:
+                self.error(("display", "paths", "box", "z_low"), "z_low must be below z_high")
+            box = m.PickAndPlacePath(
+                a=tuple(p.box.a),  # type: ignore[arg-type]
+                b=tuple(p.box.b),  # type: ignore[arg-type]
+                z_high=p.box.z_high,
+                z_low=p.box.z_low,
+            )
+        return m.DisplayPaths(lissajous=liss, circle=circle, box=box)
