@@ -33,7 +33,8 @@ emergency stopping needs the physical switch.
 2. **The device enforces limits** (position, velocity, acceleration), using
    values sent in `CONFIGURE_JOINT`. The backend checks them as well.
 3. **Watchdog:** if the device hears nothing for `watchdog_ms` (default 250 ms),
-   it stops on its own.
+   it stops on its own and latches a `WATCHDOG` fault (rule 4), so motion
+   doesn't resume by itself when the link comes back.
 4. **Faults latch:** a fault stops motion and stays until cleared. After
    clearing, the user must enable again.
 5. **Closing the UI, disconnecting or the backend exiting** sends `STOP`, and

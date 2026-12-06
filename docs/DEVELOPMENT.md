@@ -127,6 +127,14 @@ If `robotic-simulator` isn't on your `PATH` (venv not activated), point to it:
   the original code). `backend/tests/test_robot_conversion.py` and
   `frontend/tests/unit/buildRobot.test.ts` check `robots/articulated.yaml`,
   `robots/scara.yaml` and the generic builder against it.
+- `backend/tests/golden/v4_interference.json` holds the browser's
+  interference check on the generic rig: 500 seeded random poses per robot
+  plus both sides of every contact onset. It is written by
+  `frontend/tests/unit/v4Interference.test.ts`
+  (`npm --prefix frontend test -- -u v4Interference`), and
+  `backend/tests/test_collision.py` checks the backend collision module
+  against it and against the v4 sweep counts in
+  `legacy/v4/robot_visualizer_4_selftest.json`.
 
 ### Robot file schema
 
