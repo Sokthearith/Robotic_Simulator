@@ -394,7 +394,6 @@ class DeviceClient:
             pass
         finally:
             self._probing = False
-        self._background: set[asyncio.Task[None]] = set()
 
     async def _link_died(self, exc: Exception) -> None:
         if self._closed:

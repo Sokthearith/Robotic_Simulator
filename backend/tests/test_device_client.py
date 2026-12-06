@@ -415,7 +415,10 @@ async def test_probes_notice_a_device_that_went_quiet(link: Any) -> None:
     await asyncio.sleep(0.5)
     assert device.types().count("GET_STATUS") >= 2
     assert client.link == "lost"
+    # Every probe task is tracked until it ends, so close() can cancel it.
+    assert all(not t.done() for t in client._background)
     await client.close()
+    assert all(t.done() for t in client._background)
 
 
 async def test_a_closed_link_fails_waiting_requests_and_is_lost(link: Any) -> None:
