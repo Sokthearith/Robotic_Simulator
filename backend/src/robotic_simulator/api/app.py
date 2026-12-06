@@ -12,10 +12,12 @@ New in Phase 1.5 Step 2 (docs/WEBSOCKET_API.md §1):
 - ``GET  /api/robots``         the robot files, with load errors if any
 - ``GET  /api/robots/{name}``  one loaded, SI-normalised robot model
 
-v4 behaviour is kept on purpose, including two known problems that later
-steps fix: the engines are shared by every client (Step 5 adds per-client
-sessions) and ``robot_type`` defaults to ``"scara"`` (Step 5 validates
-messages).
+New in Phase 1.5 Step 5: ``WS /ws``, one ``RobotSession`` per connection with
+validated messages (``api/ws.py``, ``api/schemas.py``).
+
+The v4 REST solver endpoints keep their v4 behaviour (shared engines,
+``robot_type`` defaulting to ``"scara"``) until the frontend has moved to
+``/ws``; then they are removed.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from robotic_simulator import __version__
+from robotic_simulator.api.ws import create_ws_router
 from robotic_simulator.kinematics.legacy_articulated import LegacyArticulatedEngine
 from robotic_simulator.kinematics.legacy_geometry import ROBOT_GEOMETRY
 from robotic_simulator.kinematics.legacy_scara import LegacyScaraEngine
@@ -172,6 +175,9 @@ def create_app(
                 json.dump(data, fh, indent=2)
             print(f" [✓] Self-test report written to {report_path}", flush=True)
             return JSONResponse({"ok": True})
+
+    # Before the static mount at "/", which would otherwise claim /ws.
+    app.include_router(create_ws_router(catalog))
 
     if web_dir is not None and (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
