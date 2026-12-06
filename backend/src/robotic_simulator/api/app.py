@@ -7,6 +7,11 @@ Endpoints, as in v4:
 - ``POST /api/fk``      ``{robot_type, q: [deg | mm, ...]}`` -> solver result
 - ``POST /api/report``  the browser self-test report (only with ``--report``)
 
+New in Phase 1.5 Step 2 (docs/WEBSOCKET_API.md §1):
+
+- ``GET  /api/robots``         the robot files, with load errors if any
+- ``GET  /api/robots/{name}``  one loaded, SI-normalised robot model
+
 v4 behaviour is kept on purpose, including two known problems that later
 steps fix: the engines are shared by every client (Step 5 adds per-client
 sessions) and ``robot_type`` defaults to ``"scara"`` (Step 5 validates
@@ -29,6 +34,8 @@ from robotic_simulator.kinematics.legacy_articulated import LegacyArticulatedEng
 from robotic_simulator.kinematics.legacy_geometry import ROBOT_GEOMETRY
 from robotic_simulator.kinematics.legacy_scara import LegacyScaraEngine
 from robotic_simulator.math3d import Vec3
+from robotic_simulator.model import RobotCatalog, RobotDescriptionError
+from robotic_simulator.model.loader import did_you_mean
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -47,9 +54,14 @@ _NO_FRONTEND_PAGE = """<!DOCTYPE html>
 """
 
 
-def create_app(report_path: str | None = None, web_dir: Path | None = WEB_DIR) -> FastAPI:
+def create_app(
+    report_path: str | None = None,
+    web_dir: Path | None = WEB_DIR,
+    robots_dir: Path | None = None,
+) -> FastAPI:
     """Build the app. ``report_path`` enables ``POST /api/report`` (self-test)."""
     app = FastAPI(title="Robotic Simulator", version=__version__)
+    catalog = RobotCatalog(robots_dir)
 
     engines: dict[str, Any] = {
         "articulated": LegacyArticulatedEngine(ROBOT_GEOMETRY["articulated"]),
@@ -108,6 +120,48 @@ def create_app(report_path: str | None = None, web_dir: Path | None = WEB_DIR) -
         with engine_lock:
             result = engine.set_joints_ui(q)
         return JSONResponse(result)
+
+    @app.get("/api/robots")
+    def list_robots() -> JSONResponse:
+        out = []
+        for entry in catalog.entries():
+            if entry.model is not None:
+                out.append({**entry.model.summary(), "problems": []})
+            else:
+                assert entry.error is not None
+                out.append(
+                    {
+                        "name": entry.name,
+                        "title": entry.name,
+                        "description": None,
+                        "joints": None,
+                        "problems": [str(p) for p in entry.error.problems],
+                    }
+                )
+        return JSONResponse(out)
+
+    @app.get("/api/robots/{name}")
+    def get_robot(name: str) -> JSONResponse:
+        try:
+            model = catalog.load(name)
+        except KeyError:
+            names = catalog.names()
+            return JSONResponse(
+                {
+                    "detail": f"no robot named '{name}'{did_you_mean(name, names)}",
+                    "available": names,
+                },
+                status_code=404,
+            )
+        except RobotDescriptionError as exc:
+            return JSONResponse(
+                {
+                    "detail": f"robot file '{name}' has {len(exc.problems)} problem(s)",
+                    "problems": [str(p) for p in exc.problems],
+                },
+                status_code=422,
+            )
+        return JSONResponse(model.to_json())
 
     if report_path:
 

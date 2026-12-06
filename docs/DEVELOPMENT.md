@@ -60,8 +60,9 @@ and the backend serves it at http://localhost:8000. Without a build, `/`
 shows a page explaining these two options.
 
 `robotic-simulator --help` lists the options: `--port`, `--host` (default
-`127.0.0.1`), `--no-browser`, `--reload`, and `--report FILE` to save the
-browser self-test report.
+`127.0.0.1`), `--no-browser`, `--reload`, `--report FILE` to save the
+browser self-test report, and `--robots-dir DIR` to load robot files from
+another folder (default: `robots/` in the repository).
 
 ## Test
 
@@ -93,6 +94,20 @@ If `robotic-simulator` isn't on your `PATH` (venv not activated), point to it:
   `frontend/tests/e2e/selftest.spec.ts`.
 - `frontend/tests/unit/robots.test.ts` checks the drawn TCP against the
   golden FK without a browser.
+- `backend/tests/golden/v4_parts.json` records every v4 part (shape,
+  material, world pose at 4 joint poses), written from the v4 mesh builders
+  by `frontend/tests/unit/v4Parts.test.ts`. `backend/tests/test_robot_conversion.py`
+  checks `robots/articulated.yaml` and `robots/scara.yaml` against it and
+  against the golden FK, after the Y-up → Z-up conversion. The test fails if
+  the builders change; regenerate only on purpose, with
+  `npm --prefix frontend test -- -u v4Parts`.
+
+### Robot file schema
+
+`docs/schema/robot-description-0.1.json` is generated from the pydantic
+models in `backend/src/robotic_simulator/model/schema.py`. After changing
+them, run `.venv/bin/python tools/make_robot_schema.py`; a test fails if
+the committed file is stale.
 
 ### Test layers
 

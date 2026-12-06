@@ -1,7 +1,19 @@
 # Robot Description Format, `robot-description/0.1`
 
-> Status: 📋 **draft spec**. It will be implemented in Phase 1.5 Step 2, and
-> may change until then. Decision record: [ADR-0003](adr/0003-robot-description-format.md).
+> Status: ✅ **implemented** (Phase 1.5 Step 2): files load, are checked, and are
+> served by `GET /api/robots/{name}`. 🟡 The viewer and kinematics still use
+> the v4 code until Steps 3 and 4. Decision record:
+> [ADR-0003](adr/0003-robot-description-format.md).
+>
+> **Editor support:** the JSON Schema is
+> [`docs/schema/robot-description-0.1.json`](schema/robot-description-0.1.json).
+> In VS Code with the YAML extension, add
+> `# yaml-language-server: $schema=../docs/schema/robot-description-0.1.json`
+> as the first line of a robot file to get autocompletion and inline checks.
+>
+> **Examples:** [`robots/two_link_arm.yaml`](../robots/two_link_arm.yaml) (start
+> here), [`robots/scara.yaml`](../robots/scara.yaml),
+> [`robots/articulated.yaml`](../robots/articulated.yaml).
 
 One file describes one robot. The backend loads it, validates it, converts
 units to SI and serves it as JSON. The viewer, kinematics, simulator and
@@ -18,7 +30,8 @@ hardware layer all use the same loaded model.
   about fixed X, Y, Z, as in URDF.
 - **Child link frame:** this equals the joint frame after the joint moves, as
   in URDF.
-- **Names:** `snake_case` and unique within the file.
+- **Names:** `snake_case` and unique within their section (links, joints,
+  end effectors). The robot `name` must equal the file name without `.yaml`.
 
 ## 2. Top-level structure
 
@@ -35,6 +48,7 @@ joints:      [ <joint> ... ]         # required (may be empty for a static model
 end_effectors: [ <end_effector> ... ] # required: at least one for IK
 ik:          <ik block>              # optional
 collision:   <collision block>       # optional
+display:     <display block>         # optional UI hints (§8a)
 home:        { <joint_name>: <value> }  # optional; default 0 (or nearest in-limit value)
 ```
 
@@ -43,7 +57,8 @@ home:        { <joint_name>: <value> }  # optional; default 0 (or nearest in-lim
 ```yaml
 - name: link1
   visuals:                        # optional list of primitives
-    - shape: box                  # box | cylinder | sphere | hull | mesh
+    - name: "upper arm plate"     # optional label, shown in the UI and in collision reports
+      shape: box                  # box | cylinder | sphere | hull | mesh
       size: [0.35, 0.08, 0.08]    # box: x y z
       origin: {xyz: [0.175, 0, 0], rpy: [0, 0, 0]}
       material: arm
@@ -57,10 +72,13 @@ home:        { <joint_name>: <value> }  # optional; default 0 (or nearest in-lim
 | `shape` | Fields | Notes |
 |---|---|---|
 | `box` | `size: [x, y, z]` | Centred on its origin |
-| `cylinder` | `radius`, `length` (or `radius_top`, `radius_bottom`) | Axis along local **Z** (unlike Three.js, which uses Y; the viewer converts) |
+| `cylinder` | `radius`, `length` (or `radius_top`, `radius_bottom`); optional `radius_inner`, `segments` | Axis along local **Z**, centred on its origin (unlike Three.js, which uses Y; the viewer converts). `radius_top` is at +Z. `radius_inner` makes a hollow tube. `segments` is a viewer hint only (e.g. 6 for a hex bolt) |
 | `sphere` | `radius` | |
-| `hull` | `r1`, `r2`, `length`, `thickness` | 2D convex hull of a circle r1 at the origin and a circle r2 at +X·length, extruded along Z. The rounded link-plate shape from v4 |
-| `mesh` | `uri: meshes/x.glb`, `scale` | 🔮 Phase 6 (CAD/GLB). Collision uses its convex hull |
+| `hull` | `r1`, `r2`, `length`, `thickness`; optional `holes: [{center: [x, y], radius}]` | 2D convex hull of a circle r1 at the origin and a circle r2 at +X·length, extruded along Z (centred). The rounded link-plate shape from v4. Holes go straight through |
+| `mesh` | `uri: meshes/x.glb`, `scale` | 🔮 Phase 6 (CAD/GLB). The loader rejects it until then. Collision will use its convex hull |
+
+Bare numbers are metres. Any length may also be written as a string, e.g.
+`length: "300mm"`, and any `rpy` angle as e.g. `"90deg"`.
 
 ## 4. Joints
 
@@ -147,13 +165,27 @@ robot can run on different hardware. See [HARDWARE_ABSTRACTION.md](HARDWARE_ABST
 
 ```yaml
 collision:
+  ignore_adjacent: true       # default: skip pairs of links joined directly by a joint
   ignore_pairs:               # in addition to the defaults
     - [link1, link3]
   floor: true                 # check against the z = 0 plane
 ```
 
-**Defaults:** pairs of links connected directly by a joint are ignored, and so
-are shapes within the same link (this matches v4's "different body" rule).
+**Defaults:** shapes within the same link are never checked against each
+other. Pairs of links connected directly by a joint are skipped too, unless
+`ignore_adjacent: false`. v4 checked *every* pair of different links,
+adjacent ones included, so the two converted v4 robots set
+`ignore_adjacent: false` to keep its results.
+
+## 8a. Display block
+
+UI hints only; kinematics never reads them.
+
+```yaml
+display:
+  target_range: {x: [-0.6, 0.6], y: [-0.6, 0.6], z: [0.10, 0.20]}   # IK target slider ranges
+  default_target: [0.35, 0.20, 0.15]                                # where the target starts
+```
 
 ## 9. Complete example: two-link planar arm with a Z stroke
 
@@ -202,9 +234,10 @@ ik:
 home: {q1: 0, q2: 0, q3: "150mm"}
 ```
 
-The real `robots/scara.yaml` and `robots/articulated.yaml` are converted from
-v4's `ROBOT_GEOMETRY` and mesh builders in Phase 1.5 Step 2. See
-[PLAN-phase-1.5.md](PLAN-phase-1.5.md).
+The real `robots/scara.yaml` and `robots/articulated.yaml` were converted from
+v4's `ROBOT_GEOMETRY` and mesh builders in Phase 1.5 Step 2:
+`backend/tests/test_robot_conversion.py` checks every part, joint frame and
+TCP against the v4 baselines after the Y-up → Z-up conversion.
 
 ## 10. Loaded model served to the frontend
 
@@ -215,11 +248,25 @@ defaults filled in, plus derived fields:
 {
   "schema": "robot-description/0.1",
   "name": "mini_scara",
+  "title": "Mini SCARA (example)",
   "joint_order": ["q1", "q2", "q3"],
-  "links": [...], "joints": [...], "end_effectors": [...],
+  "materials": {...}, "links": [...], "joints": [...], "end_effectors": [...],
+  "ik": {...}, "collision": {...}, "display": {...},
   "home": [0.0, 0.0, 0.15]
 }
 ```
+
+In the served form:
+
+- Every shape is `{shape, params, origin, name, material, collide}`, with the
+  shape fields in `params` (a cylinder always has `radius_top` and
+  `radius_bottom`).
+- Every joint has `limits` (`lower`, `upper`, `velocity`, `acceleration`,
+  `null` when absent), a unit-length `axis`, a `label` (its `display.label`
+  or its name) and a `display_unit`.
+- `home` is a list in `joint_order`.
+
+Loader code: `backend/src/robotic_simulator/model/`.
 
 ## 11. Validation errors
 
@@ -227,9 +274,15 @@ The loader reports every problem with its file path, YAML line and a fix
 hint. For example:
 
 ```
+robots/mini_scara.yaml:30: joint 'q2': limits.lower (-140deg) > limits.upper (-150deg)
 robots/mini_scara.yaml:31: joint 'q3': child 'quil' is not a link (did you mean 'quill'?)
-robots/mini_scara.yaml:24: joint 'q2': limits.lower (-140deg) > limits.upper (-150deg)
+robots/mini_scara.yaml:42: home.q3: '150deg' is an angle, but a length is needed here, like 0.15 or "150mm"
 ```
+
+All problems in a file are reported at once, in line order. The list of
+checks is in `backend/tests/test_model_loader.py`: unknown fields and
+shapes, wrong units, broken references, tree errors (two parents, loops,
+unconnected links), limits, home values and more.
 
 Beginner-friendly errors are a requirement, not a nice-to-have.
 

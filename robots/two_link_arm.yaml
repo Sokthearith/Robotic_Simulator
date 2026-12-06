@@ -1,0 +1,76 @@
+# A two-link planar arm: the smallest useful robot. Start here!
+#
+# Copy this file to robots/<your_robot>.yaml, change "name:" to match the new
+# file name, and edit. The backend re-reads a robot file every time it is
+# requested, so there is no need to restart it.
+# Full format: docs/ROBOT_DESCRIPTION.md
+#
+# Conventions: Z points up. Plain numbers are metres and radians; you can
+# also write units, like "150mm" or "90deg".
+schema: robot-description/0.1
+name: two_link_arm
+title: "Two-Link Planar Arm"
+description: "Beginner example: two joints that turn about vertical axes, like a desk lamp seen from above."
+base_link: base                    # the part bolted to the table
+
+materials:
+  base: {color: "#475569", roughness: 0.6}
+  arm:  {color: "#06b6d4", roughness: 0.35, metalness: 0.3}
+  pin:  {color: "#e2e8f0", roughness: 0.2, metalness: 0.9}
+
+# Links are the rigid parts. Each "visual" is a simple shape placed in the
+# link's own frame (its origin is where the joint that moves it sits).
+links:
+  - name: base
+    visuals:
+      - {name: pedestal, shape: cylinder, radius: 0.06, length: 0.10, origin: {xyz: [0, 0, 0.05]}, material: base}
+      - {name: foot, shape: box, size: [0.20, 0.20, 0.02], origin: {xyz: [0, 0, 0.01]}, material: base}
+
+  - name: upper_link
+    visuals:
+      # A hull is a rounded plate: circle r1 at the joint, circle r2 at +X·length.
+      - {name: upper plate, shape: hull, r1: 0.04, r2: 0.03, length: "300mm", thickness: 0.03, material: arm}
+
+  - name: fore_link
+    visuals:
+      - {name: fore plate, shape: hull, r1: 0.03, r2: 0.025, length: "250mm", thickness: 0.025, material: arm}
+      - {name: elbow pin, shape: cylinder, radius: 0.012, length: 0.05, material: pin, collide: false}
+
+# Joints connect a parent link to a child link and say how the child moves.
+# The order of the moving joints here is the order of the joint sliders.
+joints:
+  - name: shoulder
+    type: revolute                 # turns about "axis"
+    parent: base
+    child: upper_link
+    origin: {xyz: [0, 0, 0.12]}    # on top of the pedestal
+    axis: [0, 0, 1]                # vertical
+    limits: {lower: "-150deg", upper: "150deg", velocity: "120deg/s"}
+    display: {label: "Shoulder", unit: deg}
+
+  - name: elbow
+    type: revolute
+    parent: upper_link
+    child: fore_link
+    origin: {xyz: ["300mm", 0, 0.03]}   # end of the upper link, one plate higher
+    axis: [0, 0, 1]
+    limits: {lower: "-150deg", upper: "150deg", velocity: "180deg/s"}
+    display: {label: "Elbow", unit: deg}
+
+# The point you steer with inverse kinematics (the "tool centre point").
+end_effectors:
+  - name: tip
+    parent: fore_link
+    origin: {xyz: ["250mm", 0, 0]}
+
+ik:
+  solver: dls                      # generic solver; works for any arm
+  orientation: none                # only the tip position matters
+
+display:
+  target_range: {x: [-0.6, 0.6], y: [-0.6, 0.6], z: [0.10, 0.20]}
+  default_target: [0.35, 0.20, 0.15]
+
+home:
+  shoulder: 0
+  elbow: "45deg"

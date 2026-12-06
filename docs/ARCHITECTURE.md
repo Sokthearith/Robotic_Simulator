@@ -82,13 +82,13 @@ abstraction.
 
 | Module | Owns | Inputs → Outputs | Depends on | Tested by | Protocol / HAL impact | Status |
 |---|---|---|---|---|---|---|
-| `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | 📋 Phase 1.5 |
+| `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | ✅ Phase 1.5 Step 2 |
 | `kinematics.fk` | Forward kinematics | `RobotModel`, joint vector → transform per link, per end effector | `model`, `math3d` | Golden values from v4; property tests | None | 📋 (v4 has robot-specific FK) |
 | `kinematics.ik` | IK solvers | model, target, seed, options → `IKResult` | `fk`, Jacobian | IK→FK round trip; v4 path baselines | None | 📋 (v4 has robot-specific IK) |
 | `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
 | `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | 📋 Phase 1.5 (sim), Phase 3 (hw) |
 | `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | 📋 Phase 1.5 |
-| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 FastAPI serving the v4 REST endpoints (Step 1); WebSocket in Step 5 |
+| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | 🟡 FastAPI serving the v4 REST endpoints (Step 1) and `GET /api/robots[/{name}]` (Step 2); WebSocket in Step 5 |
 | `hardware.transports` | Byte streams: serial, TCP, loopback | bytes ↔ bytes | pyserial | Loopback tests | Transport only | 📋 Phase 2 |
 | `hardware.protocol` | Framing, CRC, versioning, codec | bytes ↔ typed messages | — | Codec fuzz tests | **Defines the protocol** | 📋 Phase 2 |
 | `hardware.devices` | `DeviceClient`: handshake, requests, ACKs, telemetry, `FakeDevice` | messages ↔ device state | protocol, transports | Against `FakeDevice` | Uses the protocol | 📋 Phase 2 |
