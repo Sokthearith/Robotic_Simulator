@@ -258,6 +258,45 @@ async def test_a_lost_part_is_recovered_by_the_retry(link: Any) -> None:
     await client.close()
 
 
+async def test_each_part_restarts_the_ack_timeout(link: Any) -> None:
+    # Over a slow link a long reply takes longer than one ACK timeout, but
+    # no gap between its lines does (DEVICE_PROTOCOL §5): no retry.
+    host, device = link
+
+    def slow(m: Message, s: int) -> None:
+        parts = six_channels(m, s, device.seq)
+
+        async def trickle() -> None:
+            for part in parts:
+                await asyncio.sleep(0.06)  # 3 parts: 180 ms in all, each gap < 100 ms
+                await device.push(part)
+
+        asyncio.ensure_future(trickle())
+
+    device.replies["GET_CAPABILITIES"] = slow
+    client = await connected(host)
+    assert device.types().count("GET_CAPABILITIES") == 1
+    assert client.stats["retries"] == 0 and client.stats["timeouts"] == 0
+    assert client.link == "ok"
+    assert len(client.info.capabilities.channels) == 6  # type: ignore[union-attr]
+    await client.close()
+
+
+async def test_a_part_does_not_extend_the_wait_forever(link: Any) -> None:
+    # The first part arrives, then nothing: the timeout runs from that part.
+    host, device = link
+
+    def stalls(m: Message, s: int) -> list[Capabilities]:
+        return six_channels(m, s, device.seq)[:1]
+
+    device.replies["GET_CAPABILITIES"] = stalls
+    client = DeviceClient(host, retries=0)
+    t0 = time.perf_counter()
+    with pytest.raises(RequestTimeout):
+        await client.connect()
+    assert 0.08 <= time.perf_counter() - t0 <= 0.15
+
+
 # ---------------------------------------------------------------------------
 # Requests, timeouts, retries
 # ---------------------------------------------------------------------------

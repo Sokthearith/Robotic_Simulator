@@ -5,7 +5,8 @@ behaviour of docs/DEVICE_PROTOCOL.md for one board:
 
 - **Handshake** (``connect``): ``HELLO`` → ``HELLO_ACK``, then
   ``GET_CAPABILITIES`` → ``CAPABILITIES``. A reply in several parts
-  (``more: true`` on all but the last, ADR-0009) is merged into one. A board that speaks another
+  (``more: true`` on all but the last, ADR-0009) is merged into one, and
+  each part restarts the ACK timeout. A board that speaks another
   protocol version fails the handshake with ``ProtocolMismatch`` and the
   link is closed (§5 "Version mismatch").
 - **Requests** (``request``): every message gets the next sequence number
@@ -117,6 +118,8 @@ class _Pending:
     future: asyncio.Future[Message]
     parts: list[Message] = field(default_factory=list)
     """Earlier replies with ``more: true`` (ADR-0009), merged into the last one."""
+    last_part: float = float("-inf")
+    """When the latest of ``parts`` arrived: each part restarts the ACK timeout (§5)."""
 
 
 def _merge(parts: list[Message], last: Message) -> Message:
@@ -313,9 +316,8 @@ class DeviceClient:
                     self.stats["retries"] += 1
                 sent_at = self._clock()
                 self._enqueue(line, urgent)
-                try:
-                    reply = await asyncio.wait_for(asyncio.shield(future), self.ack_timeout)
-                except TimeoutError:
+                reply = await self._await_reply(future, self._pending[message.s], sent_at)
+                if reply is None:
                     self.stats["timeouts"] += 1
                     self._trouble()
                     continue
@@ -333,6 +335,24 @@ class DeviceClient:
             self._pending.pop(message.s, None)
             if not future.done():
                 future.cancel()
+
+    async def _await_reply(
+        self, future: asyncio.Future[Message], pending: _Pending, sent_at: float
+    ) -> Message | None:
+        """The reply, or None after ``ack_timeout`` with nothing new.
+
+        A reply in parts (ADR-0009) restarts the timeout with each part, so a
+        long reply over a slow link isn't cut off while it is still arriving.
+        """
+        start = sent_at
+        while True:
+            remaining = start + self.ack_timeout - self._clock()
+            try:
+                return await asyncio.wait_for(asyncio.shield(future), max(remaining, 0.0))
+            except TimeoutError:
+                if pending.last_part <= start:
+                    return None
+                start = pending.last_part
 
     def _enqueue(self, line: bytes, urgent: bool = False) -> None:
         if self._closed:
@@ -429,6 +449,7 @@ class DeviceClient:
             if pending is not None and not pending.future.done():
                 if getattr(message, "more", None):
                     pending.parts.append(message)
+                    pending.last_part = self._clock()
                 else:
                     pending.future.set_result(_merge(pending.parts, message))
                 return
