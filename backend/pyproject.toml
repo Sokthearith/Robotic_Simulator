@@ -11,6 +11,8 @@ dependencies = [
     "fastapi>=0.115",
     "numpy>=1.26",
     "pydantic>=2.7",
+    "pyserial>=3.5",
+    "pyserial-asyncio-fast>=0.14",
     "pyyaml>=6.0",
     "uvicorn[standard]>=0.30",
 ]
@@ -19,6 +21,7 @@ dependencies = [
 dev = [
     "httpx2>=2.0",
     "pytest>=8",
+    "pytest-asyncio>=0.24",
     "ruff>=0.6",
 ]
 
@@ -39,3 +42,6 @@ artifacts = ["src/robotic_simulator/web/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Serial and device I/O are asyncio (ADR-0008): `async def` tests run without a marker.
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
