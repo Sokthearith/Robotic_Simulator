@@ -167,3 +167,47 @@ def test_real_fk_end_to_end() -> None:
         assert res["links"]["base"] == pytest.approx(
             [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
         )
+
+
+@pytest.mark.parametrize(
+    ("robot", "solver"),
+    [("articulated", "dls"), ("scara", "scara_analytic"), ("two_link_arm", "dls")],
+)
+def test_real_ik_end_to_end(robot: str, solver: str) -> None:
+    """ik.solve with the real solvers: the reply, then a move that ends on the target."""
+    catalog = RobotCatalog(ROBOTS)
+    target = list(catalog.load(robot).display.default_target)
+    with TestClient(create_app(web_dir=None)).websocket_connect("/ws") as ws:
+        send(ws, type="session.load_robot", name=robot)
+        ws.receive_json(), ws.receive_json()
+        send(ws, type="ik.solve", id="ik", target={"xyz": target})
+        res = ws.receive_json()
+        assert res["type"] == "ik.result", res
+        assert (res["re"], res["ok"], res["solver"], res["clamped"]) == ("ik", True, solver, False)
+        assert res["error_m"] < 1e-4
+        while not (st := ws.receive_json())["q"] == pytest.approx(res["q"]) or any(st["qd"]):
+            assert st["type"] == "state"
+        ee = next(iter(st["ee"].values()))
+        assert ee == pytest.approx(target, abs=1e-4)
+
+        # Without apply, the robot stays put; the answer is still there.
+        send(ws, type="ik.solve", id="dry", target={"xyz": target}, apply=False)
+        assert ws.receive_json()["re"] == "dry"
+        send(ws, type="session.hello", id="ping", client="t", version="0")
+        assert ws.receive_json()["type"] == "session.welcome"
+
+
+def test_a_solver_that_does_not_fit_the_robot_is_ik_unavailable(tmp_path: Path) -> None:
+    text = (ROBOTS / "two_link_arm.yaml").read_text(encoding="utf-8")
+    (tmp_path / "two_link_arm.yaml").write_text(
+        text.replace("solver: dls", "solver: scara_analytic")
+    )
+    with TestClient(create_app(web_dir=None, robots_dir=tmp_path)).websocket_connect("/ws") as ws:
+        send(ws, type="session.load_robot", name="two_link_arm")
+        loaded = ws.receive_json()
+        assert loaded["type"] == "session.robot_loaded", loaded
+        ws.receive_json()
+        send(ws, type="ik.solve", id="ik", target={"xyz": [0.35, 0.2, 0.15]})
+        err = ws.receive_json()
+        assert (err["type"], err["code"], err["re"]) == ("error", "IK_UNAVAILABLE", "ik")
+        assert "scara" in err["message"].lower()

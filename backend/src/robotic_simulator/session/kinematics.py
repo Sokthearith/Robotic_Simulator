@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from robotic_simulator.kinematics.fk import forward_kinematics
+from robotic_simulator.kinematics.ik import IkError, solve_ik
 from robotic_simulator.model.robot import RobotModel
 
 Vec3 = tuple[float, float, float]
@@ -71,10 +72,6 @@ class DefaultKinematics:
         ee: str,
         target_rpy: Vec3 | None = None,
     ) -> Any:
-        try:
-            from robotic_simulator.kinematics.ik import IkError, solve_ik
-        except ModuleNotFoundError as exc:  # until Phase 1.5 Step 4 lands
-            raise KinematicsUnavailable("inverse kinematics is not available yet") from exc
         try:
             return solve_ik(model, target_xyz, seed, ee=ee, target_rpy=target_rpy)
         except IkError as exc:
