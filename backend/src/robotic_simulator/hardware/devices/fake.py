@@ -16,6 +16,14 @@ end-to-end test. The first line on stdout is the port to open::
 
     python -m robotic_simulator.hardware.devices.fake --pty
 
+On that command line, stdin takes the test hooks, one command per line, and
+each gets one reply line on stdout (``ok …`` or ``error: …``)::
+
+    fault FOLLOWING_ERROR 0     (or ENCODER, LIMIT, OVERCURRENT, …; "all" for every channel)
+    estop on                    (estop off releases it; the host still has to CLEAR_FAULT)
+    stall 1                     (stall 1 off)
+    status
+
 What it simulates, per channel: a motor under position or velocity control.
 A trajectory limited by the channel's ``limits.vel`` and ``limits.acc``, and
 the motor following it with a first-order lag (``LAG_S``). Telemetry comes at
@@ -70,6 +78,7 @@ import asyncio
 import contextlib
 import math
 import sys
+import threading
 import time
 from collections import Counter, deque
 from collections.abc import Collection
@@ -837,16 +846,88 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+COMMANDS_HELP = (
+    "commands: fault <CODE> [<ch>|all] · estop on|off · stall <ch> [on|off] · status · help"
+)
+
+
+def run_command(device: FakeDevice, line: str) -> str | None:
+    """Run one command-line hook (see ``COMMANDS_HELP``); return the reply line.
+
+    Replies start with ``ok`` or ``error:``, so a test can wait for them.
+    Empty lines get no reply.
+    """
+    words = line.split()
+    if not words:
+        return None
+    cmd, args = words[0].lower(), words[1:]
+    try:
+        if cmd == "fault" and 1 <= len(args) <= 2:
+            code = args[0].upper()
+            where = args[1].lower() if len(args) == 2 else "0"
+            ch = None if where == "all" else _channel_arg(device, where)
+            device.inject_fault(code, ch)
+            return f"ok fault {code} {'all' if ch is None else f'ch {ch}'}"
+        if cmd == "estop" and len(args) == 1 and args[0].lower() in ("on", "off"):
+            device.set_estop(args[0].lower() == "on")
+            return f"ok estop {args[0].lower()}"
+        if cmd == "stall" and 1 <= len(args) <= 2:
+            ch = _channel_arg(device, args[0])
+            on = len(args) == 1 or args[1].lower() == "on"
+            device.stall(ch, on)
+            return f"ok stall ch {ch} {'on' if on else 'off'}"
+        if cmd == "status" and not args:
+            channels = " ".join(
+                f"ch{c.ch}={'enabled' if c.enabled else 'disabled'}"
+                + (f",{c.fault}" if c.fault else "")
+                for c in device.channels
+            )
+            return f"ok estop={'on' if device._estop else 'off'} {channels}"
+        if cmd == "help":
+            return f"ok {COMMANDS_HELP}"
+    except ValueError as exc:
+        return f"error: {exc}"
+    return f"error: unknown command {line.strip()!r}; {COMMANDS_HELP}"
+
+
+def _channel_arg(device: FakeDevice, text: str) -> int:
+    if not text.isdigit() or int(text) >= len(device.channels):
+        raise ValueError(f"no channel {text}: this device has {len(device.channels)}")
+    return int(text)
+
+
+async def _command_loop(device: FakeDevice) -> None:
+    """Run commands from stdin, one per line; replies go to stdout."""
+    loop = asyncio.get_running_loop()
+    lines: asyncio.Queue[str | None] = asyncio.Queue()
+
+    def read() -> None:  # a daemon thread: a blocked readline never holds up Ctrl-C
+        for text in sys.stdin:
+            loop.call_soon_threadsafe(lines.put_nowait, text)
+        loop.call_soon_threadsafe(lines.put_nowait, None)
+
+    threading.Thread(target=read, name="fake-device stdin", daemon=True).start()
+    while (text := await lines.get()) is not None:
+        reply = run_command(device, text)
+        if reply is not None:
+            print(reply, flush=True)
+
+
 async def _serve_pty(args: argparse.Namespace) -> None:
     end = await open_pty()
     device = FakeDevice(end, channels=args.channels, watchdog_ms=args.watchdog_ms)
     print(end.port, flush=True)
     print(
-        f"FakeDevice ({args.channels} channels) on {end.port}. Open that port; Ctrl-C to stop.",
+        f"FakeDevice ({args.channels} channels) on {end.port}. Open that port; Ctrl-C to stop.\n"
+        f"Test hooks on stdin, {COMMANDS_HELP}",
         file=sys.stderr,
         flush=True,
     )
-    await device.run()
+    commands = asyncio.create_task(_command_loop(device))
+    try:
+        await device.run()
+    finally:
+        commands.cancel()
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -22,6 +22,7 @@ from robotic_simulator.hardware.devices.fake import (
     NOT_ENABLED,
     STOPPED,
     FakeDevice,
+    run_command,
     start_fake_device,
 )
 from robotic_simulator.hardware.protocol import messages as m
@@ -639,3 +640,68 @@ def test_math_is_finite_in_every_telemetry_value() -> None:
         c.step(0.001, 0.5)
         assert all(math.isfinite(c.value(f)) for f in ("pos", "vel", "cur", "err", "out"))
     assert c.pos == pytest.approx(2.5, abs=1e-6)
+
+
+# --------------------------------------------------------------------------
+# Command-line test hooks (stdin), for the Playwright hardware test
+async def test_commands_inject_faults_and_the_estop(rig) -> None:
+    host, device = rig
+    await enable(host)
+    assert run_command(device, "fault ENCODER 1") == "ok fault ENCODER ch 1"
+    _, fault = await host.wait(lambda r: isinstance(r, m.Fault))
+    assert (fault.ch, fault.code) == (1, "ENCODER")
+    assert run_command(device, "status") == "ok estop=off ch0=enabled ch1=disabled,ENCODER"
+    assert run_command(device, "estop on") == "ok estop on"
+    await host.wait(lambda r: isinstance(r, m.Fault) and r.code == "ESTOP")
+    assert run_command(device, "estop off") == "ok estop off"
+    assert run_command(device, "fault following_error all") == "ok fault FOLLOWING_ERROR all"
+    assert run_command(device, "stall 0") == "ok stall ch 0 on"
+    assert device.channels[0].stalled
+    assert run_command(device, "stall 0 off") == "ok stall ch 0 off"
+    assert run_command(device, "  ") is None
+
+
+@pytest.mark.parametrize(
+    ("line", "error"),
+    [
+        ("fault ESTOP", "use set_estop"),
+        ("fault BOGUS", "inject_fault takes one of"),
+        ("fault ENCODER 5", "no channel 5"),
+        ("stall x", "no channel x"),
+        ("estop maybe", "unknown command"),
+        ("dance", "unknown command"),
+    ],
+)
+async def test_bad_commands_answer_an_error(rig, line: str, error: str) -> None:
+    _, device = rig
+    reply = run_command(device, line)
+    assert reply is not None and reply.startswith("error:") and error in reply
+
+
+@needs_pty
+async def test_the_command_line_takes_hooks_on_stdin() -> None:
+    command = [sys.executable, "-m", "robotic_simulator.hardware.devices.fake", "--pty"]
+    with subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as proc:
+        assert proc.stdin is not None and proc.stdout is not None
+        try:
+            port = (await asyncio.wait_for(asyncio.to_thread(proc.stdout.readline), 10)).strip()
+            host = Host(await SerialTransport.open(port))
+            try:
+                await host.request(m.Hello, host="test", protocols=[0], timeout=2.0)
+                proc.stdin.write("fault ENCODER 1\n")
+                proc.stdin.flush()
+                reply = await asyncio.wait_for(asyncio.to_thread(proc.stdout.readline), 5)
+                assert reply.strip() == "ok fault ENCODER ch 1"
+                _, fault = await host.wait(lambda r: isinstance(r, m.Fault), timeout=2.0)
+                assert (fault.ch, fault.code) == (1, "ENCODER")
+            finally:
+                await host.close()
+        finally:
+            proc.terminate()
+            proc.communicate(timeout=5)

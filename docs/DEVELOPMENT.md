@@ -92,6 +92,18 @@ This runs a FakeDevice on a pseudo-terminal and prints its serial port path
 as the first line. Options: `--channels` (default 2) and `--watchdog-ms`
 (default 250).
 
+While it runs, type test hooks on its stdin, one per line. Each gets one
+reply line on stdout, `ok …` or `error: …`, so a script (or the Playwright
+hardware test) can wait for it:
+
+| Command | Does |
+|---|---|
+| `fault <CODE> [<ch>\|all]` | Raises a fault as the hardware would: `FOLLOWING_ERROR`, `ENCODER`, `LIMIT`, `OVERCURRENT`, `OVERTEMP` or `UNDERVOLTAGE`, on channel 0 by default |
+| `estop on` / `estop off` | Presses or releases the E-stop input. After `off`, the fault stays latched until the app clears it |
+| `stall <ch> [on\|off]` | Blocks a motor, so a following error builds up once it moves |
+| `status` | Prints the E-stop state and each channel's state and fault |
+| `help` | Lists the commands |
+
 ## Test
 
 | What | Command |
