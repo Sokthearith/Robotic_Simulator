@@ -130,7 +130,7 @@ backend, `split_capabilities` and `CapabilitiesCollector`
 | ACK timeout | 100 ms over serial, 300 ms over Wi-Fi. For a multi-line `CAPABILITIES` it restarts with each line |
 | Retries | 2, only for idempotent messages (`CONFIGURE_JOINT`, `SET_*`, `GET_*`, `STOP`) |
 | Streaming setpoints | `SET_POSITION` at 50–200 Hz may run with `ack: false`. Loss is detected through telemetry. |
-| Watchdog | Armed by the first valid message. No valid message (a `HEARTBEAT` counts) within `watchdog_ms` → each enabled channel performs its `stop_mode`, the device reports `FAULT WATCHDOG` **once** and turns telemetry off. The next valid message re-arms it |
+| Watchdog | Armed by the first valid message. No valid message (a `HEARTBEAT` counts) within `watchdog_ms` → each enabled channel performs its `stop_mode` and latches `WATCHDOG` (§6), the device reports `FAULT WATCHDOG` **once** and turns telemetry off. The next valid message re-arms the watchdog; motion needs `CLEAR_FAULT` and `ENABLE` |
 | Heartbeat | The host sends one every `watchdog_ms / 3` when no other traffic |
 | STOP priority | The device processes `STOP` before any queued message. Motion messages for the stopped channels (`SET_POSITION`, `SET_VELOCITY`, `ENABLE`) that were queued before it are discarded and answered `NACK STOPPED`, since carrying them out would restart the motion |
 | Version mismatch | The device replies `NACK UNSUPPORTED_VERSION` to unknown `v`; the host disconnects with a clear message |
@@ -142,7 +142,7 @@ backend, `split_capabilities` and `CapabilitiesCollector`
 
 | Code | Meaning | Device action |
 |---|---|---|
-| `WATCHDOG` | Link silent too long | stop_mode |
+| `WATCHDOG` | Link silent too long | stop_mode on each enabled channel, latch (SAFETY.md rules 1 and 4: a lost link must not resume motion by itself) |
 | `LIMIT` | Position or velocity outside configured limits | decel stop, latch |
 | `FOLLOWING_ERROR` | Tracking error above threshold (stall or collision) | disable, latch |
 | `ENCODER` | Encoder lost, implausible jump, or magnet missing | disable, latch |
