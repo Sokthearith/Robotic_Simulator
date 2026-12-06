@@ -1,7 +1,10 @@
 # 📡 Device Protocol (backend ↔ microcontroller)
 
-> Status: 📋 **draft for Phase 2–3**. The framing is
-> [ADR-0007](adr/0007-device-protocol-v0-framing.md) (Proposed). Message
+> Status: 🟡 **v0 codec implemented** (Phase 2, P2-T1):
+> `backend/src/robotic_simulator/hardware/protocol/` encodes and decodes every
+> message below and checks the examples on this page. The device client,
+> FakeDevice and firmware follow in Phase 2–3. The framing is
+> [ADR-0007](adr/0007-device-protocol-v0-framing.md) (Accepted). Message
 > semantics are independent of the encoding, so a binary v1 can be added
 > without changing them.
 
@@ -20,7 +23,7 @@ implements behaviour. Each layer can be swapped without touching the others.
 ## 2. v0 framing: JSON line + CRC
 
 ```
-{"v":0,"s":17,"t":"SET_POSITION","ch":0,"pos":1.5708}*7A3C\n
+{"v":0,"s":17,"t":"SET_POSITION","ch":0,"pos":1.5708}*73F9\n
 └──────────────────── JSON payload ──────────────────┘ └CRC┘
 ```
 
@@ -31,6 +34,14 @@ implements behaviour. Each layer can be swapped without touching the others.
   timeout and retries.
 - Lines starting with `#` are **debug logs** from the device. They are shown
   in the backend log and never parsed as messages.
+- **Receiving:** a `\r`
+  before the `\n` is accepted (Arduino `println`). CRC digits must be
+  uppercase, so even a flipped case bit is caught. Unknown fields,
+  duplicate keys, `NaN` and infinity are rejected, and so are wrong JSON
+  types: `"pos":"1.5"`, `"ch":true` and `"v":0.0` are errors (an integer is
+  fine where a number is expected). Every dropped line is
+  counted by reason (`framing`, `too_long`, `encoding`, `crc`, `json`,
+  `version`, `unknown_type`, `invalid`).
 
 ### Common fields
 
@@ -58,10 +69,10 @@ The backend's mapping converts joint values to actuator values
 | `GET_STATUS` | — | `STATUS` |
 | `CONFIGURE_JOINT` | `ch`, `motor: {...}`, `encoder: {...}`, `limits: {min, max, vel, acc}`, `pid?: {kp, ki, kd, i_max}`, `stop_mode` | `ACK` / `NACK` |
 | `ENABLE` / `DISABLE` | `ch?` (all if omitted) | `ACK` / `NACK` |
-| `SET_POSITION` | `ch`, `pos`, `vel_max?` | `ACK` (optional, see §5) |
-| `SET_VELOCITY` | `ch`, `vel` | `ACK` (optional) |
+| `SET_POSITION` | `ch`, `pos`, `vel_max?`, `ack?` | `ACK`, unless `ack: false` (see §5) |
+| `SET_VELOCITY` | `ch`, `vel`, `ack?` | `ACK`, unless `ack: false` |
 | `GET_FEEDBACK` | `ch?` | `FEEDBACK` |
-| `SET_TELEMETRY` | `rate_hz`, `fields: ["pos","vel","cur","err","out"]` | `ACK` |
+| `SET_TELEMETRY` | `rate_hz` (0 = off), `fields: ["pos","vel","cur","err","out"]` | `ACK` |
 | `HEARTBEAT` | — | none (resets the watchdog) |
 | `STOP` | `ch?`, `mode: "decel" \| "hold" \| "disable"` | `ACK` (always processed first) |
 | `CLEAR_FAULT` | `ch?` | `ACK` / `NACK` |
@@ -75,7 +86,7 @@ The backend's mapping converts joint values to actuator values
 | `CAPABILITIES` | See §4 |
 | `STATUS` | `state: "idle" \| "enabled" \| "fault" \| "estop"`, `channels: [{enabled, fault?, homed}]`, `uptime_ms`, `vbus?` |
 | `ACK` / `NACK` | `re`; NACK adds `code`, `msg` |
-| `FEEDBACK` | `ch`, `pos`, `vel`, `cur?`, `t_us` |
+| `FEEDBACK` | `ch`, `pos`, `vel`, `cur?`, `t_us`; `re` when it answers `GET_FEEDBACK` |
 | `TELEMETRY` | `t_us`, `d: [[pos, vel, …], …]`, one row per channel in `SET_TELEMETRY` field order |
 | `FAULT` | `ch?`, `code`, `msg`. Sent immediately and unsolicited |
 
@@ -125,19 +136,21 @@ motion needs `ENABLE` again.
 ## 7. Example session
 
 ```
-→ {"v":0,"s":1,"t":"HELLO","host":"robotic_simulator 0.2","protocols":[0]}*1F2B
-← {"v":0,"s":1,"re":1,"t":"HELLO_ACK","device":"esp32-stepper","board":"custom-pcb-r1","fw":"0.3.1","protocol":0,"uid":"A4CF12","channels":1,"encodings":["json0"]}*9C01
-→ {"v":0,"s":2,"t":"GET_CAPABILITIES"}*44D0
+→ {"v":0,"s":1,"t":"HELLO","host":"robotic_simulator 0.2","protocols":[0]}*70AB
+← {"v":0,"s":1,"re":1,"t":"HELLO_ACK","device":"esp32-stepper","board":"custom-pcb-r1","fw":"0.3.1","protocol":0,"uid":"A4CF12","channels":1,"encodings":["json0"]}*BB0C
+→ {"v":0,"s":2,"t":"GET_CAPABILITIES"}*A384
 ← {"v":0,"s":2,"re":2,"t":"CAPABILITIES", ...}*...
-→ {"v":0,"s":3,"t":"CONFIGURE_JOINT","ch":0,"motor":{"type":"stepper_closed_loop","steps_per_rev":200,"microsteps":16},"encoder":{"type":"as5047_spi","cpr":16384},"limits":{"min":-6.28,"max":6.28,"vel":12.0,"acc":60.0},"stop_mode":"decel"}*...
-← {"v":0,"s":3,"re":3,"t":"ACK"}*...
-→ {"v":0,"s":4,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos","vel","err"]}*...
-→ {"v":0,"s":5,"t":"ENABLE"}*...
-→ {"v":0,"s":6,"t":"SET_POSITION","ch":0,"pos":1.5708}*...
-← {"v":0,"s":9,"t":"TELEMETRY","t_us":1203400,"d":[[1.2011,3.95,0.37]]}*...
+→ {"v":0,"s":3,"t":"CONFIGURE_JOINT","ch":0,"motor":{"type":"stepper_closed_loop","steps_per_rev":200,"microsteps":16},"encoder":{"type":"as5047_spi","cpr":16384},"limits":{"min":-6.28,"max":6.28,"vel":12.0,"acc":60.0},"stop_mode":"decel"}*103C
+← {"v":0,"s":3,"re":3,"t":"ACK"}*7122
+→ {"v":0,"s":4,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos","vel","err"]}*89F0
+→ {"v":0,"s":5,"t":"ENABLE"}*E140
+→ {"v":0,"s":6,"t":"SET_POSITION","ch":0,"pos":1.5708}*CEED
+← {"v":0,"s":9,"t":"TELEMETRY","t_us":1203400,"d":[[1.2011,3.95,0.37]]}*263B
 ```
 
-(The CRC values above are placeholders.)
+The CRCs are real: `backend/tests/test_protocol_json0.py` decodes every
+complete line on this page. The `CAPABILITIES` line is shortened; §4 has a
+full one.
 
 ## 8. v1 binary (🔮 future)
 
