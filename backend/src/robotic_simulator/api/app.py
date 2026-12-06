@@ -4,6 +4,8 @@
 - ``GET  /api/robots/{name}``  one loaded, SI-normalised robot model
 - ``WS   /ws``                 everything live: one ``RobotSession`` per connection
   (``api/ws.py``, messages in ``api/schemas.py``, docs/WEBSOCKET_API.md)
+  and one ``DeviceManager`` for the whole backend (``app.state.hardware``),
+  which stops every device when the app shuts down (SAFETY.md rule 5)
 - ``POST /api/report``         the browser self-test report (only with ``--report``)
 
 The v4 REST endpoints (``/api/config``, ``/api/ik``, ``/api/fk``) and their
@@ -13,6 +15,8 @@ shared, stateful engines were removed in the Phase 1.5 final integration.
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 
 from robotic_simulator import __version__
 from robotic_simulator.api.ws import create_ws_router
+from robotic_simulator.hardware.manager import DeviceManager
 from robotic_simulator.model import RobotCatalog, RobotDescriptionError
 from robotic_simulator.model.loader import did_you_mean
 
@@ -46,9 +51,18 @@ def create_app(
     report_path: str | None = None,
     web_dir: Path | None = WEB_DIR,
     robots_dir: Path | None = None,
+    hardware: DeviceManager | None = None,
 ) -> FastAPI:
     """Build the app. ``report_path`` enables ``POST /api/report`` (self-test)."""
-    app = FastAPI(title="Robotic Simulator", version=__version__)
+    devices = hardware if hardware is not None else DeviceManager()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        await devices.shutdown()  # STOP every device before the backend exits
+
+    app = FastAPI(title="Robotic Simulator", version=__version__, lifespan=lifespan)
+    app.state.hardware = devices
     catalog = RobotCatalog(robots_dir)
 
     async def read_json(request: Request) -> dict[str, Any]:
@@ -114,7 +128,7 @@ def create_app(
             return JSONResponse({"ok": True})
 
     # Before the static mount at "/", which would otherwise claim /ws.
-    app.include_router(create_ws_router(catalog))
+    app.include_router(create_ws_router(catalog, manager=devices))
 
     if web_dir is not None and (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")

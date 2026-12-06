@@ -7,6 +7,12 @@ can't disturb each other. Kinematics stays pure (``Kinematics``).
 ``handle`` takes one validated client message and returns the messages to
 send back, in order. It never touches the network, so it can be tested
 without a server; ``api/ws.py`` does the transport and the state stream.
+
+Every ``state`` carries the backend interference check at ``q``
+(``collision.check``, SAFETY.md rule 7). Hardware mode needs a connected
+device the session controls (``hardware_check``, set by ``api/ws.py`` from
+``session/hardware.py``). In Phase 2 nothing moves in hardware mode: motion
+requests answer ``NOT_AVAILABLE`` until Phase 3.
 """
 
 from __future__ import annotations
@@ -18,7 +24,10 @@ from collections.abc import Callable, Sequence
 from pydantic import BaseModel
 
 from robotic_simulator.api import schemas as s
+from robotic_simulator.collision import CollisionReport
+from robotic_simulator.collision import check as check_collision
 from robotic_simulator.joints import JointStateSource, SimulatedJoints
+from robotic_simulator.kinematics.fk import forward_kinematics
 from robotic_simulator.model import RobotCatalog, RobotDescriptionError, RobotModel
 from robotic_simulator.model.loader import did_you_mean
 from robotic_simulator.session.kinematics import (
@@ -65,6 +74,9 @@ class RobotSession:
         self._kin: Kinematics = kinematics or DefaultKinematics()
         self._clock = clock
         self._t0 = clock()
+        self.hardware_check: Callable[[], None] | None = None
+        """Raises ``SessionError`` unless hardware mode may be used; None: never."""
+        self._collision: tuple[RobotModel, tuple[float, ...], CollisionReport] | None = None
 
     # ---- state ----------------------------------------------------
 
@@ -86,7 +98,17 @@ class RobotSession:
             qd=list(js.qd),
             q_cmd=list(js.q_cmd),
             ee=ee,
+            collision=self._collision_at(self.model, tuple(js.q)),
         )
+
+    def _collision_at(self, model: RobotModel, q: tuple[float, ...]) -> s.CollisionState:
+        cached = self._collision
+        if cached is not None and cached[0] is model and cached[1] == q:
+            report = cached[2]
+        else:
+            report = check_collision(model, forward_kinematics(model, q))
+            self._collision = (model, q, report)
+        return s.CollisionState(ok=report.ok, pairs=[(p.a, p.b) for p in report.pairs])
 
     # ---- messages ------------------------------------------------------------
 
@@ -112,18 +134,20 @@ class RobotSession:
                 return self._load_robot(name, re)
             case s.SessionSetMode(mode=mode):
                 if mode == "hardware":
-                    raise SessionError(
-                        "HW_NOT_CONNECTED",
-                        "hardware mode needs a connected device",
-                        hint="Hardware support arrives in Phase 2-3; use simulation mode",
-                    )
+                    if self.hardware_check is None:
+                        raise SessionError(
+                            "HW_NOT_CONNECTED", "hardware isn't available in this server"
+                        )
+                    self.hardware_check()
                 self.mode = mode
                 return [s.SessionMode(re=re, mode=self.mode)]
             case s.JointsCommand(q=q):
+                self._simulation_only("joints.command")
                 model, source = self._robot()
                 source.command(self._joint_vector(model, q))
                 return self._with_state([])
             case s.JointsHome():
+                self._simulation_only("joints.home")
                 model, source = self._robot()
                 source.command(model.home)
                 return self._with_state([])
@@ -165,6 +189,8 @@ class RobotSession:
         return self._with_state([loaded])
 
     def _solve_ik(self, msg: s.IkSolve, re: str | None) -> list[BaseModel]:
+        if msg.apply:
+            self._simulation_only("ik.solve with apply")
         model, source = self._robot()
         if msg.target.rpy is not None and model.ik.orientation != "full":
             raise SessionError(
@@ -197,6 +223,14 @@ class RobotSession:
         return self._with_state([reply])
 
     # ---- helpers ---------------------------------------------------------------
+
+    def _simulation_only(self, what: str) -> None:
+        if self.mode == "hardware":
+            raise SessionError(
+                "NOT_AVAILABLE",
+                f"{what} doesn't move real hardware yet: that arrives in Phase 3",
+                hint="Switch to simulation mode to move the robot on screen",
+            )
 
     def _robot(self) -> tuple[RobotModel, JointStateSource]:
         if self.model is None or self.source is None:

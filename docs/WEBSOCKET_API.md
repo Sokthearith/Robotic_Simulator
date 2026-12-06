@@ -3,7 +3,9 @@
 > Status: ✅ `GET /api/robots` (Phase 1.5 Step 2) and ✅ `WS /ws` with the
 > session, simulation, kinematics and state messages of §1–4 (Phase 1.5
 > Step 5), except `path.*` (📋: the browser plays the robot file's
-> `display.paths` with `ik.solve`). Hardware messages (§5) are 📋 Phase 2–3.
+> `display.paths` with `ik.solve`). Hardware (§5): 🟡 Phase 2 has ports,
+> connect, mapping, STOP, faults, link status and telemetry; enabling and
+> motion are 📋 Phase 3 and answer `NOT_AVAILABLE`.
 > The app uses only these. The v4 REST endpoints (`GET /api/config`,
 > `POST /api/ik`, `POST /api/fk`) were removed in the Phase 1.5 final
 > integration; `POST /api/report` stays for the browser self-test. Types:
@@ -18,7 +20,7 @@ The backend listens on **`127.0.0.1:8000`** (localhost only).
 | `GET /api/robots` | ✅ List robot files: `[{name, title, description, joints, problems}]`. `joints` is the number of moving joints; a file that fails to load has `joints: null` and its error messages in `problems` |
 | `GET /api/robots/{name}` | ✅ One loaded, SI-normalized robot model ([format](ROBOT_DESCRIPTION.md#10-loaded-model-served-to-the-frontend)). `404 {detail, available}` for an unknown name, `422 {detail, problems}` for a file with errors |
 | `GET /api/health` | 📋 `{ok, version, protocol_versions}` |
-| `WS /ws` | ✅ Everything live: commands, state; later hardware and telemetry |
+| `WS /ws` | ✅ Everything live: commands, state, hardware and telemetry |
 
 ---
 
@@ -75,7 +77,7 @@ commands sent before the drop are not replayed (`frontend/src/api/ws.ts`).
 |---|---|---|
 | `session.hello` | `{client, version}` | `session.welcome {session_id, api_versions}`. Optional: other messages work without it |
 | `session.load_robot` | `{name}` | `session.robot_loaded {name, joint_order, home, end_effectors}`, then a `state` at home. The file is re-read on every load |
-| `session.set_mode` | `{mode: "simulation" \| "hardware"}` | `session.mode {mode}`. `hardware` answers `HW_NOT_CONNECTED` until Phase 2–3 |
+| `session.set_mode` | `{mode: "simulation" \| "hardware"}` | `session.mode {mode}`. `hardware` needs a connected device this session controls (it takes a free one): else `HW_NOT_CONNECTED` or `HW_BUSY`. In Phase 2 hardware mode moves nothing: `joints.command`, `joints.home` and `ik.solve` with `apply` answer `NOT_AVAILABLE` (§5) |
 
 ## 3. Simulation and kinematics
 
@@ -128,13 +130,18 @@ telemetry rate, throttled to 60 Hz for the UI.
 ```
 
 `t` is seconds since the session started. `ee` is the world position of each
-end effector at `q`. `collision` is 📋 Phase 2 (backend collision checks) and
-left out until then.
+end effector at `q`. `collision` is the backend interference check at `q`
+(`collision/`, [SAFETY.md](SAFETY.md) rule 7): `pairs` lists the parts that
+touch, by name, with `"floor"` for the floor.
 
 The viewer applies `q` to its scene graph. In hardware mode `q` is
 **measured** and `q_cmd` is **commanded** (drawn as the ghost robot).
 
-## 5. Hardware (📋 Phase 2–3)
+## 5. Hardware (🟡 Phase 2, motion 📋 Phase 3)
+
+One `DeviceManager` serves the whole backend
+([HARDWARE_ABSTRACTION.md §3](HARDWARE_ABSTRACTION.md)); each WebSocket
+session talks to it through `session/hardware.py`.
 
 ```mermaid
 sequenceDiagram
@@ -142,33 +149,55 @@ sequenceDiagram
     participant BE as Backend
     participant D as Device
     UI->>BE: hw.ports.list
-    BE-->>UI: hw.ports [{port:"/dev/ttyUSB0", description:"CP2102", vid_pid}]
+    BE-->>UI: hw.ports {ports:[{port:"/dev/ttyUSB0", description:"CP2102", vid_pid, hint}]}
     UI->>BE: hw.connect {transport:"serial", port, baud:921600}
-    BE->>D: HELLO
-    D-->>BE: HELLO_ACK {device, fw, protocol, channels}
-    BE->>D: GET_CAPABILITIES
-    D-->>BE: CAPABILITIES {...}
-    BE-->>UI: hw.device {id, info, capabilities, status:"connected"}
-    UI->>BE: hw.map {joint:"q1", device, channel:0, gear_ratio, ...}
-    UI->>BE: hw.enable {}
-    BE->>D: CONFIGURE_JOINT ×n, ENABLE
-    D-->>BE: TELEMETRY (50–200 Hz)
-    BE-->>UI: state {q measured} + hw.telemetry
+    BE->>D: HELLO, GET_CAPABILITIES, STOP (disable), GET_STATUS, SET_TELEMETRY
+    BE-->>UI: hw.device {device:"dev1", status:"connected", info, capabilities, control:"you"}
+    D-->>BE: TELEMETRY (50 Hz)
+    BE-->>UI: hw.telemetry, hw.status (every second)
+    UI->>BE: hw.map {joint:"q1", device:"dev1", channel:0, gear_ratio, direction, zero_offset}
+    BE-->>UI: hw.mapping {joints:[...]}
+    UI->>BE: hw.stop {}
+    BE->>D: STOP (ahead of everything queued)
+    BE-->>UI: hw.stopped {devices:["dev1"]}
 ```
 
-| Type | Payload | Notes |
+**Requests**
+
+| Type | Payload | Reply |
 |---|---|---|
-| `hw.ports.list` | `{}` | → `hw.ports` |
-| `hw.connect` | `{transport: "serial" \| "tcp" \| "fake", port?, baud?, host?}` | → `hw.device` or `error` |
-| `hw.disconnect` | `{device}` | The device is told to stop first |
-| `hw.map` | `{joint, device, channel, gear_ratio, direction, zero_offset}` | Stored in the hardware profile |
-| `hw.enable` / `hw.disable` | `{}` | Enable refuses while faults or unmapped joints exist |
-| `hw.stop` | `{}` | **Safe stop.** Highest priority, never queued behind other messages |
-| `hw.clear_fault` | `{device, channel?}` | |
-| `hw.jog` | `{joint, delta}` | Small test moves in the connect wizard |
-| `hw.telemetry` (s→c) | `{device, t, channels: [{pos, vel, cur?, err?, pid_out?}]}` | Advanced graphs |
-| `hw.fault` (s→c) | `{device, channel?, code, message}` | Shown as the fault banner |
-| `hw.status` (s→c) | `{device, link: "ok" \| "degraded" \| "lost", rtt_ms}` | Status bar |
+| `hw.ports.list` | `{}` | `hw.ports` |
+| `hw.connect` | `{transport: "serial" \| "tcp" \| "fake", port?, baud?, host?, channels?}` | `hw.device`. `serial` needs `port` (`baud` default 921600); `fake` is an in-process simulated device with `channels` 1–7 (default 2); `tcp` answers `NOT_AVAILABLE` until Phase 4. The connecting session controls the device |
+| `hw.disconnect` | `{device}` | `hw.device` with `status: "disconnected"`. The device gets `STOP` (`disable`) first. Controller only |
+| `hw.map` | `{joint, device, channel, gear_ratio?, direction?, zero_offset?}` | `hw.mapping`. Stored in this session, no motion. Checked against the robot's moving joints and the device's channels; a channel maps to one joint. Without `device` and `channel` the joint is unmapped. Defaults: `gear_ratio` 1, `direction` 1, `zero_offset` 0 (rad or m): `actuator = (joint + zero_offset) × direction × gear_ratio`. A new robot or the device going away drops the affected entries (a new `hw.mapping` follows) |
+| `hw.stop` | `{device?}` | `hw.stopped {devices}`. **Safe stop**, every device by default. Accepted from **every** session, controller or not, and handled the moment it arrives, ahead of anything queued ([SAFETY.md](SAFETY.md) rule 10). `HW_TIMEOUT` names a device that didn't acknowledge |
+| `hw.clear_fault` | `{device, channel?}` | `hw.device` with the faults still latched. Controller only. Motion then needs a new enable (Phase 3) |
+| `hw.enable` / `hw.disable` | `{}` | 📋 Phase 3: `NOT_AVAILABLE`. Enable will refuse while faults or unmapped joints exist |
+| `hw.jog` | `{joint, delta}` | 📋 Phase 3: `NOT_AVAILABLE`. Small test moves in the connect wizard |
+
+**Server messages**
+
+| Type | Payload | When |
+|---|---|---|
+| `hw.device` | `{device, status: "connected" \| "disconnected", transport, info?, capabilities?, control: "you" \| "other" \| "none", faults: [{channel?, code}], telemetry: [field], reason?}` | After `session.hello` (one per connected device), and on connect, disconnect (with `reason`, e.g. unplugged), control changes and fault clears. `info` is the `HELLO_ACK` (`device`, `board`, `fw`, `protocol`, `uid`, `channels`), `capabilities` the `CAPABILITIES` (`watchdog_ms`, `max_telemetry_hz`, `features`, `channels`). A fault without `channel` is device-wide |
+| `hw.mapping` | `{joints: [{joint, device, channel, gear_ratio, direction, zero_offset}]}` | After `hw.map`, and when entries are dropped |
+| `hw.stopped` | `{devices}` | Reply to `hw.stop` |
+| `hw.status` | `{device, link: "ok" \| "degraded" \| "lost", rtt_ms?}` | On every change and every second (status bar) |
+| `hw.fault` | `{device, channel?, code, message}` | When the device reports a fault (fault banner). It stays latched until `hw.clear_fault` |
+| `hw.telemetry` | `{device, t, channels: [{pos?, vel?, cur?, err?, out?}]}` | At the telemetry rate (50 Hz, capped by the device). `t` is the device clock in seconds; each channel has the fields `hw.device` lists in `telemetry`, with protocol names (`out` is the controller output). Dropped for a client that falls behind |
+
+**One controller, many observers.** Every session receives every device's
+events. The session that connects a device controls it; the others get
+`control: "other"` and `HW_BUSY` for `hw.disconnect`, `hw.clear_fault` and
+hardware mode, but their `hw.stop` works. When the controlling session closes,
+its devices get `STOP` (`disable`) and are free (`control: "none"`); asking for
+hardware mode takes a free device. When the last session closes, and when the
+backend shuts down, every device gets `STOP` (`disable`) and is disconnected
+([SAFETY.md](SAFETY.md) rule 5).
+
+**Reconnecting** starts a new session: simulation mode, no mapping, no control.
+A session in hardware mode that loses its device (unplugged, disconnected)
+goes back to simulation mode with an unsolicited `session.mode`.
 
 ## 6. Error codes
 
@@ -182,15 +211,17 @@ sequenceDiagram
 | — | An unreachable IK target is not an error: `ik.result` has `ok: false` and the closest pose |
 | `LIMIT_VIOLATION` | A command is outside the joint limits (clamped in sim, rejected in hw) |
 | `COLLISION` | A hardware command would collide; rejected |
-| `HW_NOT_CONNECTED` / `HW_BUSY` | No device, or another session owns it |
+| `HW_NOT_CONNECTED` / `HW_BUSY` | No device (or the port can't be opened, or another protocol version), or another session controls it (or the port is already connected) |
 | `HW_FAULT` | The device reported a fault; clear it first |
 | `HW_TIMEOUT` | The device didn't acknowledge in time |
+| `NOT_AVAILABLE` | Not in this phase yet: enabling, jogging and motion on hardware (Phase 3), `tcp` devices (Phase 4) |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
 ## 7. Types in code
 
 - **Backend:** pydantic models in `backend/src/robotic_simulator/api/schemas.py`;
-  the endpoint is `api/ws.py`, the per-connection logic `session/`.
+  the endpoint is `api/ws.py`, the per-connection logic `session/`
+  (`session/hardware.py` for `hw.*`).
 - **Frontend:** `frontend/src/api/messages.ts`, a discriminated union on `type`;
   the client is `frontend/src/api/ws.ts` (request/reply by `id`, `state`
   subscriptions, reconnect with backoff).

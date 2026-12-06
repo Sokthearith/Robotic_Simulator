@@ -60,7 +60,7 @@ def test_load_robot_then_state(client: TestClient) -> None:
         }
         state = ws.receive_json()
         assert state["type"] == "state"
-        assert "collision" not in state  # Phase 2
+        assert state["collision"] == {"ok": True, "pairs": []}  # Phase 2, P2-T6
         assert "re" not in state
 
 

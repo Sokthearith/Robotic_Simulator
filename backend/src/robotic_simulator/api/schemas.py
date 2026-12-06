@@ -35,6 +35,7 @@ ErrorCode = Literal[
     "HW_BUSY",
     "HW_FAULT",
     "HW_TIMEOUT",
+    "NOT_AVAILABLE",
     "INTERNAL_ERROR",
 ]
 
@@ -104,6 +105,77 @@ class FkCompute(_Request):
     q: list[float]
 
 
+# ---- Client -> server: hardware (section 5) --------------------------------
+
+DeviceId = Annotated[str, Field(min_length=1, max_length=64)]
+Channel = Annotated[int, Field(ge=0, le=255)]
+
+
+class HwPortsList(_Request):
+    type: Literal["hw.ports.list"] = "hw.ports.list"
+
+
+class HwConnect(_Request):
+    type: Literal["hw.connect"] = "hw.connect"
+    transport: Literal["serial", "tcp", "fake"]
+    port: str | None = None
+    """``serial``: the port to open, from ``hw.ports``."""
+    baud: Annotated[int, Field(gt=0)] | None = None
+    """``serial``: default 921600."""
+    host: str | None = None
+    """``tcp`` (Phase 4)."""
+    channels: Annotated[int, Field(ge=1, le=7)] | None = None
+    """``fake``: how many simulated channels (default 2)."""
+
+
+class HwDisconnect(_Request):
+    type: Literal["hw.disconnect"] = "hw.disconnect"
+    device: DeviceId
+
+
+class HwMap(_Request):
+    """Map one joint to a device channel, or unmap it (``device`` and ``channel`` null)."""
+
+    type: Literal["hw.map"] = "hw.map"
+    joint: str
+    device: DeviceId | None = None
+    channel: Channel | None = None
+    gear_ratio: float = 1.0
+    """Actuator turns per joint turn (m per m for prismatic joints); not 0."""
+    direction: Literal[1, -1] = 1
+    zero_offset: float = 0.0
+    """rad (m): ``actuator = (joint + zero_offset) * direction * gear_ratio``."""
+
+
+class HwEnable(_Request):
+    type: Literal["hw.enable"] = "hw.enable"
+
+
+class HwDisable(_Request):
+    type: Literal["hw.disable"] = "hw.disable"
+
+
+class HwStop(_Request):
+    """Safe stop, from any session: handled ahead of every queued message."""
+
+    type: Literal["hw.stop"] = "hw.stop"
+    device: DeviceId | None = None
+    """None: every connected device."""
+
+
+class HwClearFault(_Request):
+    type: Literal["hw.clear_fault"] = "hw.clear_fault"
+    device: DeviceId
+    channel: Channel | None = None
+    """None: every channel."""
+
+
+class HwJog(_Request):
+    type: Literal["hw.jog"] = "hw.jog"
+    joint: str
+    delta: float
+
+
 ClientMessage = Annotated[
     SessionHello
     | SessionLoadRobot
@@ -111,7 +183,16 @@ ClientMessage = Annotated[
     | JointsCommand
     | JointsHome
     | IkSolve
-    | FkCompute,
+    | FkCompute
+    | HwPortsList
+    | HwConnect
+    | HwDisconnect
+    | HwMap
+    | HwEnable
+    | HwDisable
+    | HwStop
+    | HwClearFault
+    | HwJog,
     Field(discriminator="type"),
 ]
 
@@ -142,6 +223,7 @@ class CollisionState(BaseModel):
 
     ok: bool
     pairs: list[tuple[str, str]]
+    """Part names; ``"floor"`` for the floor."""
 
 
 class State(_Reply):
@@ -156,7 +238,7 @@ class State(_Reply):
     ee: dict[str, Vec3]
     """World position of every end effector at ``q``."""
     collision: CollisionState | None = None
-    """📋 Phase 2 (backend collision checks); absent until then."""
+    """The backend interference check at ``q`` (``collision/``)."""
 
 
 class IkResultMessage(_Reply):
@@ -192,6 +274,140 @@ class ErrorMessage(_Reply):
     details: list[str] | None = None
 
 
+# ---- Server -> client: hardware (section 5) --------------------------------
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class PortEntry(_Strict):
+    port: str
+    description: str
+    vid_pid: str | None = None
+    manufacturer: str | None = None
+    serial_number: str | None = None
+    hint: str | None = None
+    """A board guess from the USB ID, for display only."""
+
+
+class HwPorts(_Reply):
+    type: Literal["hw.ports"] = "hw.ports"
+    ports: list[PortEntry]
+
+
+class DeviceInfoJson(_Strict):
+    """From ``HELLO_ACK``."""
+
+    device: str
+    board: str
+    fw: str
+    protocol: int
+    uid: str
+    channels: int
+
+
+class ChannelCapabilitiesJson(_Strict):
+    ch: int
+    motor: list[str]
+    encoder: list[str]
+    control: list[str]
+    telemetry: list[str]
+    max_rate_hz: int
+
+
+class CapabilitiesJson(_Strict):
+    """From ``CAPABILITIES``."""
+
+    watchdog_ms: int
+    max_telemetry_hz: int
+    features: list[str]
+    channels: list[ChannelCapabilitiesJson]
+
+
+class LatchedFault(_Strict):
+    channel: int | None = None
+    """None: the whole device."""
+    code: str
+
+
+class HwDevice(_Reply):
+    """A device's state: sent on connect, disconnect, and every change of control or faults."""
+
+    type: Literal["hw.device"] = "hw.device"
+    device: str
+    status: Literal["connected", "disconnected"]
+    transport: dict[str, Any]
+    """``{"kind": "serial", "port": ..., "baud": ...}``, ``{"kind": "loopback", ...}``."""
+    info: DeviceInfoJson | None = None
+    capabilities: CapabilitiesJson | None = None
+    control: Literal["you", "other", "none"]
+    """Who controls the device, seen from this session. Everyone can STOP it."""
+    faults: list[LatchedFault]
+    """Latched until ``hw.clear_fault``."""
+    telemetry: list[str]
+    """The fields in each ``hw.telemetry`` channel; empty when telemetry is off."""
+    reason: str | None = None
+    """Why it disconnected."""
+
+
+class JointMapping(_Strict):
+    joint: str
+    device: str
+    channel: int
+    gear_ratio: float
+    direction: Literal[1, -1]
+    zero_offset: float
+
+
+class HwMapping(_Reply):
+    """This session's joint-to-channel mapping, after every change."""
+
+    type: Literal["hw.mapping"] = "hw.mapping"
+    joints: list[JointMapping]
+
+
+class HwStopped(_Reply):
+    """The reply to ``hw.stop``: the devices that acknowledged it."""
+
+    type: Literal["hw.stopped"] = "hw.stopped"
+    devices: list[str]
+
+
+class HwStatus(_Reply):
+    type: Literal["hw.status"] = "hw.status"
+    device: str
+    link: Literal["ok", "degraded", "lost"]
+    rtt_ms: float | None = None
+
+
+class HwFault(_Reply):
+    type: Literal["hw.fault"] = "hw.fault"
+    device: str
+    channel: int | None = None
+    """None: the whole device."""
+    code: str
+    message: str
+
+
+class TelemetryChannel(_Strict):
+    pos: float | None = None
+    vel: float | None = None
+    cur: float | None = None
+    err: float | None = None
+    out: float | None = None
+    """Controller output."""
+
+
+class HwTelemetry(_Reply):
+    type: Literal["hw.telemetry"] = "hw.telemetry"
+    device: str
+    t: float
+    """Device clock, seconds."""
+    channels: list[TelemetryChannel]
+    """One per channel, in channel order, with the fields ``hw.device`` lists."""
+
+
 ServerMessage = Annotated[
     SessionWelcome
     | SessionRobotLoaded
@@ -199,7 +415,14 @@ ServerMessage = Annotated[
     | State
     | IkResultMessage
     | FkResultMessage
-    | ErrorMessage,
+    | ErrorMessage
+    | HwPorts
+    | HwDevice
+    | HwMapping
+    | HwStopped
+    | HwStatus
+    | HwFault
+    | HwTelemetry,
     Field(discriminator="type"),
 ]
 
@@ -217,5 +440,9 @@ SERVER_MESSAGE_TYPES = _types(ServerMessage)
 
 
 def dump(message: BaseModel) -> dict[str, Any]:
-    """The wire form of a message: JSON-ready, optional fields left out when empty."""
+    """The wire form of a message: JSON-ready, optional fields left out when empty.
+
+    A field whose ``None`` means something (a fault of the whole device, an
+    unmapped joint) therefore defaults to ``None``, so leaving it out reads back
+    the same."""
     return message.model_dump(mode="json", exclude_none=True)
