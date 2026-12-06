@@ -1,8 +1,10 @@
 # ⚙️ Hardware Abstraction
 
-> Status: 📋 **design for Phases 2–4**. Nothing here is implemented yet. The
-> first target is an **ESP32 on the project owner's custom closed-loop stepper
-> PCB**, with one motor and one encoder (Phase 3).
+> Status: 🟡 **partly built.** The backend side of Phase 2 is ✅: transports,
+> the protocol v0 codec, `DeviceClient`, FakeDevice and the device manager
+> (§3). Mapping, `HardwareJoints`, hardware profiles and the firmware library
+> are 📋 Phases 3–4. The first target is an **ESP32 on the project owner's
+> custom closed-loop stepper PCB**, with one motor and one encoder (Phase 3).
 
 ## 1. The big picture
 
@@ -69,16 +71,70 @@ class HardwareJoints(JointStateSource):    # 📋 Phase 3: mapping + DeviceClien
 
 ## 3. Backend hardware modules
 
-| Module | Responsibility | Phase |
+All under `backend/src/robotic_simulator/hardware/`.
+
+| Module | Responsibility | Status |
 |---|---|---|
-| `transports/serial.py` | pyserial port, discovery via `serial.tools.list_ports` (name, VID:PID, description) | 2 |
-| `transports/tcp.py` | Wi-Fi boards | 4 |
-| `transports/loopback.py` | In-memory pipe for tests | 2 |
-| `protocol/json0.py` | v0 framing, CRC, encode and decode | 2 |
-| `devices/client.py` | Handshake, request/ACK/timeout/retry, heartbeat, telemetry callbacks | 2 |
-| `devices/fake.py` | **FakeDevice**: a full protocol implementation in Python with simulated motors and encoders. Used for tests, demos and UI work without hardware. | 2 |
-| `mapping.py` | Joint ↔ channel conversion | 3 |
-| `profiles/` | Hardware profile files (§5) | 3 |
+| `transports/serial.py` | Serial port on asyncio (pyserial-asyncio-fast) | ✅ 2 |
+| `transports/pty.py` | Pseudo-terminal: FakeDevice as a real serial port (Linux, macOS) | ✅ 2 |
+| `transports/loopback.py` | In-memory pipe for tests and the in-process FakeDevice | ✅ 2 |
+| `transports/tcp.py` | Wi-Fi boards | 🔮 4 |
+| `discovery.py` | Port list: name, VID:PID, description, display-only board hint | ✅ 2 |
+| `protocol/` | v0 framing, CRC, typed messages, encode and decode | ✅ 2 |
+| `devices/client.py` | Handshake, request/ACK/timeout/retry, heartbeat, link health, event callbacks | ✅ 2 |
+| `devices/fake.py` | **FakeDevice**: a full protocol implementation in Python with simulated motors and encoders. Used for tests, demos and UI work without hardware. | ✅ 2 |
+| `manager.py` | **DeviceManager**: the connected devices, who controls each, STOP, event fan-out (below) | ✅ 2 |
+| `mapping.py` | Joint ↔ channel conversion | 📋 3 |
+| `profiles/` | Hardware profile files (§5) | 📋 3 |
+
+### Device manager
+
+One `DeviceManager` serves the whole backend. The WebSocket layer calls it
+for every `hw.*` message ([WEBSOCKET_API.md §5](WEBSOCKET_API.md#5-hardware--phase-23));
+each WebSocket is a *session*.
+
+```python
+manager.attach(session, listener)         # → devices already connected; events from now on
+dev = await manager.connect(session, ConnectSpec("serial", port="/dev/ttyUSB0"))
+await manager.stop(session)               # every device; never refused
+await manager.clear_fault(session, dev.id, channel=0)
+await manager.disconnect(session, dev.id)
+await manager.detach(session)             # the WebSocket closed
+await manager.shutdown()                  # the backend is exiting
+```
+
+| Rule | What the manager does | SAFETY.md |
+|---|---|---|
+| Motors start disabled | After the handshake: `STOP` with `mode: disable`, whatever the board was doing | rule 1 |
+| One controller per device | The connecting session controls it. Others get every event and `HW_BUSY` for `disconnect` and `clear_fault`. When the controller leaves, the next session to ask takes control. | rule 10 |
+| STOP always works | `stop` is accepted from every session, for one device or all. It waits for no other manager operation, and the client sends it ahead of everything queued. A missing ACK is `HW_TIMEOUT`. | rule 10 |
+| STOP before letting go | `disconnect`, `shutdown` and the last session leaving send `STOP` (`disable`), then close the link. When no session is left, every device is disconnected: nobody could watch it or press STOP. The controlling session leaving while others stay sends `STOP` (`disable`) and frees control. | rule 5 |
+| Faults latch | On connect, `GET_STATUS` gives the faults the board already latched (e.g. `WATCHDOG` from a lost link). After that, every `FAULT` is kept per channel until `clear_fault` succeeds, and then `GET_STATUS` is read again: a device-wide fault latches every channel, so clearing one leaves the others. | rule 4 |
+| Link lost | An unplugged device is removed, and every session is told (`disconnected`, with the reason) | rules 3, 5 |
+
+**Connecting:** `serial` (any port, pseudo-terminals included) or `fake` (an
+in-process FakeDevice, `channels` 1–7). `tcp` answers `NOT_AVAILABLE` until
+Phase 4. After the handshake, the manager starts telemetry at 50 Hz (capped
+by the device) with every field all channels report. Errors carry the
+WebSocket error codes: `BAD_MESSAGE`, `HW_NOT_CONNECTED` (missing or busy
+port, other protocol version), `HW_BUSY` (port already connected),
+`HW_TIMEOUT` (no answer to the handshake).
+
+**Events** (one listener per session; a failing listener is logged and
+skipped):
+
+| Event | Fields | WebSocket message |
+|---|---|---|
+| `DeviceChanged` | `device`, `status` (`connected`/`disconnected`), `transport`, `info` (`HELLO_ACK`), `capabilities`, `controller`, `faults`, `telemetry` (field names), `reason` | `hw.device` |
+| `LinkChanged` | `device`, `link` (`ok`/`degraded`/`lost`), `rtt_ms` | `hw.status` (on change and every second) |
+| `TelemetryFrame` | `device`, `t` (s, device clock), `channels`: one `{field: value}` per channel, with protocol names (`out` is the controller output) | `hw.telemetry` |
+| `FaultRaised` | `device`, `channel` (`None`: whole device), `code`, `message` | `hw.fault` |
+
+**For Phase 3 (bench):** many ESP32 boards reset when the serial port opens
+(DTR/RTS) and miss a `HELLO` sent while they boot. The firmware library
+should answer `HELLO` as soon as it can. If the bench shows handshake
+timeouts, add a short wait after opening the port, or a longer handshake
+timeout, to `connect` for serial.
 
 ## 4. Joint ↔ channel mapping (backend)
 
