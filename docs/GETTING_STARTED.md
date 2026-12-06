@@ -78,7 +78,7 @@ Press `Ctrl+C` in the terminal.
 
 ---
 
-## Part 2: Make your own robot · ✅
+## Part 2: Going further
 
 ### Make your own robot
 
