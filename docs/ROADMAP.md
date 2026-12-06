@@ -2,7 +2,7 @@
 
 **Legend:** ✅ implemented · 🟡 partial · 🚧 in progress · 📋 planned · 🔮 future
 
-_Last updated: 2026-12-06_
+_Last updated: 2026-12-07_
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,7 @@ flowchart LR
 | Forward kinematics | ✅ generic, from the robot file (Phase 1.5) |
 | Inverse kinematics (DLS for 6-DOF, analytical SCARA) | ✅ generic DLS + SCARA plugin (Phase 1.5) |
 | Manual joint control | ✅ v4 |
-| Interference checking | 🟡 v4, visual only, in the browser |
+| Interference checking | ✅ backend check (`collision/`, Phase 2) + browser highlight |
 | Reusable robot description | ✅ one file feeds the viewer, FK, IK, collision options and demo paths (Phase 1.5) |
 
 ## Phase 1.5: Foundation · ✅ done ([detailed plan](PLAN-phase-1.5.md))
@@ -47,12 +47,12 @@ hardware work starts.
 
 | Item | Status |
 |---|---|
-| WebSocket hardware messages ([API](WEBSOCKET_API.md#5-hardware--phase-23)) | 📋 |
-| Serial port discovery and connect/disconnect | 📋 |
-| Device protocol v0 codec + `HELLO` / `GET_CAPABILITIES` handshake | 📋 |
-| **FakeDevice** (protocol-complete simulator) for testing without hardware | 📋 |
-| Connect wizard UI, status bar, fault banner | 📋 |
-| Collision check moved to the backend | 📋 |
+| WebSocket hardware messages ([API](WEBSOCKET_API.md#5-hardware--phase-2-motion--phase-3)) | ✅ `hw.*` (P2-T6); `hw.enable` / `hw.jog` answer `NOT_AVAILABLE` until Phase 3 |
+| Serial port discovery and connect/disconnect | ✅ backend: `discovery.py`, serial / pty / loopback transports, `DeviceManager` (P2-T2, P2-T5) |
+| Device protocol v0 codec + `HELLO` / `GET_CAPABILITIES` handshake | ✅ codec (P2-T1), multi-line `CAPABILITIES` ([ADR-0009](adr/0009-capabilities-across-lines.md)), `DeviceClient` (P2-T4) |
+| **FakeDevice** (protocol-complete simulator) for testing without hardware | ✅ in-process and on a pseudo-terminal (`--pty`) (P2-T3) |
+| Connect wizard UI, status bar, STOP button, fault banner | 📋 P2-T8 / P2-T9 |
+| Collision check moved to the backend | ✅ `collision/`, sent as `state.collision` (P2-T7); gating hardware targets 📋 Phase 3 |
 
 ## Phase 3: Embedded integration · 📋
 
@@ -92,3 +92,4 @@ ROS 2 bridge · robot editor UI · more robots and boards.
 | 4 | Serial I/O model ([ADR-0008](adr/0008-serial-io-asyncio.md)) | Phase 2 | ✅ Accepted: asyncio |
 | 5 | A UI framework for the robot editor, or stay framework-free | Phase 6 | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
+| 7 | `CAPABILITIES` larger than one protocol line ([ADR-0009](adr/0009-capabilities-across-lines.md)) | Phase 2 | ✅ Accepted: continuation with `more` |

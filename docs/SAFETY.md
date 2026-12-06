@@ -4,7 +4,13 @@
 > fail. Safety is layered so that **no single failure** (browser crash, USB
 > unplugged, backend bug, firmware bug) can cause uncontrolled motion.
 >
-> Status: 📋 **requirements for Phases 2–3**. Simulation mode has no physical risk.
+> Status: 🟡 Phase 2 implements the backend and FakeDevice side: rule 1
+> (STOP `disable` right after the handshake), rules 3–5 (watchdog latch,
+> fault latch, STOP on close, disconnect and exit), rule 7 (the check;
+> rejecting targets is Phase 3) and rule 10 (one controller, STOP from any
+> tab). The STOP button and fault banner are 📋 P2-T9. 📋 Phase 3: firmware,
+> rules 2, 6, 8, 9, and anything that moves a real motor. Simulation mode has
+> no physical risk.
 
 ## 1. Layers of protection
 

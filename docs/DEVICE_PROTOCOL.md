@@ -1,9 +1,10 @@
 # 📡 Device Protocol (backend ↔ microcontroller)
 
-> Status: 🟡 **v0 codec implemented** (Phase 2, P2-T1):
-> `backend/src/robotic_simulator/hardware/protocol/` encodes and decodes every
-> message below and checks the examples on this page. The device client,
-> FakeDevice and firmware follow in Phase 2–3. The framing is
+> Status: ✅ **v0 implemented on the host side** (Phase 2). The codec
+> `backend/src/robotic_simulator/hardware/protocol/` (P2-T1) encodes and
+> decodes every message below and checks the examples on this page.
+> `DeviceClient` (P2-T4) is the host side and FakeDevice (P2-T3) the
+> reference device side. 📋 Firmware: Phase 3. The framing is
 > [ADR-0007](adr/0007-device-protocol-v0-framing.md) (Accepted). Message
 > semantics are independent of the encoding, so a binary v1 can be added
 > without changing them.
