@@ -125,15 +125,37 @@ frontend. **Depends on:** `math3d`. **Protocol / HAL impact:** reserves the
 
 ### Tasks
 - [x] `kinematics/jacobian.py`: revolute column `[a × (p_ee − p_j); a]`, prismatic column `[a; 0]`
-- [ ] `kinematics/ik_dls.py`: the v4 DLS generalised (seeds, damping, step limit, joint clamping, optional orientation: `none`, `tool_down` or `full`)
-- [ ] Workspace pre-projection (`keepout_cylinders`, `floor_clearance`) from the `ik.workspace` block
-- [ ] `kinematics/plugins/scara_analytic.py`: the v4 analytic solver behind the plugin registry
-- [ ] `IKResult` dataclass: `q, ok, error_m, tilt_rad, clamped, requested, target, iterations, ms`
+- [x] `kinematics/ik_dls.py`: the v4 DLS generalised (seeds, damping, step limit, joint clamping, optional orientation: `none`, `tool_down` or `full`)
+- [x] Workspace pre-projection (`keepout_cylinders`, `floor_clearance`) from the `ik.workspace` block
+- [x] `kinematics/plugins/scara_analytic.py`: the v4 analytic solver behind the plugin registry
+- [x] `IKResult` dataclass: `q, ok, error_m, tilt_rad, clamped, requested, target, iterations, ms`
 
 ### Acceptance
 - On the v4 path samples (circle, box, Lissajous; 180 each): max error ≤ v4 (0.02 mm for 6-DOF, 0 for SCARA), no clamping, no interference
 - IK→FK round trip on 1,000 random reachable targets: 99.5% within 0.1 mm
 - 6-DOF solve under 5 ms median (60 Hz interactive)
+
+### Result: IK (2026-12-06)
+- ✅ v4 paths (`backend/tests/test_ik_dls.py`, solved in sequence from home like the browser):
+  6-DOF max error 0.001 mm on all three paths (v4, recomputed unrounded: 0.0055 / 0.0037 / 0.0184 mm),
+  no clamping, tilt < 0.001°. Every pose stays within 2.4e-4 rad of v4's, which v4's self-test found
+  interference-free. There is no Python collision check yet (Phase 2), so the browser self-test is the
+  direct interference check once IK runs over the WebSocket (Step 5).
+- ✅ SCARA (`scara_analytic`, `backend/tests/test_ik_scara.py`): error 0 on the paths, and **every** v4 IK
+  step in the golden file (695 solves, random set included) gives v4's joint vector to 1e-12 rad, v4's
+  target and v4's clamping. The plugin reads the arm from the robot file; a mirrored SCARA solves exactly too.
+- ✅ Round trip, 1,000 random reachable targets each, cold start from home: articulated 99.8%,
+  two-link arm 100% within 0.1 mm. For the SCARA, all targets inside v4's reach ring (1 mm in from full
+  stretch) are exact; the ~4.6% of random poses within 1 mm of full stretch are pulled in by design, as in v4.
+- ✅ Speed: 6-DOF median ≈ 0.5 ms per path solve (CPU time 0.42 ms; 35 µs per FK). A cold start from home
+  is ≈ 5 ms median; an out-of-reach target is capped at 6 × `max_iterations` steps (≈ 60 ms worst case).
+- Generalising v4's DLS needed three additions: a joint on a limit is locked for the step (v4 lost most
+  of the step to clamping there), deterministic restarts when both v4 seeds fail, and a position polish
+  whenever orientation costs more than `position_tolerance`.
+- **Changed from v4:** v4 pulled 6-DOF targets onto a wrist sphere so the tool could stay down. That
+  clamp was specific to that robot and isn't in the description format (only `workspace` is). Now a
+  high or far target that the arm can reach is reached with the tool tilted, and one it can't reach
+  gives `ok: false` with the closest pose. Of v4's 155 random targets, 119 are now reached (v4: 52).
 
 ### Module notes
 **Owner:** `kinematics.ik`. **Depends on:** `fk`, `model`. **Protocol / HAL impact:** none.

@@ -48,7 +48,7 @@ Robotic_Simulator/
 │   ├── src/robotic_simulator/
 │   │   ├── math3d.py            Transform, rotations (numpy-backed)
 │   │   ├── model/               description schema, loader, unit parsing
-│   │   ├── kinematics/          fk.py, jacobian.py, ik_dls.py, plugins/scara_analytic.py
+│   │   ├── kinematics/          fk.py, jacobian.py, ik.py, ik_dls.py, workspace.py, plugins/scara_analytic.py
 │   │   ├── collision/
 │   │   ├── joints/              source.py, simulated.py, hardware.py
 │   │   ├── hardware/            transports/, protocol/, devices/, mapping.py
@@ -84,7 +84,7 @@ abstraction.
 |---|---|---|---|---|---|---|
 | `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | ✅ Phase 1.5 Step 2 |
 | `kinematics.fk`, `kinematics.jacobian` | Forward kinematics and the geometric Jacobian | `RobotModel`, joint vector → `FkResult` (transform per link and per end effector, world frame per moving joint); + end-effector name → 6×n Jacobian | `model`, numpy | Equal to the v4 FK on 1,000 random poses; reference tree walk; branched test robot; Jacobian vs finite differences | None | ✅ Phase 1.5 Steps 3–4 (🟡 not used by the API until Step 5) |
-| `kinematics.ik` | IK solvers | model, target, seed, options → `IKResult` | `fk`, Jacobian | IK→FK round trip; v4 path baselines | None | 📋 (v4 has robot-specific IK) |
+| `kinematics.ik` | IK: `solve_ik`, the solver registry, workspace projection, the `dls` solver and the `scara_analytic` plugin | model, target, seed (+ end effector, optional rpy) → `IKResult` | `fk`, `jacobian`, `model`, numpy | v4 path baselines; every v4 SCARA IK step; IK→FK round trip on 1,000 random targets per robot | None | ✅ Phase 1.5 Step 4 (🟡 not used by the API until Step 5) |
 | `collision` | Self, environment and floor checks | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | 📋 Phase 2 |
 | `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | 📋 Phase 1.5 (sim), Phase 3 (hw) |
 | `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | 📋 Phase 1.5 |

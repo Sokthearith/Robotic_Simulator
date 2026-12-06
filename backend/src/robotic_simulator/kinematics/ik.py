@@ -193,7 +193,8 @@ def orientation_error(
     rotation vector to ``rotation``. ``none``: zero.
     """
     if orientation == "tool_down":
-        return np.cross(ee_pose[:3, 2], DOWN)
+        # approach × (0, 0, -1), written out: np.cross is slow for one 3-vector.
+        return np.array([-float(ee_pose[1, 2]), float(ee_pose[0, 2]), 0.0])
     if orientation == "full" and rotation is not None:
         return rotation_error(ee_pose[:3, :3], rotation)
     return np.zeros(3)

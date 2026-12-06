@@ -144,6 +144,53 @@ v4's 6-DOF behaviour (tool pointing down, pedestal keep-out, floor clearance)
 maps to `orientation: tool_down` plus `workspace`. v4's analytical SCARA maps
 to `solver: scara_analytic`.
 
+✅ Implemented in Phase 1.5 Step 4 (`backend/src/robotic_simulator/kinematics/`:
+`ik.py`, `ik_dls.py`, `workspace.py`, `plugins/`).
+
+**How a request is solved.** Every solver goes through the same steps:
+
+1. **Workspace projection** (`workspace`, optional). A target inside a keep-out
+   cylinder (a vertical cylinder from the floor up to `z_max`) is pushed out
+   radially to its surface at the same height. A target exactly on the axis is
+   pushed along +X. Then a target below `floor_clearance` is raised to it.
+   These are rules about where the tool may go. They are not reach limits.
+2. **The solver** named by `solver`, starting from the current joint vector.
+3. **The check:** the answer is clamped to the joint limits and measured with
+   the generic FK.
+
+**`orientation`**
+
+| Value | Meaning |
+|---|---|
+| `none` | Only the end-effector position counts. |
+| `tool_down` | The end effector's local **+Z axis** (its approach direction) should point straight down (world −Z). This is best effort: if the tool can't point down at that spot, the position is still reached and the tool tilts. |
+| `full` | Position and orientation both count. The request gives `rpy`; without it, the current orientation is held. |
+
+So for `tool_down`, give the end-effector frame a +Z axis that points out of
+the tool, as `articulated.yaml` does.
+
+**`options`:** `max_iterations` is the number of steps per attempt (`dls`).
+`damping` is the λ of damped least squares. `position_tolerance` (default
+0.05 mm) is how close counts as reached.
+
+**Solvers**
+
+| `solver` | Works for | Notes |
+|---|---|---|
+| `dls` (default) | Any arm: revolute, continuous and prismatic joints, any number | v4's 6-DOF solver generalised. It tries the current pose first, then the home pose turned towards the target. If neither reaches the target, it tries up to 16 fixed restart poses, which gets it out of the wrong elbow branch or off a joint stop. A joint resting on a limit is locked while the others finish the move. |
+| `scara_analytic` | SCARA arms: shoulder yaw, elbow yaw, Z stroke and tool roll, in that order, all with vertical axes, with the end effector on the roll axis | The v4 closed-form solver: exact and about 10× faster. Lengths and offsets are read from the file. Targets are kept 1 mm inside the full-stretch and folded reach, as in v4, and the tool roll holds the tool's yaw. A robot that doesn't fit gets an error explaining which joint is wrong. |
+
+**The result** (`IKResult`): `q`, `requested` (as asked), `target` (where the
+solver aimed: after the workspace projection, and moved onto the reachable set
+if out of reach), `clamped` (`target` ≠ `requested`), `error_m` (end effector
+to `target`), `tilt_rad` (orientation error, 0 for `none`), `ok`, `iterations`,
+`ms` and `solver`. `ok` is true when the end effector reached the requested
+point, allowing for the workspace projection, within `position_tolerance`.
+An out-of-reach request gives `ok: false`, with the closest pose found in `q`
+and the point it reaches in `target`.
+
+New solvers are plugins: see `kinematics/plugins/__init__.py`.
+
 ## 7. Hardware mapping (📋 Phase 3, schema reserved now)
 
 ```yaml
