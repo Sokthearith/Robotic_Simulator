@@ -6,13 +6,13 @@ same commands to a device and report measured positions. Nothing above this
 interface knows which one it has (docs/ARCHITECTURE.md, invariants).
 
 Units are SI (rad, m, s). Joint vectors follow the model's ``joint_order``.
-Time is passed in explicitly, so implementations stay deterministic and easy
-to test.
+The interface is the one sketched in docs/HARDWARE_ABSTRACTION.md §2.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -21,7 +21,7 @@ SourceKind = Literal["simulated", "hardware"]
 
 @dataclass(frozen=True)
 class JointState:
-    """A snapshot of the joints at time ``t`` (seconds, the source's clock)."""
+    """A snapshot of the joints at time ``t`` (seconds, on the source's clock)."""
 
     t: float
     q: tuple[float, ...]
@@ -42,17 +42,21 @@ class JointStateSource(ABC):
     kind: SourceKind
 
     @abstractmethod
-    def command(self, q: tuple[float, ...], now: float) -> tuple[float, ...]:
-        """Start moving towards ``q``. Returns the command actually accepted.
+    def command(
+        self, q: Sequence[float], qd_max: Sequence[float] | None = None
+    ) -> tuple[float, ...]:
+        """Start moving towards ``q``; returns the command actually accepted.
 
-        Simulation clamps to the joint limits; hardware (Phase 3) rejects
-        out-of-limit commands instead (docs/SAFETY.md).
+        ``qd_max`` optionally caps each joint's speed below its limit (e.g. the
+        25 % first-motion cap in docs/SAFETY.md). Simulation clamps ``q`` to
+        the joint limits; hardware (Phase 3) rejects out-of-limit commands.
+        Raises ``ValueError`` for a vector of the wrong length.
         """
 
     @abstractmethod
-    def state(self, now: float) -> JointState:
-        """The joint state at ``now``."""
+    def read(self) -> JointState:
+        """The latest joint state."""
 
     @abstractmethod
-    def stop(self, now: float) -> None:
+    def stop(self) -> None:
         """Stop where the joints are now: the command becomes the current position."""

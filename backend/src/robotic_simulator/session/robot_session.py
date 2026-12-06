@@ -66,27 +66,20 @@ class RobotSession:
         self._clock = clock
         self._t0 = clock()
 
-    # ---- time and state ----------------------------------------------------
-
-    def now(self) -> float:
-        """Seconds since the session started."""
-        return self._clock() - self._t0
+    # ---- state ----------------------------------------------------
 
     @property
     def moving(self) -> bool:
-        return self.source is not None and self.source.state(self.now()).moving
+        return self.source is not None and self.source.read().moving
 
     def state(self) -> s.State | None:
         """The current state message, or ``None`` before a robot is loaded."""
         if self.model is None or self.source is None:
             return None
-        js = self.source.state(self.now())
-        try:
-            ee = self._kin.poses(self.model, js.q).ee_positions()
-        except KinematicsUnavailable:
-            ee = {}
+        js = self.source.read()
+        ee = self._kin.poses(self.model, js.q).ee_positions()
         return s.State(
-            t=js.t,
+            t=js.t - self._t0,
             mode=self.mode,
             source=self.source.kind,
             q=list(js.q),
@@ -128,11 +121,11 @@ class RobotSession:
                 return [s.SessionMode(re=re, mode=self.mode)]
             case s.JointsCommand(q=q):
                 model, source = self._robot()
-                source.command(self._joint_vector(model, q), self.now())
+                source.command(self._joint_vector(model, q))
                 return self._with_state([])
             case s.JointsHome():
                 model, source = self._robot()
-                source.command(tuple(model.home), self.now())
+                source.command(model.home)
                 return self._with_state([])
             case s.IkSolve():
                 return self._solve_ik(msg, re)
@@ -161,7 +154,7 @@ class RobotSession:
                 details=[str(p) for p in exc.problems],
             ) from None
         self.model = model
-        self.source = SimulatedJoints(model, self.now())
+        self.source = SimulatedJoints(model, clock=self._clock)
         loaded = s.SessionRobotLoaded(
             re=re,
             name=model.name,
@@ -180,7 +173,7 @@ class RobotSession:
                 hint="Leave out rpy; the robot file's ik.orientation sets the tool orientation",
             )
         ee = self._end_effector(model, msg.ee)
-        seed = source.state(self.now()).q_cmd
+        seed = source.read().q_cmd
         res = self._kin.solve_ik(model, msg.target.xyz, seed, ee)
         reply = s.IkResultMessage(
             re=re,
@@ -199,7 +192,7 @@ class RobotSession:
         if not msg.apply:
             return [reply]
         # Like v4, an unreachable target still moves the robot to the closest pose.
-        source.command(tuple(res.q), self.now())
+        source.command(res.q)
         return self._with_state([reply])
 
     # ---- helpers ---------------------------------------------------------------

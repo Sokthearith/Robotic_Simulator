@@ -2,8 +2,8 @@
 
 ``RobotSession`` calls ``Kinematics`` instead of importing solvers itself, so
 tests can swap in a fake and the session never cares which solver runs.
-``DefaultKinematics`` uses ``kinematics.fk`` and ``kinematics.ik``
-(Phase 1.5 Steps 3–4).
+``DefaultKinematics`` uses the generic ``kinematics.fk`` and
+``kinematics.ik.solve_ik`` (which picks the solver named in the robot file).
 """
 
 from __future__ import annotations
@@ -12,13 +12,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from robotic_simulator.kinematics.fk import forward_kinematics
 from robotic_simulator.model.robot import RobotModel
 
 Vec3 = tuple[float, float, float]
 
 
 class KinematicsUnavailable(Exception):
-    """A solver this build doesn't have yet. Reported as ``IK_UNAVAILABLE``."""
+    """The robot's IK solver can't be used. Reported as ``IK_UNAVAILABLE``."""
 
 
 @dataclass(frozen=True)
@@ -48,10 +49,6 @@ class DefaultKinematics:
     """Generic FK (``kinematics.fk``) and IK (``kinematics.ik``)."""
 
     def poses(self, model: RobotModel, q: Sequence[float]) -> Poses:
-        try:
-            from robotic_simulator.kinematics.fk import forward_kinematics
-        except ModuleNotFoundError as exc:  # until Phase 1.5 Step 3 lands
-            raise KinematicsUnavailable("forward kinematics is not available yet") from exc
         fk = forward_kinematics(model, q)
         return Poses(
             links={name: _flat(m) for name, m in fk.links.items()},

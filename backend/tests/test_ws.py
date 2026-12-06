@@ -148,3 +148,22 @@ def test_two_connections_with_different_robots_are_independent(client: TestClien
         while (m := a.receive_json())["type"] != "session.welcome":
             assert m["type"] == "state"
             assert len(m["q"]) == 2
+
+
+def test_real_fk_end_to_end() -> None:
+    """Through create_app, with the generic FK (no fakes)."""
+    with TestClient(create_app(web_dir=None)).websocket_connect("/ws") as ws:
+        send(ws, type="session.load_robot", name="two_link_arm")
+        ws.receive_json()
+        home = ws.receive_json()
+        # Home (0, 45 deg): upper link 0.30 m along +X, fore link 0.25 m at 45 deg.
+        c = 0.25 * math.cos(math.radians(45))
+        assert home["ee"]["tip"] == pytest.approx([0.30 + c, c, 0.15])
+
+        send(ws, type="fk.compute", id="f", q=[0.0, 0.0])
+        res = ws.receive_json()
+        tip = res["ee"]["tip"]
+        assert [tip[3], tip[7], tip[11]] == pytest.approx([0.55, 0.0, 0.15])
+        assert res["links"]["base"] == pytest.approx(
+            [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        )
