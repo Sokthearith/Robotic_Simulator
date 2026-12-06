@@ -51,7 +51,7 @@ hardware work starts.
 | Serial port discovery and connect/disconnect | ✅ backend: `discovery.py`, serial / pty / loopback transports, `DeviceManager` (P2-T2, P2-T5) |
 | Device protocol v0 codec + `HELLO` / `GET_CAPABILITIES` handshake | ✅ codec (P2-T1), multi-line `CAPABILITIES` ([ADR-0009](adr/0009-capabilities-across-lines.md)), `DeviceClient` (P2-T4) |
 | **FakeDevice** (protocol-complete simulator) for testing without hardware | ✅ in-process and on a pseudo-terminal (`--pty`) (P2-T3) |
-| Connect wizard UI, status bar, STOP button, fault banner | 📋 P2-T8 / P2-T9 |
+| Connect wizard UI, status bar, STOP button, fault banner | ✅ wizard (P2-T8), hardware shell and the Playwright "Done when" test, in-process and on a pseudo-terminal (P2-T9) |
 | Collision check moved to the backend | ✅ `collision/`, sent as `state.collision` (P2-T7); gating hardware targets 📋 Phase 3 |
 
 ## Phase 3: Embedded integration · 📋

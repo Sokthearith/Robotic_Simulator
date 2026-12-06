@@ -1061,7 +1061,6 @@ export class ConnectWizardView {
         'section',
         {
           class: 'cw-section',
-          role: 'radiogroup',
           'aria-labelledby': 'cw-ports-title',
           'aria-busy': s.busy === 'ports' ? 'true' : null,
         },
@@ -1090,7 +1089,8 @@ export class ConnectWizardView {
             { class: 'cw-empty' },
             'No USB board found. Plug in your board and press Refresh, or try the simulated device.',
           ),
-        h('div', { class: 'cw-options' }, ...radios),
+        // The radios are the group, not the section (which also holds Refresh): axe aria-allowed-role.
+        h('div', { class: 'cw-options', role: 'radiogroup', 'aria-labelledby': 'cw-ports-title' }, ...radios),
         otherPorts.length > 0 &&
           this.details(
             'cw-other-ports',
