@@ -171,3 +171,4 @@ exactly three places:
 | [0006](adr/0006-real-time-control-on-microcontroller.md) | Real-time control only on the microcontroller | Accepted |
 | [0007](adr/0007-device-protocol-v0-framing.md) | Device protocol v0: JSON lines with CRC | Accepted |
 | [0008](adr/0008-serial-io-asyncio.md) | Serial I/O on asyncio (pyserial-asyncio) | Accepted |
+| [0009](adr/0009-capabilities-across-lines.md) | CAPABILITIES larger than one protocol line | Proposed |
