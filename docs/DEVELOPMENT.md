@@ -45,6 +45,24 @@ Open http://localhost:5173. Vite forwards `/api` and `/ws` to the backend on
 :8000. If :8000 is busy the backend picks the next free port and warns you;
 the Vite proxy then can't reach it, so free :8000 or set `BACKEND_URL`.
 
+**Several copies at once** (e.g. one per git worktree): give each its own
+ports with `BACKEND_PORT` and `UI_PORT`. Vite and Playwright both read them:
+
+```bash
+export BACKEND_PORT=8002 UI_PORT=5175
+```
+
+```bash
+robotic-simulator --no-browser --port $BACKEND_PORT
+```
+
+```bash
+npm --prefix frontend run dev
+```
+
+Playwright reuses any server already listening on its ports, so two copies
+sharing ports would test each other's code.
+
 **Like an end user** (one process, no Node at run time):
 
 ```bash

@@ -4,6 +4,12 @@ import { defineConfig, devices } from '@playwright/test';
 // self-test. Set ROBOTIC_SIMULATOR_CMD if `robotic-simulator` is not on PATH
 // (e.g. ROBOTIC_SIMULATOR_CMD=../.venv/bin/robotic-simulator).
 const backendCmd = process.env.ROBOTIC_SIMULATOR_CMD ?? 'robotic-simulator';
+// Ports default to 8000 (backend) and 5173 (UI). Set BACKEND_PORT and UI_PORT
+// to run several copies at once: a server already listening on these ports is
+// reused, so two copies sharing ports would test each other's code. The Vite
+// dev server reads the same variables (vite.config.ts).
+const backendPort = process.env.BACKEND_PORT ?? '8000';
+const uiPort = process.env.UI_PORT ?? '5173';
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -20,7 +26,7 @@ export default defineConfig({
   ],
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: `http://localhost:${uiPort}`,
     ...devices['Desktop Chrome'],
     viewport: { width: 1440, height: 900 },
     launchOptions: {
@@ -30,14 +36,14 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `${backendCmd} --no-browser --port 8000`,
-      url: 'http://127.0.0.1:8000/api/config',
+      command: `${backendCmd} --no-browser --port ${backendPort}`,
+      url: `http://127.0.0.1:${backendPort}/api/config`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
     {
       command: 'npm run dev -- --strictPort',
-      url: 'http://localhost:5173',
+      url: `http://localhost:${uiPort}`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },

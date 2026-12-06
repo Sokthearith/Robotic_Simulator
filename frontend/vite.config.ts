@@ -3,12 +3,16 @@ import { defineConfig } from 'vitest/config';
 
 // The backend (robotic-simulator) listens on :8000. In development Vite serves
 // the app on :5173 and forwards API and WebSocket traffic to it (ADR-0004).
-const BACKEND = process.env.BACKEND_URL ?? 'http://127.0.0.1:8000';
+// To run several copies side by side (e.g. one per git worktree), set
+// BACKEND_PORT and UI_PORT; BACKEND_URL overrides the backend address entirely.
+const BACKEND_PORT = process.env.BACKEND_PORT ?? '8000';
+const UI_PORT = Number(process.env.UI_PORT ?? '5173');
+const BACKEND = process.env.BACKEND_URL ?? `http://127.0.0.1:${BACKEND_PORT}`;
 
 export default defineConfig({
   plugins: [tailwindcss()],
   server: {
-    port: 5173,
+    port: UI_PORT,
     proxy: {
       '/api': BACKEND,
       '/ws': { target: BACKEND.replace(/^http/, 'ws'), ws: true },
