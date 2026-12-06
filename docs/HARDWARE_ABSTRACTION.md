@@ -109,7 +109,7 @@ await manager.shutdown()                  # the backend is exiting
 | One controller per device | The connecting session controls it. Others get every event and `HW_BUSY` for `disconnect` and `clear_fault`. When the controller leaves, the next session to ask takes control. | rule 10 |
 | STOP always works | `stop` is accepted from every session, for one device or all. It waits for no other manager operation, and the client sends it ahead of everything queued. A missing ACK is `HW_TIMEOUT`. | rule 10 |
 | STOP before letting go | `disconnect`, `shutdown` and the last session leaving send `STOP` (`disable`), then close the link. When no session is left, every device is disconnected: nobody could watch it or press STOP. The controlling session leaving while others stay sends `STOP` (`disable`) and frees control. | rule 5 |
-| Faults latch | On connect, `GET_STATUS` gives the faults the board already latched (e.g. `WATCHDOG` from a lost link). After that, every `FAULT` is kept per channel until `clear_fault` succeeds. | rule 4 |
+| Faults latch | On connect, `GET_STATUS` gives the faults the board already latched (e.g. `WATCHDOG` from a lost link). After that, every `FAULT` is kept per channel until `clear_fault` succeeds, and then `GET_STATUS` is read again: a device-wide fault latches every channel, so clearing one leaves the others. | rule 4 |
 | Link lost | An unplugged device is removed, and every session is told (`disconnected`, with the reason) | rules 3, 5 |
 
 **Connecting:** `serial` (any port, pseudo-terminals included) or `fake` (an

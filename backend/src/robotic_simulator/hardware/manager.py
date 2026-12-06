@@ -388,10 +388,15 @@ class DeviceManager:
             raise HardwareError("HW_TIMEOUT", f"{device_id}: {exc}") from exc
         except DeviceError as exc:
             raise HardwareError("HW_NOT_CONNECTED", f"{device_id}: {exc}") from exc
-        if channel is None:
-            dev.faults.clear()
-        else:
-            dev.faults.pop(channel, None)
+        # Ask the board what is still latched: a device-wide FAULT (``ch: null``)
+        # latches every channel, so clearing one channel leaves the others.
+        try:
+            dev.faults = _faults_of(await dev.client.status())
+        except DeviceError:
+            if channel is None:
+                dev.faults.clear()
+            else:
+                dev.faults.pop(channel, None)
         self._emit(dev.snapshot())
 
     # -- internals ------------------------------------------------------------

@@ -357,6 +357,20 @@ async def test_faults_latch_until_the_controller_clears_them(manager: DeviceMana
     assert [m.ch for m in sent_to(fake_of(dev)) if m.t == "CLEAR_FAULT"] == [1, None]  # type: ignore[attr-defined]
 
 
+async def test_clearing_one_channel_of_a_device_wide_fault_leaves_the_others(
+    manager: DeviceManager,
+) -> None:
+    Session(manager, "A")
+    dev = await manager.connect("A", ConnectSpec("fake", channels=2))
+    fake_of(dev).inject_fault("OVERCURRENT", None)  # FAULT with ch: null latches both channels
+    await until(lambda: dev.faults == {None: "OVERCURRENT"})
+
+    await manager.clear_fault("A", dev.id, channel=0)
+    assert dev.faults == {1: "OVERCURRENT"}  # what the board still has latched
+    await manager.clear_fault("A", dev.id)
+    assert dev.faults == {}
+
+
 async def test_faults_latched_before_connecting_are_known_at_once() -> None:
     # A board that latched faults for an earlier connection (a lost link, a bump).
     host, end = loopback_pair()
