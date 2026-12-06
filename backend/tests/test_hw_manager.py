@@ -29,6 +29,8 @@ from robotic_simulator.hardware.manager import (
     TelemetryFrame,
 )
 from robotic_simulator.hardware.protocol.messages import Message
+from robotic_simulator.hardware.transports.base import Transport
+from robotic_simulator.hardware.transports.loopback import loopback_pair
 from robotic_simulator.hardware.transports.pty import open_pty
 
 needs_pty = pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals need Linux/macOS")
@@ -87,7 +89,7 @@ async def test_connect_handshakes_disables_the_motors_and_starts_telemetry(
     fake = fake_of(dev)
 
     types = [m.t for m in sent_to(fake)]
-    assert types[:4] == ["HELLO", "GET_CAPABILITIES", "STOP", "SET_TELEMETRY"]
+    assert types[:5] == ["HELLO", "GET_CAPABILITIES", "STOP", "GET_STATUS", "SET_TELEMETRY"]
     assert stops(fake) == ["disable"]  # SAFETY rule 1: reconnecting always disables
     assert dev.controller == "A"
 
@@ -353,6 +355,28 @@ async def test_faults_latch_until_the_controller_clears_them(manager: DeviceMana
     assert dev.faults == {}
     assert a.of(DeviceChanged)[-1].faults == {}
     assert [m.ch for m in sent_to(fake_of(dev)) if m.t == "CLEAR_FAULT"] == [1, None]  # type: ignore[attr-defined]
+
+
+async def test_faults_latched_before_connecting_are_known_at_once() -> None:
+    # A board that latched faults for an earlier connection (a lost link, a bump).
+    host, end = loopback_pair()
+    fake = FakeDevice(end, channels=2)
+    fake.channels[1].fault = "WATCHDOG"
+    fake.start()
+
+    async def open_serial(port: str, baud: int) -> Transport:
+        return host
+
+    manager = DeviceManager(open_serial=open_serial, status_period=None)
+    try:
+        a = Session(manager, "A")
+        dev = await manager.connect("A", ConnectSpec("serial", port="/dev/ttyFAKE"))
+        assert dev.faults == {1: "WATCHDOG"}
+        assert a.of(DeviceChanged)[-1].faults == {1: "WATCHDOG"}
+        assert a.of(FaultRaised) == []  # nothing new happened
+    finally:
+        await manager.shutdown()
+        await fake.close()
 
 
 async def test_a_clear_the_device_refuses_is_a_hw_fault(manager: DeviceManager) -> None:

@@ -6,7 +6,8 @@ Every hardware action from the WebSocket API goes through here
 - **Connect** (``connect``): opens the transport (``serial``, or ``fake`` for
   an in-process FakeDevice), runs the ``DeviceClient`` handshake, then sends
   ``STOP`` with ``mode: disable`` so the motors start disabled whatever state
-  the board was left in (rule 1), and starts telemetry with every field all
+  the board was left in (rule 1), reads the faults it has latched
+  (``GET_STATUS``), and starts telemetry with every field all
   channels support. ``tcp`` is Phase 4.
 - **One controller per device** (rule 10): the session that connects controls
   the device. Every other attached session observes: it receives all events
@@ -53,6 +54,7 @@ from robotic_simulator.hardware.protocol.messages import (
     ClearFault,
     Fault,
     SetTelemetry,
+    Status,
     StopMode,
     Telemetry,
     TelemetryField,
@@ -289,7 +291,10 @@ class DeviceManager:
 
     # -- connect and disconnect -----------------------------------------------
     async def connect(self, session: str, spec: ConnectSpec) -> ManagedDevice:
-        """Open, handshake, disable the motors, start telemetry. ``session`` controls it."""
+        """Open, handshake, disable the motors, read latched faults, start telemetry.
+
+        ``session`` controls the new device.
+        """
         async with self._lock:
             if self._closed:
                 raise HardwareError("HW_NOT_CONNECTED", "the backend is shutting down")
@@ -308,6 +313,8 @@ class DeviceManager:
             try:
                 dev.info = await dev.client.connect()
                 await dev.client.stop(mode="disable")  # rule 1: motors start disabled
+                # Faults latched before we connected (e.g. WATCHDOG from a lost link)
+                dev.faults.update(_faults_of(await dev.client.status()))
                 dev.telemetry = await self._start_telemetry(dev)
             except (DeviceError, TransportError) as exc:
                 dev.closing = True
@@ -474,7 +481,8 @@ class DeviceManager:
 
     def _on_fault(self, dev: ManagedDevice, msg: Fault) -> None:
         dev.faults[msg.ch] = msg.code
-        self._emit(FaultRaised(dev.id, msg.ch, msg.code, msg.msg))
+        if dev.id in self._devices:  # during connect, the DeviceChanged snapshot carries it
+            self._emit(FaultRaised(dev.id, msg.ch, msg.code, msg.msg))
 
     def _on_link(self, dev: ManagedDevice, state: LinkState, rtt: float | None) -> None:
         if dev.closing or dev.id not in self._devices:  # not yet connected, or going away
@@ -494,6 +502,16 @@ class DeviceManager:
                 listener(event)
             except Exception:
                 log.exception("hardware event listener of session %s failed", session)
+
+
+def _faults_of(status: Status) -> dict[int | None, str]:
+    """The faults a ``STATUS`` reports: per channel, or ``ESTOP`` for the whole device."""
+    faults: dict[int | None, str] = {
+        ch: c.fault for ch, c in enumerate(status.channels) if c.fault is not None
+    }
+    if status.state == "estop" and not faults:
+        faults[None] = "ESTOP"
+    return faults
 
 
 def _connect_error(spec: ConnectSpec, exc: Exception) -> HardwareError:
