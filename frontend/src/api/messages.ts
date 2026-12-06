@@ -154,7 +154,7 @@ export interface RobotSummary {
 }
 
 // ---------------------------------------------------------------------------
-// WebSocket API (docs/WEBSOCKET_API.md), Phase 1.5 Step 5.
+// WebSocket API (docs/WEBSOCKET_API.md): Phase 1.5 Step 5, hardware in Phase 2 (P2-T6).
 //
 // Mirrors backend/src/robotic_simulator/api/schemas.py. Both sides are tested
 // against backend/tests/contract/ws_examples.json, so change them together.
@@ -178,6 +178,7 @@ export type ErrorCode =
   | 'HW_BUSY'
   | 'HW_FAULT'
   | 'HW_TIMEOUT'
+  | 'NOT_AVAILABLE'
   | 'INTERNAL_ERROR';
 
 interface WsRequestBase {
@@ -236,6 +237,74 @@ export interface FkCompute extends WsRequestBase {
   q: number[];
 }
 
+// ---- Client -> server: hardware (WEBSOCKET_API.md §5) ---------------------
+
+export interface HwPortsList extends WsRequestBase {
+  type: 'hw.ports.list';
+}
+
+export interface HwConnect extends WsRequestBase {
+  type: 'hw.connect';
+  transport: 'serial' | 'tcp' | 'fake';
+  /** `serial`: the port to open, from `hw.ports`. */
+  port?: string;
+  /** `serial`: default 921600. */
+  baud?: number;
+  /** `tcp` (Phase 4). */
+  host?: string;
+  /** `fake`: simulated channels, 1-7 (default 2). */
+  channels?: number;
+}
+
+export interface HwDisconnect extends WsRequestBase {
+  type: 'hw.disconnect';
+  device: string;
+}
+
+/** Map a joint to a device channel; leave out `device` and `channel` to unmap it. */
+export interface HwMap extends WsRequestBase {
+  type: 'hw.map';
+  joint: string;
+  device?: string;
+  channel?: number;
+  /** Actuator turns per joint turn (m per m for prismatic joints). Default 1. */
+  gear_ratio?: number;
+  direction?: 1 | -1;
+  /** rad (m): `actuator = (joint + zero_offset) · direction · gear_ratio`. Default 0. */
+  zero_offset?: number;
+}
+
+/** 📋 Phase 3: answers `error NOT_AVAILABLE` until then. */
+export interface HwEnable extends WsRequestBase {
+  type: 'hw.enable';
+}
+
+/** 📋 Phase 3: answers `error NOT_AVAILABLE` until then. */
+export interface HwDisable extends WsRequestBase {
+  type: 'hw.disable';
+}
+
+/** Safe stop: accepted from every tab, handled ahead of anything queued. */
+export interface HwStop extends WsRequestBase {
+  type: 'hw.stop';
+  /** Default: every connected device. */
+  device?: string;
+}
+
+export interface HwClearFault extends WsRequestBase {
+  type: 'hw.clear_fault';
+  device: string;
+  /** Default: every channel. */
+  channel?: number;
+}
+
+/** 📋 Phase 3: answers `error NOT_AVAILABLE` until then. */
+export interface HwJog extends WsRequestBase {
+  type: 'hw.jog';
+  joint: string;
+  delta: number;
+}
+
 export type ClientMessage =
   | SessionHello
   | SessionLoadRobot
@@ -243,7 +312,16 @@ export type ClientMessage =
   | JointsCommand
   | JointsHome
   | IkSolve
-  | FkCompute;
+  | FkCompute
+  | HwPortsList
+  | HwConnect
+  | HwDisconnect
+  | HwMap
+  | HwEnable
+  | HwDisable
+  | HwStop
+  | HwClearFault
+  | HwJog;
 
 // ---- Server -> client -----------------------------------------------------
 
@@ -280,7 +358,7 @@ export interface StateMessage extends WsReplyBase {
   q_cmd: number[];
   /** World position of each end effector at `q`. */
   ee: Record<string, Vec3>;
-  /** 📋 Phase 2: backend collision checks. Absent until then. */
+  /** The backend interference check at `q`: part names, `"floor"` for the floor. */
   collision?: { ok: boolean; pairs: [string, string][] };
 }
 
@@ -317,6 +395,127 @@ export interface ErrorMessage extends WsReplyBase {
   details?: string[];
 }
 
+// ---- Server -> client: hardware (WEBSOCKET_API.md §5) ---------------------
+
+export interface PortEntry {
+  port: string;
+  description: string;
+  vid_pid?: string;
+  manufacturer?: string;
+  serial_number?: string;
+  /** A board guess from the USB ID, for display only. */
+  hint?: string;
+}
+
+export interface HwPorts extends WsReplyBase {
+  type: 'hw.ports';
+  ports: PortEntry[];
+}
+
+/** From the device's `HELLO_ACK`. */
+export interface DeviceInfoJson {
+  device: string;
+  board: string;
+  fw: string;
+  protocol: number;
+  uid: string;
+  channels: number;
+}
+
+/** From the device's `CAPABILITIES`. */
+export interface CapabilitiesJson {
+  watchdog_ms: number;
+  max_telemetry_hz: number;
+  features: string[];
+  channels: {
+    ch: number;
+    motor: string[];
+    encoder: string[];
+    control: string[];
+    telemetry: string[];
+    max_rate_hz: number;
+  }[];
+}
+
+/** Who controls a device, seen from this tab. Every tab can STOP it. */
+export type DeviceControl = 'you' | 'other' | 'none';
+
+/** A device's state: sent on connect, disconnect and every change of control or faults. */
+export interface HwDevice extends WsReplyBase {
+  type: 'hw.device';
+  device: string;
+  status: 'connected' | 'disconnected';
+  /** E.g. `{kind: 'serial', port, baud}`. */
+  transport: Record<string, unknown>;
+  info?: DeviceInfoJson;
+  capabilities?: CapabilitiesJson;
+  control: DeviceControl;
+  /** Latched until `hw.clear_fault`; no `channel` means the whole device. */
+  faults: { channel?: number; code: string }[];
+  /** The fields in each `hw.telemetry` channel; empty when telemetry is off. */
+  telemetry: string[];
+  /** Why it disconnected. */
+  reason?: string;
+}
+
+export interface JointMapping {
+  joint: string;
+  device: string;
+  channel: number;
+  gear_ratio: number;
+  direction: 1 | -1;
+  zero_offset: number;
+}
+
+/** This tab's joint-to-channel mapping, after every change. */
+export interface HwMapping extends WsReplyBase {
+  type: 'hw.mapping';
+  joints: JointMapping[];
+}
+
+/** The reply to `hw.stop`: the devices that acknowledged it. */
+export interface HwStopped extends WsReplyBase {
+  type: 'hw.stopped';
+  devices: string[];
+}
+
+export type LinkHealth = 'ok' | 'degraded' | 'lost';
+
+/** Link health: on every change and every second. */
+export interface HwStatus extends WsReplyBase {
+  type: 'hw.status';
+  device: string;
+  link: LinkHealth;
+  rtt_ms?: number;
+}
+
+export interface HwFault extends WsReplyBase {
+  type: 'hw.fault';
+  device: string;
+  /** Absent: the whole device. */
+  channel?: number;
+  code: string;
+  message: string;
+}
+
+export interface TelemetryChannel {
+  pos?: number;
+  vel?: number;
+  cur?: number;
+  err?: number;
+  /** Controller output. */
+  out?: number;
+}
+
+export interface HwTelemetry extends WsReplyBase {
+  type: 'hw.telemetry';
+  device: string;
+  /** Device clock, seconds. */
+  t: number;
+  /** One per channel, in channel order, with the fields `hw.device` lists. */
+  channels: TelemetryChannel[];
+}
+
 export type ServerMessage =
   | SessionWelcome
   | SessionRobotLoaded
@@ -324,7 +523,14 @@ export type ServerMessage =
   | StateMessage
   | IkResult
   | FkResult
-  | ErrorMessage;
+  | ErrorMessage
+  | HwPorts
+  | HwDevice
+  | HwMapping
+  | HwStopped
+  | HwStatus
+  | HwFault
+  | HwTelemetry;
 
 /** The reply each request type expects (others are answered by `state`). */
 export interface ReplyMap {
@@ -333,6 +539,12 @@ export interface ReplyMap {
   'session.set_mode': SessionModeMessage;
   'ik.solve': IkResult;
   'fk.compute': FkResult;
+  'hw.ports.list': HwPorts;
+  'hw.connect': HwDevice;
+  'hw.disconnect': HwDevice;
+  'hw.clear_fault': HwDevice;
+  'hw.map': HwMapping;
+  'hw.stop': HwStopped;
 }
 export type RequestType = keyof ReplyMap;
 
@@ -346,6 +558,15 @@ const CLIENT_TYPES: Record<ClientMessage['type'], true> = {
   'joints.home': true,
   'ik.solve': true,
   'fk.compute': true,
+  'hw.ports.list': true,
+  'hw.connect': true,
+  'hw.disconnect': true,
+  'hw.map': true,
+  'hw.enable': true,
+  'hw.disable': true,
+  'hw.stop': true,
+  'hw.clear_fault': true,
+  'hw.jog': true,
 };
 const SERVER_TYPES: Record<ServerMessage['type'], true> = {
   'session.welcome': true,
@@ -355,6 +576,13 @@ const SERVER_TYPES: Record<ServerMessage['type'], true> = {
   'ik.result': true,
   'fk.result': true,
   error: true,
+  'hw.ports': true,
+  'hw.device': true,
+  'hw.mapping': true,
+  'hw.stopped': true,
+  'hw.status': true,
+  'hw.fault': true,
+  'hw.telemetry': true,
 };
 export const CLIENT_MESSAGE_TYPES = Object.keys(CLIENT_TYPES) as ClientMessage['type'][];
 export const SERVER_MESSAGE_TYPES = Object.keys(SERVER_TYPES) as ServerMessage['type'][];

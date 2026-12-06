@@ -12,6 +12,13 @@
  * new connection: a `send()` while disconnected is dropped, and requests that
  * were waiting for a reply are rejected with `DISCONNECTED`. Requests made
  * while (re)connecting wait for the connection, up to the request timeout.
+ *
+ * Hardware (`hw.*`, docs/WEBSOCKET_API.md §5) is never restored after a
+ * reconnect: the old session was stopped and its devices released (SAFETY.md
+ * rules 1 and 5), so the new session starts in simulation mode, with no
+ * mapping and no control. The server sends `hw.device` for every connected
+ * device after `session.hello`, so the UI can show them and offer to take
+ * control again. `hw.stop` works at once from any tab, controlling or not.
  */
 import {
   API_VERSION,

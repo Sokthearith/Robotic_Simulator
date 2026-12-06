@@ -30,6 +30,18 @@ const client: ClientMessage[] = [
   { v: 1, type: 'ik.solve', id: 'c-7', ee: 'tip', target: { xyz: [0.3, 0.2, 0.15] }, apply: true },
   { v: 1, type: 'ik.solve', id: 'c-8', target: { xyz: [0.3, 0.2, 0.15], rpy: [0.0, 3.14159, 0.0] }, apply: false },
   { v: 1, type: 'fk.compute', id: 'c-9', q: [0.0, 0.785398] },
+  { v: 1, type: 'hw.ports.list', id: 'c-10' },
+  { v: 1, type: 'hw.connect', id: 'c-11', transport: 'serial', port: '/dev/ttyUSB0', baud: 921600 },
+  { v: 1, type: 'hw.connect', id: 'c-12', transport: 'fake', channels: 2 },
+  { v: 1, type: 'hw.disconnect', id: 'c-13', device: 'dev1' },
+  { v: 1, type: 'hw.map', id: 'c-14', joint: 'shoulder', device: 'dev1', channel: 0, gear_ratio: 5.18, direction: -1, zero_offset: 0.218166 },
+  { v: 1, type: 'hw.map', id: 'c-15', joint: 'elbow' },
+  { v: 1, type: 'hw.enable', id: 'c-16' },
+  { v: 1, type: 'hw.disable' },
+  { v: 1, type: 'hw.stop', id: 'c-18' },
+  { v: 1, type: 'hw.stop', device: 'dev1' },
+  { v: 1, type: 'hw.clear_fault', id: 'c-20', device: 'dev1', channel: 0 },
+  { v: 1, type: 'hw.jog', id: 'c-21', joint: 'shoulder', delta: 0.0872665 },
 ];
 
 const server: ServerMessage[] = [
@@ -42,6 +54,18 @@ const server: ServerMessage[] = [
   { v: 1, type: 'fk.result', re: 'c-9', links: { base: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }, ee: { tip: [1, 0, 0, 0.4268, 0, 1, 0, 0.1768, 0, 0, 1, 0.15, 0, 0, 0, 1] } },
   { v: 1, type: 'error', re: 'c-2', code: 'ROBOT_NOT_FOUND', message: "no robot named 'scra' (did you mean 'scara'?)", hint: 'Robot files live in robots/<name>.yaml', details: ['articulated', 'scara', 'two_link_arm'] },
   { v: 1, type: 'error', code: 'BAD_MESSAGE', message: 'invalid JSON: Expecting value: line 1 column 1 (char 0)' },
+  { v: 1, type: 'hw.ports', re: 'c-10', ports: [{ port: '/dev/ttyUSB0', description: 'CP2102 USB to UART Bridge Controller', vid_pid: '10C4:EA60', manufacturer: 'Silicon Labs', serial_number: '0001', hint: 'ESP32 dev board (CP210x)' }, { port: '/dev/ttyS0', description: '/dev/ttyS0' }] },
+  { v: 1, type: 'hw.device', re: 'c-11', device: 'dev1', status: 'connected', transport: { kind: 'serial', port: '/dev/ttyUSB0', baud: 921600 }, info: { device: 'ESP32-StepperPCB', board: 'esp32', fw: '0.3.1', protocol: 0, uid: 'A4CF12345678', channels: 2 }, capabilities: { watchdog_ms: 250, max_telemetry_hz: 500, features: ['set_zero'], channels: [{ ch: 0, motor: ['stepper_closed_loop'], encoder: ['quadrature', 'as5047_spi'], control: ['position', 'velocity'], telemetry: ['pos', 'vel', 'err', 'out'], max_rate_hz: 1000 }, { ch: 1, motor: ['stepper_closed_loop'], encoder: ['quadrature', 'as5047_spi'], control: ['position', 'velocity'], telemetry: ['pos', 'vel', 'err', 'out'], max_rate_hz: 1000 }] }, control: 'you', faults: [{ channel: 0, code: 'WATCHDOG' }], telemetry: ['pos', 'vel', 'err', 'out'] },
+  { v: 1, type: 'hw.device', device: 'dev1', status: 'disconnected', transport: { kind: 'serial', port: '/dev/ttyUSB0', baud: 921600 }, control: 'other', faults: [{ code: 'ESTOP' }], telemetry: [], reason: 'the link was lost (unplugged?)' },
+  { v: 1, type: 'hw.mapping', re: 'c-14', joints: [{ joint: 'shoulder', device: 'dev1', channel: 0, gear_ratio: 5.18, direction: -1, zero_offset: 0.218166 }] },
+  { v: 1, type: 'hw.stopped', re: 'c-18', devices: ['dev1'] },
+  { v: 1, type: 'hw.status', device: 'dev1', link: 'ok', rtt_ms: 3.8 },
+  { v: 1, type: 'hw.status', device: 'dev1', link: 'lost' },
+  { v: 1, type: 'hw.fault', device: 'dev1', channel: 0, code: 'FOLLOWING_ERROR', message: "the motor isn't following its target (stall or collision?)" },
+  { v: 1, type: 'hw.fault', device: 'dev1', code: 'ESTOP', message: 'E-stop input active' },
+  { v: 1, type: 'hw.telemetry', device: 'dev1', t: 12.5, channels: [{ pos: 0.41, vel: 0.0, err: 0.0012, out: 0.03 }, { pos: -1.02, vel: 0.12 }] },
+  { v: 1, type: 'error', re: 'c-16', code: 'NOT_AVAILABLE', message: "Motion on real hardware arrives in Phase 3: motors can't be enabled or disabled yet", hint: 'Connecting, mapping and STOP work now' },
+  { v: 1, type: 'error', re: 'c-13', code: 'HW_BUSY', message: "device 'dev1' is controlled from another window or tab. You can watch it and press STOP here." },
 ];
 
 describe('WebSocket contract', () => {
