@@ -9,18 +9,25 @@
  *
  * Any robot file works: joints, units, target ranges and demo paths all come
  * from its description (`GET /api/robots/{name}`).
+ *
+ * In hardware mode (Phase 3, P3-T9) the solid robot is the **measured** pose
+ * (`state.q`) and the ghost robot the **commanded** one (`state.q_cmd`). The
+ * joint sliders and the IK target move the real robot only while the motors
+ * are enabled; the backend checks every target and may refuse it.
  */
 import type { IkResult, RobotModelJson, RobotSummary, StateMessage, Vec3 } from '../api/messages';
-import type { WsClient } from '../api/ws';
+import { WsRequestError, type WsClient } from '../api/ws';
 import { InterferenceChecker } from '../collision/interference';
 import { checkerOptions, fetchRobotModel, toSi } from '../robots/description';
 import type { ModelRig } from '../robots/types';
 import type { Mode } from '../ui/panels';
 import { Ui } from '../ui/panels';
 import { buildRobot } from '../viewer/buildRobot';
+import { GhostRobot } from '../viewer/ghost';
 import { Viewer } from '../viewer/scene';
 import type { PathType } from './paths';
 import { availablePaths, pathTarget } from './paths';
+import { ghostPose } from './motion';
 
 const TARGET_COLOURS = { ok: 0x22c55e, error: 0xef4444, clamped: 0xf59e0b } as const;
 /** Path time per frame, as in v4. */
@@ -36,11 +43,17 @@ export class App {
   autoPath: PathType | 'off' = 'off';
   autoPathTime = 0;
   /**
-   * This tab is in hardware mode. Motion on hardware arrives in Phase 3, so
-   * nothing is commanded meanwhile: IK only answers whether the target is
-   * reachable (`apply: false`), and the joint sliders and paths are locked.
+   * This tab is in hardware mode. Until the motors are enabled nothing is
+   * commanded: IK only answers whether the target is reachable (`apply: false`)
+   * and the joint sliders are locked. Demo paths stay locked on hardware.
    */
   hardware = false;
+  /** Hardware mode: the motors are enabled (`hw.motion`), so commands move the real robot. */
+  motorsOn = false;
+  /** A motion request the backend refused (e.g. `ik.solve` with `apply`), for the toast. */
+  onRefusal: ((err: WsRequestError) => void) | null = null;
+  /** The last `state` for the robot shown. */
+  lastState: StateMessage | null = null;
   /** Called with each robot once it is loaded and drawn (e.g. for the connect wizard's joints). */
   onRobot: ((model: RobotModelJson) => void) | null = null;
   /** IK target, Z-up, metres. */
@@ -58,6 +71,10 @@ export class App {
   private fkCommand: number[] = [];
   private ikDirty = true;
   private ikInFlight = false;
+  /** Hardware: the user moved the IK target since the last request, so it may move the robot. */
+  private ikMove = false;
+  /** Hardware: motors just enabled, the joint sliders wait for the first hardware `q_cmd`. */
+  private fkSyncPending = false;
   private poseDirty = true;
 
   constructor(
@@ -74,6 +91,15 @@ export class App {
       if (this.mode === 'ik') this.ikDirty = true; // e.g. after a reconnect
     });
     ws.on('state', (s) => this.onState(s));
+    // A refused `joints.command` (hardware mode): the sliders go back to the last accepted target.
+    ws.on('error', (e) => {
+      if (e.re !== undefined || !this.hardware || !this.rig) return;
+      if (e.code !== 'OUT_OF_LIMITS' && e.code !== 'COLLISION' && e.code !== 'HW_NOT_READY') return;
+      const back = this.lastState?.q_cmd ?? this.q;
+      if (back.length !== this.rig.joints.length) return;
+      this.fkCommand = [...back];
+      this.ui.setFkSliderValues(this.rig.joints, this.fkCommand);
+    });
     ws.onStatus((status) => {
       if (status !== 'open') this.ui.showLatency(NaN);
     });
@@ -108,6 +134,8 @@ export class App {
     this.model = model;
     this.rig = buildRobot(model);
     this.viewer.setRobot(this.rig.root);
+    this.viewer.setGhost(new GhostRobot(model, this.dark));
+    this.lastState = null;
     this.checker = new InterferenceChecker(this.rig.root, checkerOptions(model));
     this.setPose(model.home);
     this.fkCommand = [...model.home];
@@ -137,13 +165,23 @@ export class App {
     this.q = [...q];
     this.rig.setJointPositions(this.q);
     this.poseDirty = true;
-    this.ui.updateTelemetry(this.rig.joints, this.q, this.mode);
+    const slidersFollow = this.mode !== 'fk' || (this.hardware && !this.motorsOn);
+    this.ui.updateTelemetry(this.rig.joints, this.q, slidersFollow);
   }
 
   private onState(s: StateMessage): void {
     if (this.mode === 'selftest' || !this.rig) return;
     if (s.q.length !== this.rig.joints.length || this.sessionRobot !== this.robot) return;
+    this.lastState = s;
+    if (this.fkSyncPending && s.mode === 'hardware' && s.enabled === true && s.source === 'hardware') {
+      // The backend starts the command at the measured pose: so do the joint
+      // sliders, or the first drag would send the other joints somewhere old.
+      this.fkSyncPending = false;
+      this.fkCommand = [...s.q_cmd];
+      this.ui.setFkSliderValues(this.rig.joints, this.fkCommand);
+    }
     this.setPose(s.q);
+    this.viewer.showGhost(ghostPose(this.hardware, this.motorsOn, s));
     const tcp = s.ee[this.model.end_effectors[0]!.name];
     this.ui.showTcp(tcp);
     if (tcp && this.autoPath !== 'off' && this.mode === 'ik') this.viewer.pushTrail(tcp);
@@ -167,8 +205,21 @@ export class App {
     if (on === this.hardware) return;
     this.hardware = on;
     if (on) this.setAutoPath('off');
-    this.ui.setMotionLocked(on);
+    else this.motorsOn = false;
+    this.ui.setMotionLocked(on, this.motorsOn);
+    this.viewer.showGhost(null);
     if (this.mode === 'ik') this.ikDirty = true;
+  }
+
+  /** Hardware mode: the motors were enabled or disabled (`hw.motion`, or a STOP). */
+  setMotorsOn(on: boolean): void {
+    on = on && this.hardware;
+    if (on === this.motorsOn) return;
+    this.motorsOn = on;
+    this.ikMove = false;
+    this.fkSyncPending = on;
+    if (!on) this.viewer.showGhost(null);
+    this.ui.setMotionLocked(this.hardware, on);
   }
 
   setAutoPath(type: PathType | 'off'): void {
@@ -194,7 +245,7 @@ export class App {
 
   private buildFkSliders(): void {
     this.ui.buildFkSliders(this.rig.joints, this.fkCommand, (idx, si) => {
-      if (this.mode !== 'fk' || this.hardware) return;
+      if (this.mode !== 'fk' || (this.hardware && (!this.motorsOn || this.fkSyncPending))) return;
       this.fkCommand[idx] = si;
       this.ws.send({ type: 'joints.command', q: this.fkCommand });
     });
@@ -209,6 +260,7 @@ export class App {
     this.target = this.ui.readTargetSliders();
     this.refreshTarget();
     this.ikDirty = true;
+    this.ikMove = true;
   }
 
   private showIk(res: IkResult): void {
@@ -222,17 +274,22 @@ export class App {
     this.ikInFlight = true;
     const robot = this.robot;
     const t0 = performance.now();
+    // On hardware only a target the user moved, with the motors on, moves the
+    // robot; anything else (a mode switch, a reconnect) just checks the reach.
+    const move = this.hardware && this.motorsOn && this.ikMove;
+    this.ikMove = false;
     try {
       const res = await this.ws.request({
         type: 'ik.solve',
         target: { xyz: this.target },
-        ...(this.hardware ? { apply: false } : {}),
+        ...(this.hardware ? { apply: move } : {}),
       });
       if (robot !== this.robot || this.mode !== 'ik') return;
       this.ui.showLatency(performance.now() - t0);
       this.showIk(res);
     } catch (err) {
-      console.error('IK request failed:', err);
+      if (this.hardware && err instanceof WsRequestError && err.code !== 'DISCONNECTED') this.onRefusal?.(err);
+      else console.error('IK request failed:', err);
     } finally {
       this.ikInFlight = false;
     }

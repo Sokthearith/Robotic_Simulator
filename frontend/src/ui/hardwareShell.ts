@@ -2,6 +2,9 @@
  * The hardware shell's DOM (docs/UI_DESIGN.md §2 "Hardware mode additions",
  * §5): the `Simulate | Hardware` switch, the device button, the red **STOP**
  * button and its `Space` shortcut, the fault banner and the status bar.
+ * Phase 3 (P3-T9) adds **Enable motors** next to STOP, the speed limit,
+ * motion refusals in the toast, and the motors and stale-telemetry state in
+ * the status bar.
  *
  * It draws a `HardwareShell` (app/hardware.ts) and opens the connect wizard.
  * The elements live in index.html. Every part is updated in place, and the
@@ -17,6 +20,7 @@ import {
   type LatchedFault,
   type ShellState,
 } from '../app/hardware';
+import { enableButtonView, speedPercent } from '../app/motion';
 import { byId } from './dom';
 import { deviceName, type ConnectWizard } from './connectWizard';
 
@@ -59,6 +63,11 @@ export class HardwareShellView {
   private readonly deviceButton = byId<HTMLButtonElement>('btn-device');
   private readonly deviceLabel = byId('btn-device-label');
   private readonly stopButton = byId<HTMLButtonElement>('btn-stop');
+  private readonly enableButton = byId<HTMLButtonElement>('btn-enable');
+  private readonly enableLabel = byId('btn-enable-label');
+  private readonly enableReason = byId('hw-enable-reason');
+  private readonly speedSlider = byId<HTMLInputElement>('hw-speed-slider');
+  private readonly speedValue = byId('hw-speed-value');
   private readonly banner = byId('fault-banner');
   private readonly statusBar = byId('status-bar');
   private readonly toast = byId('toast');
@@ -67,6 +76,8 @@ export class HardwareShellView {
   /** Hardware was asked for while no device was connected: switch once the wizard closes with one. */
   private wantHardware = false;
   private wizardWasOpen = false;
+  /** The speed cap the slider shows. */
+  private shownSpeed = NaN;
   /** The STOP whose acknowledgement was last shown. */
   private shownStop: ShellState['lastStop'] = null;
 
@@ -78,6 +89,10 @@ export class HardwareShellView {
     this.modeHw.addEventListener('click', () => void this.chooseMode('hardware'));
     this.deviceButton.addEventListener('click', () => this.wizard.open());
     this.stopButton.addEventListener('click', () => this.stop());
+    this.enableButton.addEventListener('click', () => void this.toggleMotors());
+    // `change`, not `input`: one hw.speed per choice, not one per pixel dragged.
+    this.speedSlider.addEventListener('input', () => this.showSpeed(Number(this.speedSlider.value) / 100));
+    this.speedSlider.addEventListener('change', () => void this.changeSpeed());
 
     // Space is STOP whenever a device is connected, wherever focus is (the wizard
     // too: key events bubble out of the dialog). Capture, so nothing handles it first,
@@ -111,6 +126,29 @@ export class HardwareShellView {
     if (!this.shell.stop()) {
       this.showToast('STOP could not be sent: there is no connection to the backend.', 'danger');
     }
+  }
+
+  /** *Enable motors* / *Disable motors*. When it can't be pressed, say why. */
+  private async toggleMotors(): Promise<void> {
+    const view = enableButtonView(this.shell.state);
+    if (view.blocked) {
+      this.showToast(view.blocked, 'warn');
+      return;
+    }
+    if (view.on) await this.shell.disable();
+    else await this.shell.enable();
+  }
+
+  private async changeSpeed(): Promise<void> {
+    if (await this.shell.setSpeed(Number(this.speedSlider.value) / 100)) return;
+    this.shownSpeed = NaN; // refused: put the slider back
+    this.renderMotion(this.shell.state);
+  }
+
+  private showSpeed(fraction: number): void {
+    const pct = speedPercent(fraction);
+    this.speedValue.textContent = `${pct} %`;
+    this.speedSlider.setAttribute('aria-valuetext', `${pct} percent of the joint speed limits`);
   }
 
   // ---- mode ----------------------------------------------------------------
@@ -152,6 +190,7 @@ export class HardwareShellView {
     // Never disabled while a device is connected (UI_DESIGN.md §5); nothing to stop otherwise.
     this.stopButton.hidden = !this.shell.anyDevice;
     this.stopButton.disabled = false;
+    this.renderMotion(s);
 
     this.renderBanner(s);
     this.renderStatusBar(s);
@@ -160,10 +199,39 @@ export class HardwareShellView {
       this.showToast(`${s.error.message}.${hint}`.replace(/\.\./g, '.'), 'warn');
       this.shell.dismissError();
     }
+    if (s.refusal) {
+      this.showToast(s.refusal, 'warn');
+      this.shell.dismissRefusal();
+    }
     if (s.lastStop?.acked && s.lastStop !== this.shownStop) {
       this.shownStop = s.lastStop;
       const n = s.lastStop.acked.length;
       this.showToast(n ? `Stopped: ${n === 1 ? s.lastStop.acked[0] : `${n} devices`}.` : 'STOP sent.', 'info');
+    }
+  }
+
+  /** Enable motors and the speed limit (Phase 3). */
+  private renderMotion(s: Readonly<ShellState>): void {
+    const view = enableButtonView(s);
+    this.enableButton.hidden = !view.shown;
+    this.enableLabel.textContent = view.label;
+    this.enableButton.dataset['on'] = String(view.on);
+    // aria-disabled, not disabled: the button stays focusable, so the reason is read out.
+    this.enableButton.setAttribute('aria-disabled', String(view.blocked !== null));
+    this.enableButton.title =
+      view.blocked ??
+      (view.on
+        ? 'Turn the motors off: the robot stops where it is'
+        : 'Turn the motors on, so the joint sliders and the IK target move the real robot');
+    const reason = view.shown && !view.on ? view.blocked : null;
+    if (this.enableReason.textContent !== (reason ?? '')) this.enableReason.textContent = reason ?? '';
+    this.enableReason.hidden = reason === null;
+
+    // Only when the speed changes, so a render never moves the slider under a drag.
+    if (s.motion.speed !== this.shownSpeed) {
+      this.shownSpeed = s.motion.speed;
+      this.speedSlider.value = String(speedPercent(s.motion.speed));
+      this.showSpeed(s.motion.speed);
     }
   }
 
@@ -231,6 +299,16 @@ export class HardwareShellView {
     parts.push(
       el('span', { class: 'sb-mode' }, el('span', { class: 'sb-dot', text: '●' }), hw ? 'Hardware' : 'Simulation'),
     );
+    if (hw && s.connection === 'open') {
+      parts.push(
+        s.motion.enabled
+          ? el('span', { id: 'sb-motors', class: 'sb-on' }, `Motors on · speed ${speedPercent(s.motion.speed)} %`)
+          : el('span', { id: 'sb-motors' }, 'Motors off'),
+      );
+      if (s.stale) {
+        parts.push(el('span', { id: 'sb-stale', class: 'sb-warn' }, 'Position data is late: the robot shown may be out of date'));
+      }
+    }
     if (s.connection !== 'open') {
       parts.push(el('span', { class: 'sb-warn', text: 'Backend disconnected, reconnecting…' }));
     } else if (s.devices.length === 0) {

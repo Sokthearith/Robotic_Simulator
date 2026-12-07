@@ -1,7 +1,7 @@
 /**
  * The 3D scene, ported from v4: camera, lights, floor, grid, world triad, IK
  * target marker, reach marker and the TCP trail. The robot is added with
- * `setRobot`.
+ * `setRobot`, and its ghost (hardware mode, `ghost.ts`) with `setGhost`.
  *
  * The scene is three.js Y-up. Everything robot-related is Z-up (ADR-0002):
  * the robot root built by `buildRobot.ts` and the `world` group holding the
@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Vec3 } from '../api/messages';
 import { ZUP_TO_YUP } from './buildRobot';
+import type { GhostRobot } from './ghost';
 
 const TRAIL_N = 400;
 
@@ -45,6 +46,8 @@ export class Viewer {
   private readonly trailPositions = new Float32Array(TRAIL_N * 3);
   private trailCount = 0;
   private robotRoot: THREE.Object3D | null = null;
+  private ghost: GhostRobot | null = null;
+  private dark = true;
 
   constructor(container: HTMLElement, preserveDrawingBuffer = false) {
     this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 100);
@@ -120,6 +123,8 @@ export class Viewer {
   }
 
   setTheme(dark: boolean): void {
+    this.dark = dark;
+    this.ghost?.setTheme(dark);
     const t = dark ? THEME_3D.dark : THEME_3D.light;
     this.scene.fog = new THREE.FogExp2(t.bg, t.fog);
     this.renderer?.setClearColor(t.bg, 1);
@@ -141,6 +146,30 @@ export class Viewer {
     }
     this.robotRoot = root;
     this.scene.add(root);
+  }
+
+  /** Replace the ghost robot (hidden until `showGhost`). The old one is disposed. */
+  setGhost(ghost: GhostRobot | null): void {
+    if (this.ghost) {
+      this.scene.remove(this.ghost.root);
+      this.ghost.dispose();
+    }
+    this.ghost = ghost;
+    if (ghost) {
+      ghost.setTheme(this.dark);
+      this.scene.add(ghost.root);
+    }
+  }
+
+  /** Draw the ghost at the commanded pose `q` (SI), or hide it with null. */
+  showGhost(q: readonly number[] | null): void {
+    this.ghost?.show(q);
+  }
+
+  /** What the ghost shows, for tests (`window.__viewer`). */
+  ghostInfo(): { visible: boolean; q: number[] | null; opacity: number | null } {
+    const g = this.ghost;
+    return { visible: g?.visible ?? false, q: g?.q ?? null, opacity: g?.material.opacity ?? null };
   }
 
   setTargetPosition(p: Vec3): void {

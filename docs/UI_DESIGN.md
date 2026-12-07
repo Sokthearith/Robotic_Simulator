@@ -9,8 +9,12 @@
 > layout. Phase 2 added the hardware parts: the `Simulate | Hardware` mode
 > switch, the connect wizard (step ④ shows "arrives in Phase 3"), the **STOP**
 > button with `Space`, the fault banner, the status bar and the mode colour.
-> They are checked with axe in `frontend/tests/e2e/hardware.spec.ts`. The rest
-> of the layout in §2 and the other components in §5 come in later phases.
+> They are checked with axe in `frontend/tests/e2e/hardware.spec.ts`. Phase 3
+> (P3-T9) added ✅ **Enable motors**, the ✅ **speed limit**, the ✅ **ghost
+> robot**, refusals in plain words and the motors and stale-telemetry state in
+> the status bar (axe-checked in `frontend/tests/e2e/hardware-motion.spec.ts`).
+> The rest of the layout in §2 and the other components in §5 come in later
+> phases.
 
 ---
 
@@ -65,8 +69,14 @@ top bar:  … ( Simulate | ● Hardware )  [ ⏻ Enable motors ]  [ ■ STOP ]  
 right:    DEVICE  ESP32-StepperPCB · fw 0.3.1 · /dev/ttyUSB0 · ● connected
           Channel map:  Q1 → ch0 ✓   Q2 → ch1 ✓   Q3 → — (unmapped)
 viewport: solid robot = measured position · ghost robot = commanded target
-status:   ● Hardware · link 4 ms · telemetry 100 Hz · 0 faults
+status:   ● Hardware · Motors on · speed 25 % · link 4 ms · telemetry 100 Hz · 0 faults
+          (+ "Position data is late" when the telemetry is stale)
 ```
+
+Until the top bar is reorganised (§2), hardware mode below 1536px wide makes
+room for *Enable motors* and STOP by hiding the title's subtitle, the theme
+button's text (it keeps its `aria-label` and tooltip) and the latency and IK
+error readouts (`.hw-compact` in `styles.css`).
 
 ---
 
@@ -127,8 +137,11 @@ offline. Text is never smaller than 12px.
 | **Mode switch** | A segmented control: `Simulate | Hardware`. Switching to Hardware opens the **Connect wizard** if no device is connected. |
 | **Connect wizard** | 4 steps with a progress bar: ① choose port (with *Refresh* and a plain-language "Don't see your board?" help) → ② identify (`HELLO`, showing the board name, firmware and channels) → ③ map joints to channels (dropdowns, pre-filled from the robot file) → ④ test each channel with a small jog, then **Enable**. |
 | **STOP button** | Red, top right, 44px tall, label "STOP" with an icon, keyboard `Space`. Never disabled while hardware is connected. |
+| **Enable motors** ✅ | Next to STOP, 44px, with a power icon. Shown only in hardware mode once a device is connected and every moving joint is mapped. Outlined green when the motors are off ("Enable motors"), filled green when on ("Disable motors"). While a fault is latched (or another tab controls the device) it is `aria-disabled`, stays focusable, and says why in plain words under the hardware note and in a toast when pressed. Every STOP, fault, clear, reconnect or mode change turns the motors off, so it must be pressed again. |
+| **Speed limit** ✅ | In the hardware note of the left panel, only while the motors are on: a 5–100 % slider (`hw.speed` on release) with the value as text. "First moves are slow (25 %) for safety"; every enable starts at 25 % again. |
+| **Hardware note** ✅ | Top of the left panel in hardware mode. Motors off: why the joint sliders are locked and IK only checks reach. Motors on: solid = measured, see-through = commanded, STOP / `Space`. Demo paths stay locked on hardware (no path streaming yet). |
 | **HUD (viewport overlay)** | TCP position, collision status (✓ or ✗ with the pair name), solver time. Semi-transparent surface, so it never hides the robot centre. |
-| **Toast** | Bottom-right, 4 s, for non-blocking info such as "Target was outside reach: moved to the nearest point". |
+| **Toast** | Bottom-right, 4 s, for non-blocking info such as "Target was outside reach: moved to the nearest point". Refused moves on hardware use it too: "Refused: the arm would hit the floor (upper_arm and floor). Nothing was sent to the robot." |
 | **Fault banner** | A full-width red bar under the top bar for hardware faults. It stays until acknowledged, has a *Clear fault* action, and explains in plain words with the fault code in small print. |
 | **Empty states** | E.g. "No telemetry yet. Connect hardware or press ▶ Play to record simulated data." Every empty state offers its next action. |
 | **Tooltips** | Delay 400 ms, max 280px, include a "Learn more" link. They also show on keyboard focus, not only on hover. |
@@ -152,8 +165,11 @@ as UI icons; emoji in this doc are for documentation only.
 - **Frames:** triads (RGB = XYZ) for the base and TCP by default. All joint
   frames are shown in Advanced mode.
 - **Trail:** the TCP path while paths play, fading over 3 s.
-- **Ghost robot** (hardware mode): translucent `--primary` at 25% opacity shows
-  the commanded pose, with the solid model showing the measured pose.
+- **Ghost robot** ✅ (hardware mode, motors on): translucent `--primary` at 25%
+  opacity shows the commanded pose (`state.q_cmd`), with the solid model showing
+  the measured pose (`state.q`). No shadows, never picked, not collision-checked.
+  It hides whenever the motors are off (after a STOP `q_cmd` still holds the
+  abandoned target). Tests read it through `window.__viewer`.
 
 ---
 

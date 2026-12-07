@@ -3,7 +3,8 @@
 New to robotics? Start here. You don't need any hardware.
 
 > **What works today:** the app, and any robot you describe in a file
-> (parts 1 and 2). Real hardware is 📋 (Phase 3).
+> (parts 1 and 2), and hardware mode with a simulated device, including
+> moving it. A real board is 📋 (Phase 3, in progress).
 
 ---
 
@@ -147,6 +148,29 @@ No board needed:
 
 If a device reports a problem (a *fault*), a red banner explains it in plain
 words; **Clear fault** clears it once you've fixed the cause.
+
+### Move the simulated robot in hardware mode
+
+Still no board needed: the simulated device has motors you can drive.
+
+1. Connect the **Simulated device** and map the joints, as above. You are in
+   **Hardware** mode, with the motors **off**: the joint sliders are locked and
+   the IK target only checks whether a point is reachable.
+2. Press **Enable motors** (green, next to STOP). The status bar says
+   *Motors on · speed 25 %*. First moves are slow (25 %) for safety; the
+   **Speed limit** slider in the left panel raises or lowers it (5–100 %).
+3. Move the **IK target** sliders, or switch to **Move joints (FK)** and drag
+   a joint slider. Two robots appear: the **solid** one is where the motors
+   really are (measured), the **see-through** one is where they are going
+   (commanded). The solid one catches up.
+4. Ask for something impossible, like a joint past its limit: the app says
+   *Refused* in plain words and sends nothing to the robot.
+5. Press **STOP** or `Space`. Everything stops, the see-through robot goes, and
+   the motors are off again: press **Enable motors** to move once more. The
+   same happens after a fault, a reconnect or leaving hardware mode, so the
+   robot never starts moving on its own.
+
+Demo paths (*Circle*, *Pick and place* …) stay off in hardware mode for now.
 
 ### Connect real hardware · 📋 Phase 3
 

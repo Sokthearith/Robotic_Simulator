@@ -175,6 +175,7 @@
   }
   .mode-switch .seg {
     padding-inline: 0.75rem;
+    white-space: nowrap;
   }
   #btn-hw[aria-pressed='true'] {
     background: var(--live-strong);
@@ -188,6 +189,8 @@
      same in both themes so white text keeps 4.5:1. */
   .stop-button {
     display: inline-flex;
+    flex: none;
+    white-space: nowrap;
     align-items: center;
     gap: 0.5rem;
     min-height: 44px;
@@ -215,6 +218,53 @@
   .stop-button:focus-visible {
     outline: 3px solid var(--text);
     outline-offset: 2px;
+  }
+
+  /* Enable motors (Phase 3): next to STOP, 44 px. Off: an outlined --live button;
+     on: filled, so the state is clear from the label and the look. */
+  .enable-button {
+    display: inline-flex;
+    flex: none;
+    white-space: nowrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 1rem;
+    border-radius: 0.75rem;
+    background: var(--surface);
+    color: var(--live-strong);
+    font-size: 14px;
+    font-weight: 700;
+    border: 2px solid var(--live-strong);
+    cursor: pointer;
+    transition: background-color 0.15s ease-out, color 0.15s ease-out;
+  }
+  .enable-button[hidden] {
+    display: none;
+  }
+  .enable-button:hover {
+    background: color-mix(in srgb, var(--live) 14%, var(--surface));
+  }
+  .enable-button[data-on='true'] {
+    background: var(--live-strong);
+    color: var(--on-live);
+  }
+  .enable-button[aria-disabled='true'] {
+    cursor: not-allowed;
+    color: var(--text-muted);
+    border-color: var(--border);
+    background: var(--surface-2);
+  }
+  .enable-button:focus-visible {
+    outline: 3px solid var(--text);
+    outline-offset: 2px;
+  }
+  kbd {
+    padding: 0 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
 
   .fault-banner {
@@ -323,6 +373,10 @@
     color: var(--warn);
     font-weight: 600;
   }
+  .sb-on {
+    color: var(--live-strong);
+    font-weight: 700;
+  }
   .sb-danger {
     color: var(--danger);
     font-weight: 700;
@@ -345,6 +399,15 @@
   .scroll-thin::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--text-muted) 35%, transparent);
     border-radius: 4px;
+  }
+}
+
+/* Hardware mode adds Enable motors and STOP to the top bar: below 1536 px it
+   drops the subtitle, the theme button's text and the latency and IK error
+   readouts (the status bar shows the link instead). */
+@media (max-width: 1535px) {
+  [data-mode='hardware'] .hw-compact {
+    display: none;
   }
 }
 

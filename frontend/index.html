@@ -14,18 +14,19 @@
           <i data-lucide="bot" class="h-5 w-5"></i>
         </div>
         <div>
-          <h1 class="flex items-center gap-2 text-sm font-bold tracking-wide uppercase">
+          <h1 class="flex items-center gap-2 text-sm font-bold tracking-wide whitespace-nowrap uppercase">
             Robotic Simulator
             <span class="mode-badge rounded-full border px-2 py-0.5 text-xs font-semibold normal-case">
               <span aria-hidden="true">●</span> <span id="mode-badge">Simulation</span>
             </span>
           </h1>
-          <p class="text-xs text-muted">World frame: Z up, X right, Y away from you (metres)</p>
+          <!-- hw-compact: hidden in hardware mode below 1536 px, where Enable motors and STOP need the room. -->
+          <p class="hw-compact text-xs text-muted">World frame: Z up, X right, Y away from you (metres)</p>
         </div>
       </div>
 
-      <div class="pointer-events-auto flex items-center gap-3">
-        <div class="panel flex items-center gap-2 rounded-xl p-1.5">
+      <div class="pointer-events-auto flex items-center gap-2">
+        <div class="panel flex shrink-0 items-center gap-2 rounded-xl p-1.5">
           <div class="mode-switch grid grid-cols-2 gap-1" role="group" aria-label="Simulate or use hardware">
             <button id="btn-sim" type="button" class="seg" aria-pressed="true">Simulate</button>
             <button id="btn-hw" type="button" class="seg" aria-pressed="false">
@@ -33,21 +34,26 @@
             </button>
           </div>
           <button id="btn-device" type="button"
-            class="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 text-xs font-semibold hover:text-primary">
+            class="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 text-xs font-semibold whitespace-nowrap hover:text-primary">
             <i data-lucide="cable" class="icon"></i> <span id="btn-device-label">Connect a device</span>
           </button>
         </div>
+
+        <!-- Phase 3: motion on hardware needs an explicit enable (SAFETY.md rule 1, UI_DESIGN.md §2). -->
+        <button id="btn-enable" type="button" class="enable-button" hidden aria-describedby="hw-enable-reason">
+          <i data-lucide="power" class="h-5 w-5"></i> <span id="btn-enable-label">Enable motors</span>
+        </button>
 
         <button id="btn-stop" type="button" class="stop-button" hidden aria-keyshortcuts="Space"
           title="Stop every motor now (Space)">
           <i data-lucide="octagon-x" class="h-5 w-5"></i> STOP
         </button>
 
-        <button id="btn-theme-toggle" type="button" aria-label="Switch colour theme"
+        <button id="btn-theme-toggle" type="button" aria-label="Switch colour theme" title="Switch colour theme"
           class="panel flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 transition-transform hover:scale-105 active:scale-95">
           <span id="theme-icon-sun" class="text-warn"><i data-lucide="sun" class="icon"></i></span>
           <span id="theme-icon-moon" class="hidden text-primary"><i data-lucide="moon" class="icon"></i></span>
-          <span id="theme-text" class="text-xs font-bold">Light mode</span>
+          <span id="theme-text" class="hw-compact text-xs font-bold">Light mode</span>
         </button>
 
         <div class="panel flex items-center gap-4 rounded-xl px-4 py-2">
@@ -57,10 +63,10 @@
           </label>
           <select id="select-robot-type"
             class="cursor-pointer rounded-lg border border-primary/40 bg-surface-2 px-3 py-1.5 text-xs font-bold text-primary focus:outline-none"></select>
-          <div class="border-l border-line pl-4 text-xs text-muted">
+          <div class="hw-compact border-l border-line pl-4 text-xs text-muted">
             Latency <span id="hud-latency" class="num font-bold text-primary">-- ms</span>
           </div>
-          <div class="border-l border-line pl-4 text-xs text-muted">
+          <div class="hw-compact border-l border-line pl-4 text-xs text-muted">
             IK error <span id="hud-error" class="num font-bold text-live">0.00 mm</span>
           </div>
         </div>
@@ -71,10 +77,32 @@
     <div id="fault-banner" class="fault-banner pointer-events-auto absolute top-24 right-4 left-4 z-30" role="alert" hidden></div>
 
     <aside class="panel scroll-thin pointer-events-auto absolute top-[calc(6rem+var(--banner-h,0px))] bottom-12 left-4 z-10 flex w-96 flex-col overflow-y-auto rounded-2xl p-4">
-      <p id="hw-motion-note" class="card mb-3 rounded-xl p-3 text-xs leading-snug" hidden>
-        <strong>Hardware mode.</strong> Moving the real robot arrives in Phase 3: the 3D view shows the
-        simulation, and IK only checks whether a target is reachable. STOP and the fault banner work now.
-      </p>
+      <div id="hw-motion-note" class="card mb-3 space-y-2 rounded-xl p-3 text-xs leading-snug" hidden>
+        <p id="hw-note-off">
+          <strong>Hardware mode: motors off.</strong> Press <strong>Enable motors</strong> (top right) to move the
+          real robot with the joint sliders and the IK target. Until then the joint sliders are locked, and IK only
+          checks whether a target is reachable.
+        </p>
+        <p id="hw-enable-reason" class="font-semibold text-warn" hidden></p>
+        <div id="hw-note-on" class="space-y-2" hidden>
+          <p>
+            <strong>Motors on.</strong> The joint sliders and the IK target move the real robot. The solid robot is
+            where it is now (measured); the see-through one is where it is going. <strong>STOP</strong> or
+            <kbd>Space</kbd> stops it.
+          </p>
+          <div id="hw-speed">
+            <div class="mb-1 flex items-center justify-between">
+              <label for="hw-speed-slider" class="flex items-center gap-1.5 font-semibold">
+                <i data-lucide="gauge" class="icon text-primary"></i> Speed limit
+              </label>
+              <span id="hw-speed-value" class="num font-bold text-primary">25 %</span>
+            </div>
+            <input type="range" id="hw-speed-slider" min="5" max="100" step="5" value="25" aria-valuetext="25 percent" />
+            <p class="mt-1 text-muted">First moves are slow (25 %) for safety. Every <em>Enable motors</em> starts at 25 % again.</p>
+          </div>
+        </div>
+        <p class="text-muted">Demo paths stay off on hardware for now: playing a path on a real robot comes in a later phase.</p>
+      </div>
 
       <div class="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg/60 p-1" role="group" aria-label="Control mode">
         <button id="btn-mode-ik" type="button" class="seg" aria-pressed="true">
