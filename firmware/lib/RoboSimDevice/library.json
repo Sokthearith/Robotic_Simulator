@@ -1,0 +1,13 @@
+{
+  "name": "RoboSimDevice",
+  "version": "0.1.0",
+  "description": "Device side of the Robotic_Simulator device protocol v0: framing, CRC, JSON messages, and (from Phase 3) channels and the device loop.",
+  "keywords": "robot, robotics, protocol, stepper, encoder",
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "srcDir": "src",
+    "includeDir": "src"
+  }
+}

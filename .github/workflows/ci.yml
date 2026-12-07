@@ -46,6 +46,29 @@ jobs:
       - run: npm test
       - run: npx vite build
 
+  firmware:
+    name: Firmware (native unit tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install platformio
+      - run: pip install -e backend
+      - name: Protocol vectors match the Python codec
+        run: python tools/make_protocol_vectors.py --check
+      - name: Unit tests (pio test -e native)
+        run: pio test -e native -d firmware
+        env:
+          ROBOSIM_REPLIES_FILE: ${{ runner.temp }}/firmware-replies.txt
+      - name: Python decodes every line the firmware encoder wrote
+        run: python tools/make_protocol_vectors.py --verify "$RUNNER_TEMP/firmware-replies.txt"
+
   e2e:
     name: Browser self-test (Playwright)
     runs-on: ubuntu-latest

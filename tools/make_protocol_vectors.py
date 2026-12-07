@@ -1,0 +1,1478 @@
+"""Export protocol v0 test vectors from the Python codec for the firmware tests.
+
+The Python codec (``backend/src/robotic_simulator/hardware/protocol/``) is the
+reference. This script feeds it thousands of lines and writes what it decided
+into ``firmware/test/vectors/protocol_vectors.h``, which the Unity tests in
+``firmware/test/test_protocol/`` compile in:
+
+- **decode vectors:** bytes a host could send, and the events the Python
+  ``Json0Decoder("host")`` produces when fed them one byte at a time: a
+  message and its fields, a debug line, or a dropped line with its reason,
+  ``s`` and ``t``. Valid messages of every type, every receiving rule of
+  DEVICE_PROTOCOL.md §2, single-bit flips, 512/513-byte payloads, runaway
+  lines, structural mutations with a correct CRC, and every complete example
+  line in DEVICE_PROTOCOL.md.
+- **encode vectors:** device -> host messages and the exact bytes ``encode()``
+  (and ``split_capabilities()``) write for them, as C++ that builds the same
+  message for ``Json0Encoder``.
+- **float vectors:** doubles and their ``repr()``, for ``formatDouble()``.
+- **CRC vectors:** random byte strings and their CRC-16/CCITT-FALSE.
+
+The output is deterministic (fixed seeds). Run from the repository root:
+
+    python tools/make_protocol_vectors.py            # write the header
+    python tools/make_protocol_vectors.py --check    # fail if the header is stale
+    python tools/make_protocol_vectors.py --verify FILE
+
+``--verify`` reads lines written by the firmware encoder (the Unity tests write
+them when ``ROBOSIM_REPLIES_FILE`` is set) and checks that the Python codec
+decodes every one and encodes it back to the same bytes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import re
+import string
+import struct
+import sys
+from collections import Counter
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from robotic_simulator.hardware.protocol import (
+    HOST_TYPES,
+    DebugLine,
+    Dropped,
+    FrameTooLong,
+    Json0Decoder,
+    Received,
+    SequenceCounter,
+    crc16_ccitt_false,
+    encode,
+    split_capabilities,
+)
+from robotic_simulator.hardware.protocol import messages as m
+from robotic_simulator.hardware.protocol.json0 import MAX_PAYLOAD, frame, payload_of
+
+ROOT = Path(__file__).resolve().parent.parent
+DOC = ROOT / "docs" / "DEVICE_PROTOCOL.md"
+OUT = ROOT / "firmware" / "test" / "vectors" / "protocol_vectors.h"
+
+MAX_HOST = 63  # HelloMessage::host keeps this many bytes
+MAX_T = 23  # DroppedLine::t keeps this many bytes
+U32_MAX = 2**32 - 1
+
+
+# ---------------------------------------------------------------------------
+# Event summaries: one text line per event, written the same way by the C++
+# test (firmware/test/test_protocol/summary.cpp).
+# ---------------------------------------------------------------------------
+def esc(data: bytes) -> str:
+    """Printable ASCII as is (but '"' and '\\'), everything else as \\xNN."""
+    return "".join(chr(b) if 0x20 <= b < 0x7F and b not in b'"\\' else f"\\x{b:02x}" for b in data)
+
+
+def utf8(text: str) -> bytes:
+    return text.encode("utf-8", "surrogatepass")
+
+
+def num(x: float) -> str:
+    return format(x, ".17g")
+
+
+def opt(value: object, render: Callable[[Any], str] = str) -> str:
+    return "-" if value is None else render(value)
+
+
+def boolean(value: bool) -> str:
+    return "true" if value else "false"
+
+
+def settings(obj: dict[str, Any]) -> str:
+    return json.dumps(obj, separators=(",", ":"))
+
+
+def summarize_message(msg: m.Message) -> str:
+    t = msg.t  # type: ignore[attr-defined]
+    head = f"msg {t} s={msg.s}"
+    match msg:
+        case m.Hello():
+            return (
+                f'{head} host="{esc(utf8(msg.host)[:MAX_HOST])}" '
+                f"protocols={len(msg.protocols)} has0={int(0 in msg.protocols)}"
+            )
+        case m.ConfigureJoint():
+            lim = msg.limits
+            pid = (
+                "-"
+                if msg.pid is None
+                else f"{num(msg.pid.kp)},{num(msg.pid.ki)},{num(msg.pid.kd)},"
+                f"{opt(msg.pid.i_max, num)}"
+            )
+            return (
+                f"{head} ch={msg.ch} motor={settings(msg.motor)} "
+                f"encoder={settings(msg.encoder)} "
+                f"limits={num(lim.min)},{num(lim.max)},{num(lim.vel)},{num(lim.acc)} "
+                f"pid={pid} stop={msg.stop_mode}"
+            )
+        case m.Enable() | m.Disable() | m.GetFeedback() | m.ClearFault():
+            return f"{head} ch={opt(msg.ch)}"
+        case m.SetPosition():
+            return (
+                f"{head} ch={msg.ch} pos={num(msg.pos)} vel_max={opt(msg.vel_max, num)} "
+                f"ack={opt(msg.ack, boolean)}"
+            )
+        case m.SetVelocity():
+            return f"{head} ch={msg.ch} vel={num(msg.vel)} ack={opt(msg.ack, boolean)}"
+        case m.SetTelemetry():
+            return f"{head} rate={min(msg.rate_hz, U32_MAX)} fields={','.join(msg.fields)}"
+        case m.Stop():
+            return f"{head} ch={opt(msg.ch)} mode={msg.mode}"
+        case m.SetZero():
+            return f"{head} ch={msg.ch} pos={num(msg.pos)}"
+    return head  # GET_CAPABILITIES, GET_STATUS, HEARTBEAT
+
+
+def summarize(event: Received | DebugLine | Dropped) -> str:
+    if isinstance(event, Received):
+        return summarize_message(event.message)
+    if isinstance(event, DebugLine):
+        return f'debug "{esc(utf8(event.text))}"'
+    text = f"drop {event.reason}"
+    # The firmware keeps "s" only when it can answer with it (0..65535); the
+    # Python codec keeps any integer. See the PR's "Requests".
+    if event.s is not None and 0 <= event.s <= 0xFFFF:
+        text += f" s={event.s}"
+    if event.t is not None:
+        text += f' t="{esc(utf8(event.t)[:MAX_T])}"'
+    return text
+
+
+def decode_bytewise(data: bytes) -> list[Received | DebugLine | Dropped]:
+    decoder = Json0Decoder("host")
+    return [e for i in range(len(data)) for e in decoder.feed(data[i : i + 1])]
+
+
+# ---------------------------------------------------------------------------
+# Lines to decode
+# ---------------------------------------------------------------------------
+def raw_frame(payload: bytes) -> bytes:
+    """``payload`` + ``*CRC`` + ``\\n``, whatever its length."""
+    return b"%s*%04X\n" % (payload, crc16_ccitt_false(payload))
+
+
+class Raw(str):
+    """A JSON value written as is by ``dump``."""
+
+
+def dump(value: Any) -> str:
+    """Compact JSON like the host writes, but ``Raw`` values go in verbatim."""
+    if isinstance(value, Raw):
+        return str(value)
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{json.dumps(k)}:{dump(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(dump(v) for v in value) + "]"
+    return json.dumps(value)
+
+
+def word(rng: random.Random, n: int = 8) -> str:
+    return "".join(rng.choice(string.ascii_letters + string.digits + " _-.") for _ in range(n))
+
+
+def a_float(rng: random.Random) -> float:
+    return rng.choice(
+        [
+            0.0,
+            1.0,
+            -1.0,
+            rng.uniform(-100, 100),
+            rng.uniform(-1e-6, 1e-6),
+            1e9,
+            round(rng.uniform(-7, 7), 4),
+            rng.uniform(-1e300, 1e300),
+            2.0 ** rng.randint(-60, 60),
+        ]
+    )
+
+
+def a_channel(rng: random.Random) -> int:
+    return rng.choice([0, 1, 2, 7, 255, rng.randint(0, 255)])
+
+
+def a_seq(rng: random.Random) -> int:
+    return rng.choice([0, 1, 65535, rng.randrange(65536)])
+
+
+def maybe(rng: random.Random, value: object) -> object:
+    return value if rng.random() < 0.5 else None
+
+
+def some_fields(rng: random.Random) -> list[str]:
+    pool = ["pos", "vel", "cur", "err", "out"]
+    return rng.sample(pool, rng.randint(1, len(pool)))
+
+
+HOST_FACTORIES: dict[str, Callable[[random.Random, int], m.Message]] = {
+    "HELLO": lambda r, s: m.Hello(
+        s=s, host=word(r, r.randint(0, 40)), protocols=r.choice([[0], [0, 1], [1], [2, 0]])
+    ),
+    "GET_CAPABILITIES": lambda r, s: m.GetCapabilities(s=s),
+    "GET_STATUS": lambda r, s: m.GetStatus(s=s),
+    "CONFIGURE_JOINT": lambda r, s: m.ConfigureJoint(
+        s=s,
+        ch=a_channel(r),
+        motor=r.choice(
+            [
+                {"type": "stepper_closed_loop", "steps_per_rev": 200, "microsteps": 16},
+                {"type": "dc", "pwm_hz": 20000, "invert": r.random() < 0.5},
+                {},
+            ]
+        ),
+        encoder=r.choice(
+            [
+                {"type": "as5047_spi", "cpr": r.choice([4096, 16384])},
+                {"type": "quadrature", "cpr": 4000, "filter": 0.5},
+                {"type": "none", "pins": [12, 13], "extra": None},
+            ]
+        ),
+        limits=m.JointLimits(
+            min=-r.uniform(0.1, 7), max=r.uniform(0.1, 7), vel=r.uniform(0.1, 20), acc=60.0
+        ),
+        pid=maybe(r, m.PidGains(kp=r.uniform(0, 10), ki=0.5, kd=0.05, i_max=maybe(r, 1.0))),
+        stop_mode=r.choice(["decel", "hold", "disable"]),
+    ),
+    "ENABLE": lambda r, s: m.Enable(s=s, ch=maybe(r, a_channel(r))),
+    "DISABLE": lambda r, s: m.Disable(s=s, ch=maybe(r, a_channel(r))),
+    "SET_POSITION": lambda r, s: m.SetPosition(
+        s=s,
+        ch=a_channel(r),
+        pos=a_float(r),
+        vel_max=maybe(r, r.uniform(0.1, 20)),
+        ack=maybe(r, r.random() < 0.5),
+    ),
+    "SET_VELOCITY": lambda r, s: m.SetVelocity(
+        s=s, ch=a_channel(r), vel=a_float(r), ack=maybe(r, r.random() < 0.5)
+    ),
+    "GET_FEEDBACK": lambda r, s: m.GetFeedback(s=s, ch=maybe(r, a_channel(r))),
+    "SET_TELEMETRY": lambda r, s: m.SetTelemetry(
+        s=s, rate_hz=r.choice([0, 1, 50, 100, 1000, 2**40]), fields=some_fields(r)
+    ),
+    "HEARTBEAT": lambda r, s: m.Heartbeat(s=s),
+    "STOP": lambda r, s: m.Stop(
+        s=s, ch=maybe(r, a_channel(r)), mode=r.choice(["decel", "hold", "disable"])
+    ),
+    "CLEAR_FAULT": lambda r, s: m.ClearFault(s=s, ch=maybe(r, a_channel(r))),
+    "SET_ZERO": lambda r, s: m.SetZero(s=s, ch=a_channel(r), pos=a_float(r)),
+}
+assert set(HOST_FACTORIES) == HOST_TYPES
+
+
+def random_host_message(rng: random.Random) -> m.Message:
+    return HOST_FACTORIES[rng.choice(sorted(HOST_FACTORIES))](rng, a_seq(rng))
+
+
+def doc_lines() -> list[tuple[str, bytes]]:
+    """Every complete example line in DEVICE_PROTOCOL.md, as in test_protocol_json0.py."""
+    text = DOC.read_text(encoding="utf-8")
+    found = re.findall(r"^(?:([→←]) )?(\{.*\}\*[0-9A-F.]{3,4})(?:\\n)?$", text, re.M)
+    lines = []
+    for arrow, line in found:
+        if "..." in line:
+            continue  # an abbreviated example
+        t = json.loads(line.rpartition("*")[0])["t"]
+        side = "host" if arrow == "→" or (not arrow and t in HOST_TYPES) else "device"
+        lines.append((side, line.encode() + b"\n"))
+    return lines
+
+
+# Payloads for each receiving rule. Everything is framed with a correct CRC
+# unless the case is about framing.
+ENVELOPE = '"v":0,"s":7,'
+RULE_PAYLOADS: list[str] = [
+    # --- JSON grammar (json.loads) ---
+    '{"v":0,"s":1,"t":"HEARTBEAT",}',
+    "{'v':0,'s':1,'t':'HEARTBEAT'}",
+    '{v:0,"s":1,"t":"HEARTBEAT"}',
+    '{"v":00,"s":1,"t":"HEARTBEAT"}',
+    '{"v":0,"s":01,"t":"HEARTBEAT"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT"} x',
+    '{"v":0,"s":1,"t":"HEARTBEAT"}{}',
+    '{"v":0,"s":1,"t":"HEART\tBEAT"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":"\\q"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":"\\u12"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":"\\u12g4"}',
+    '/* c */{"v":0,"s":1,"t":"HEARTBEAT"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT"',
+    '{"v":0 "s":1,"t":"HEARTBEAT"}',
+    '{"v"0,"s":1,"t":"HEARTBEAT"}',
+    '{"v":+1,"s":1,"t":"HEARTBEAT"}',
+    '{"v":.5,"s":1,"t":"HEARTBEAT"}',
+    '{"v":1.,"s":1,"t":"HEARTBEAT"}',
+    '{"v":1.5e,"s":1,"t":"HEARTBEAT"}',
+    '{"v":-,"s":1,"t":"HEARTBEAT"}',
+    '{"v":nan,"s":1,"t":"HEARTBEAT"}',
+    '{"v":-NaN,"s":1,"t":"HEARTBEAT"}',
+    '{"v":infinity,"s":1,"t":"HEARTBEAT"}',
+    '{"v":True,"s":1,"t":"HEARTBEAT"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":tru}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":nulll}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":[1,]}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":[,1]}',
+    '{"v":0,"s":1,"t":"HEARTBEAT",,"x":1}',
+    '{,"v":0,"s":1,"t":"HEARTBEAT"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT":1}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"a"}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":"unterminated}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":"\x7f"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":"\x1f"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":0x10}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":1e5.5}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":--1}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":-01}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":1E+}',
+    "[",
+    "{",
+    "}",
+    "",
+    "   ",
+    "null",
+    "0",
+    '"x"',
+    "[1,2]",
+    "[]",
+    "{}",
+    '{"v":0}',
+    # --- Duplicate keys, anywhere ---
+    '{"v":0,"s":1,"t":"STOP","t":"STOP"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","\\u0076":0}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","\\u0073":1}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"a":1,"a":1}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":[{"a":1},{"a":1}]}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"a":{"a":1},"b":{"a":2}}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"a":1,"b":{"c":1},"a":2}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"\\ud83d\\ude00":1,"\\ud83d\\ude00":2}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"\\ud83d":1,"\\ud83d\\ude00":2}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"\\/":1,"/":2}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"\\n":1,"\\u000a":2}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"\\n":1,"\\u000A":2}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"ab":1,"a":2,"abc":3}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"":1,"":2}}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","x":{"":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{"a":1,"a":1},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"m\\u0069n":0,"max":1,"vel":1,"acc":1}}',
+    # --- Whitespace, escapes, key order ---
+    '{ "v" : 0 , "s" : 1 , "t" : "HEARTBEAT" }',
+    ' \t{"v":0,"s":1,"t":"HEARTBEAT"}\t ',
+    '{"v":0,\r"s":1,"t":"HEARTBEAT"}',
+    '{"t":"HEARTBEAT","s":1,"v":0}',
+    '{"\\u0076":0,"s":1,"t":"HEARTBEAT"}',
+    '{"v":0,"s":1,"t":"HEART\\u0042EAT"}',
+    '{"v":0,"s":1,"t":"HEART\\u0062EAT"}',
+    '{"v":0,"s":1,"t":"STOP","mode":"dec\\u0065l"}',
+    '{"v":0,"s":1,"t":"STOP","mode":"DECEL"}',
+    '{"v":0,"s":1,"t":"HELLO","host":"\\"q\\" \\\\ \\/ \\b\\f\\n\\r\\t","protocols":[0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"\\u00e9\\u20ac\\ud83d\\ude00\\ud800x\\udc00",'
+    '"protocols":[0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"' + "h" * 100 + '","protocols":[0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"","protocols":[0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"\\u0000","protocols":[0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":[99999999999999999999999,-1,0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":[-0]}',
+    # --- v: the integer 0 ---
+    '{"v":false,"s":1,"t":"GET_STATUS"}',
+    '{"v":0.0,"s":1,"t":"GET_STATUS"}',
+    '{"v":0e0,"s":1,"t":"GET_STATUS"}',
+    '{"v":"0","s":1,"t":"GET_STATUS"}',
+    '{"v":null,"s":1,"t":"GET_STATUS"}',
+    '{"v":NaN,"s":1,"t":"GET_STATUS"}',
+    '{"v":[0],"s":1,"t":"GET_STATUS"}',
+    '{"s":1,"t":"GET_STATUS"}',
+    '{"v":1,"s":1,"t":"GET_STATUS"}',
+    '{"v":-1,"s":1,"t":"GET_STATUS"}',
+    '{"v":-0,"s":1,"t":"GET_STATUS"}',
+    '{"v":18446744073709551616,"s":1,"t":"GET_STATUS"}',
+    '{"v":3,"s":12,"t":"HELLO","host":"x"}',
+    '{"v":1,"s":true,"t":"STOP"}',
+    '{"v":1,"s":1.0,"t":"STOP"}',
+    '{"v":1,"s":"1","t":"STOP"}',
+    '{"v":1,"s":5,"t":7}',
+    # --- t ---
+    '{"v":0,"s":1}',
+    '{"v":0,"s":1,"t":null}',
+    '{"v":0,"s":1,"t":5}',
+    '{"v":0,"s":1,"t":["STOP"]}',
+    '{"v":0,"s":1,"t":"heartbeat"}',
+    '{"v":0,"s":1,"t":""}',
+    '{"v":0,"s":1,"t":"ACK","re":1}',
+    '{"v":0,"s":1,"t":"TELEMETRY","t_us":0,"d":[]}',
+    '{"v":0,"s":1,"t":"FOO_BAR_BAZ_QUUX_0123456789_LONG_NAME"}',
+    '{"v":0,"s":1,"t":"HEARTBEAT "}',
+    '{"v":0,"s":1,"t":"\\u00e9t\\u00e9"}',
+    # --- s: an integer 0..65535, required ---
+    '{"v":0,"t":"HEARTBEAT"}',
+    '{"v":0,"s":-1,"t":"HEARTBEAT"}',
+    '{"v":0,"s":65535,"t":"HEARTBEAT"}',
+    '{"v":0,"s":65536,"t":"HEARTBEAT"}',
+    '{"v":0,"s":-0,"t":"HEARTBEAT"}',
+    '{"v":0,"s":1.0,"t":"HEARTBEAT"}',
+    '{"v":0,"s":1e0,"t":"HEARTBEAT"}',
+    '{"v":0,"s":true,"t":"HEARTBEAT"}',
+    '{"v":0,"s":"1","t":"HEARTBEAT"}',
+    '{"v":0,"s":null,"t":"HEARTBEAT"}',
+    '{"v":0,"s":NaN,"t":"HEARTBEAT"}',
+    '{"v":0,"s":99999999999999999999999,"t":"HEARTBEAT"}',
+    # --- Unknown fields (extra="forbid") ---
+    '{"v":0,"s":1,"t":"HEARTBEAT","oops":1}',
+    '{"v":0,"s":1,"t":"HEARTBEAT","re":1}',
+    '{"v":0,"s":1,"t":"GET_STATUS","ch":0}',
+    '{"v":0,"s":1,"t":"GET_CAPABILITIES","x":null}',
+    '{"v":0,"s":1,"t":"ENABLE","ch":0,"mode":"hold"}',
+    '{"v":0,"s":1,"t":"STOP","ch":0,"mode":"hold","pos":1}',
+    '{"v":0,"s":1,"t":"SET_ZERO","ch":0,"pos":0,"vel":1}',
+    # --- HELLO ---
+    '{"v":0,"s":1,"t":"HELLO","host":7,"protocols":[0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":null,"protocols":[0]}',
+    '{"v":0,"s":1,"t":"HELLO","protocols":[0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x"}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":[]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":0}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":[0.0]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":[true]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":["0"]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":[null]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":[1,2]}',
+    '{"v":0,"s":1,"t":"HELLO","host":"x","protocols":[0,[0]]}',
+    '{"v":0,"s":1,"t":"HELLO","host":["x"],"protocols":[0]}',
+    # --- CONFIGURE_JOINT ---
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":1,"max":-1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":1,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":5e-324,"vel":5e-324,"acc":1e-300}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":0,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":-1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1,"jerk":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":Infinity,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":-1e400,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":"0","max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},"limits":[0,1,1,1]}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},"limits":null}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":[],"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":null,"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":"stepper","encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":256,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{"x":NaN,"y":-Infinity,'
+    '"z":[[[[[[[[[[[[1]]]]]]]]]]]],"w":{"a":{"b":{"c":null}}}},"encoder":{"cpr":4096},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{"s":"\\u00e9\\n","n":-0,"f":1E2,'
+    '"g":0.10,"b":99999999999999999999999},"encoder":{ "a" : 1 },'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"encoder":{"type":"quadrature"},'
+    '"motor":{"type":"stepper"},"limits":{"acc":1,"vel":1,"max":1,"min":0}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":null,"stop_mode":"hold"}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"stop_mode":null}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"stop_mode":"brake"}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":{"kp":1,"ki":0,"kd":0}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":{"kp":1,"ki":0,"kd":0,"i_max":null}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":{"kp":1,"ki":-0.0,"kd":0,"i_max":0}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":{"kp":-1,"ki":0,"kd":0}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":{"kp":1,"ki":0,"kd":0,"i_max":-1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":{"kp":1,"ki":0}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":{"kp":1,"ki":0,"kd":0,"kf":1}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":{"kp":true,"ki":0,"kd":0}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid":[1,0,0]}',
+    # --- Optional channel: ENABLE, DISABLE, GET_FEEDBACK, CLEAR_FAULT ---
+    '{"v":0,"s":1,"t":"ENABLE"}',
+    '{"v":0,"s":1,"t":"ENABLE","ch":null}',
+    '{"v":0,"s":1,"t":"ENABLE","ch":0.0}',
+    '{"v":0,"s":1,"t":"ENABLE","ch":-1}',
+    '{"v":0,"s":1,"t":"ENABLE","ch":255}',
+    '{"v":0,"s":1,"t":"ENABLE","ch":256}',
+    '{"v":0,"s":1,"t":"ENABLE","ch":"0"}',
+    '{"v":0,"s":1,"t":"DISABLE","ch":false}',
+    '{"v":0,"s":1,"t":"DISABLE","ch":[0]}',
+    '{"v":0,"s":1,"t":"GET_FEEDBACK","ch":3}',
+    '{"v":0,"s":1,"t":"GET_FEEDBACK","ch":NaN}',
+    '{"v":0,"s":1,"t":"CLEAR_FAULT","ch":-0}',
+    '{"v":0,"s":1,"t":"CLEAR_FAULT","ch":99999999999999999999999}',
+    # --- SET_POSITION / SET_VELOCITY / SET_ZERO ---
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":NaN}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":Infinity}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":-Infinity}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0}',
+    '{"v":0,"s":1,"t":"SET_POSITION","pos":0}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":-1,"pos":0}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":"0","pos":"1.5"}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":true,"pos":1}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":"1"}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":true}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":null}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":[1]}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":-0}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":-0.0}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1e400}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1e309}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1e308}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.7976931348623157e308}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.7976931348623159e308}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1e-400}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":4.9406564584124654e-324}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":2.4703282292062328e-324}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":2.4703282292062327e-324}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":9007199254740993}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":9223372036854775808}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":-9223372036854775809}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":' + "1" * 309 + "}",
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":' + "1" * 308 + "}",
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":0.' + "3" * 400 + "}",
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"vel_max":0}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"vel_max":-1}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"vel_max":null}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"vel_max":5e-324}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"vel_max":"2"}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"ack":false}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"ack":null}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"ack":0}',
+    '{"v":0,"s":1,"t":"SET_POSITION","ch":0,"pos":1.5708,"ack":"false"}',
+    '{"v":0,"s":1,"t":"SET_VELOCITY","ch":0,"vel":1,"ack":0}',
+    '{"v":0,"s":1,"t":"SET_VELOCITY","ch":0,"vel":-2.5,"ack":true}',
+    '{"v":0,"s":1,"t":"SET_VELOCITY","ch":0}',
+    '{"v":0,"s":1,"t":"SET_VELOCITY","ch":0,"vel":1,"vel_max":2}',
+    '{"v":0,"s":1,"t":"SET_ZERO","ch":0}',
+    '{"v":0,"s":1,"t":"SET_ZERO","ch":0,"pos":null}',
+    '{"v":0,"s":1,"t":"SET_ZERO","ch":1,"pos":-3.14159}',
+    # --- SET_TELEMETRY ---
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos","torque"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":"100","fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100.0,"fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":-1,"fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":0,"fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":4294967295,"fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":4294967296,"fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":99999999999999999999999,"fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":-99999999999999999999999,"fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":[]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":"pos"}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos","pos","pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":["POS"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":[null]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","fields":["pos"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":[' + ",".join(['"out"'] * 76) + "]}",
+    # --- STOP ---
+    '{"v":0,"s":1,"t":"STOP"}',
+    '{"v":0,"s":1,"t":"STOP","mode":"brake"}',
+    '{"v":0,"s":1,"t":"STOP","mode":null}',
+    '{"v":0,"s":1,"t":"STOP","mode":1}',
+    '{"v":0,"s":1,"t":"STOP","ch":2,"mode":"disable"}',
+    '{"v":0,"s":1,"t":"STOP","ch":null,"mode":"hold"}',
+]
+
+
+def rule_lines() -> list[bytes]:
+    lines = [raw_frame(p.encode("ascii")) for p in RULE_PAYLOADS]
+    # Deep nesting: legal JSON. Inside "motor" it is accepted, elsewhere invalid.
+    deep = "[" * 120 + "]" * 120
+    lines.append(raw_frame(b'{"v":0,"s":1,"t":"HEARTBEAT","x":%s}' % deep.encode()))
+    lines.append(
+        raw_frame(
+            (
+                '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{"x":%s},"encoder":{},'
+                '"limits":{"min":0,"max":1,"vel":1,"acc":1}}' % ("[" * 150 + "]" * 150)
+            ).encode()
+        )
+    )
+    lines.append(raw_frame(b'{"v":0,"s":1,"t":"HEARTBEAT","x":' + b"[" * 250 + b"]" * 250 + b"}"))
+    lines.append(raw_frame(b'{"v":0,"s":1,"t":"HEARTBEAT","x":' + b"[" * 230 + b"]" * 229 + b"}"))
+    # NUL bytes are ASCII, but never valid JSON outside... or inside a string.
+    lines.append(raw_frame(b'{"v":0,"s":1,"t":"HEART\x00BEAT"}'))
+    lines.append(raw_frame(b'{"v":0,"s":1,\x00"t":"HEARTBEAT"}'))
+    return lines
+
+
+def payload_of_size(n: int) -> bytes:
+    head = b'{"v":0,"s":1,"t":"HELLO","protocols":[0],"host":"'
+    tail = b'"}'
+    return head + b"x" * (n - len(head) - len(tail)) + tail
+
+
+def framing_lines() -> list[bytes]:
+    payload = b'{"v":0,"s":1,"t":"HEARTBEAT"}'
+    crc = b"%04X" % crc16_ccitt_false(payload)
+    good = payload + b"*" + crc
+    lines = [
+        good + b"\n",
+        good + b"\r\n",
+        good + b"\r\r\n",
+        b"\r" + good + b"\n",
+        b" " + good + b"\n",
+        good + b" \n",
+        payload + b"\n",
+        payload + b"*\n",
+        payload + b"*" + crc[:3] + b"\n",
+        payload + b"*" + crc + b"0\n",
+        payload + b"*" + crc.lower() + b"\n",
+        payload + b"*0000\n",
+        payload + b"*GHIJ\n",
+        payload + b"* " + crc[:3] + b"\n",
+        payload + b"*+" + crc[:3] + b"\n",
+        payload + b"**" + crc + b"\n",
+        payload + b"*" + crc + b"*" + crc + b"\n",
+        b"*FFFF\n",  # an empty payload: valid CRC, not JSON
+        b"*\n",
+        b"\n",
+        b"\r\n",
+        b"\r\r\n",
+        b"#\n",
+        b"# boot ok, fw 0.3.1\r\n",
+        b'#{"v":0}\n',
+        b"#  \t spaced \x0b\x0c\x1c\x1d\x1e\x1f \n",
+        b"# caf\xc3\xa9\n",
+        b"#" + good + b"\n",
+        b'{"v":0,"s":1,"t":"H\xc3\xa9"}*0000\n',
+        payload + b"*" + crc[:3] + b"\xc0\n",
+        b"\x80\n",
+        b"\x00\n",
+        b"\x00" + good + b"\n",
+        frame(b"[1,2]"),
+        frame(b'{"v":1,"s":5,"t":"HEARTBEAT"}'),
+        frame(b'{"v":0,"s":6,"t":"ACK","re":1}'),
+        frame(b'{"v":0,"s":7,"t":"HEARTBEAT","oops":1}'),
+        # The payload may contain '*': the CRC follows the last one.
+        frame(b'{"v":0,"s":8,"t":"HELLO","host":"a*b","protocols":[0]}'),
+        raw_frame(b'{"v":0,"s":9,"t":"HELLO","host":"a*b","protocols":[0]}*'),
+        # 512 bytes of payload pass, 513 don't.
+        frame(payload_of_size(MAX_PAYLOAD)),
+        payload_of_size(MAX_PAYLOAD) + b"*%04X\r\n" % crc16_ccitt_false(payload_of_size(512)),
+        raw_frame(payload_of_size(MAX_PAYLOAD + 1)),
+        raw_frame(payload_of_size(MAX_PAYLOAD + 2)),
+        raw_frame(payload_of_size(MAX_PAYLOAD - 1)),
+        raw_frame(payload_of_size(MAX_PAYLOAD + 1))[:-1] + b"\r\n",
+        b"z" * 517 + b"\n",
+        b"z" * 518 + b"\n",
+        b"z" * 519 + b"\n",
+        b"z" * 517 + b"\r\n",
+        b"z" * 518 + b"\r\n",
+        b"z" * 600 + b"\n",
+        # A "#" line longer than any line: one byte at a time (as a device
+        # reads) it is too long; fed whole, the Python decoder calls it debug.
+        b"# " + b"d" * 600 + b"\n",
+        b"y" * 5000 + b"\n" + good + b"\n",
+        b"x" * 3000 + b"more junk\n" + good + b"\n",
+    ]
+    return lines
+
+
+def bit_flips(rng: random.Random, sources: list[bytes], count: int) -> list[bytes]:
+    out = []
+    for _ in range(count):
+        line = rng.choice(sources)
+        bad = bytearray(line)
+        flips = 1 if rng.random() < 0.8 else 2
+        for _ in range(flips):
+            bad[rng.randrange(len(line) - 1)] ^= 1 << rng.randrange(8)  # not the final "\n"
+        out.append(bytes(bad))
+    return out
+
+
+RAW_VALUES = [
+    "0",
+    "1",
+    "-1",
+    "-0",
+    "0.0",
+    "1.0",
+    "1.5",
+    "-2.5",
+    "1e3",
+    "1E-3",
+    "1e400",
+    "-1e400",
+    "1e309",
+    "5e-324",
+    "0.1",
+    "255",
+    "256",
+    "65535",
+    "65536",
+    "-65536",
+    "4294967296",
+    "9007199254740993",
+    "99999999999999999999999",
+    "-99999999999999999999999",
+    "1.7976931348623157e308",
+    "true",
+    "false",
+    "null",
+    '"x"',
+    '""',
+    '"decel"',
+    '"hold"',
+    '"disable"',
+    '"pos"',
+    '"\\u0070os"',
+    '"1.5"',
+    '"0"',
+    '"HEARTBEAT"',
+    '"STOP"',
+    "[]",
+    "[0]",
+    '["pos"]',
+    '["pos","vel"]',
+    "[1,2]",
+    "[0.5]",
+    "{}",
+    '{"a":1}',
+    '{"min":0,"max":1,"vel":1,"acc":1}',
+    '{"kp":1,"ki":0,"kd":0}',
+    "NaN",
+    "Infinity",
+    "-Infinity",
+]
+EXTRA_KEYS = ["x", "re", "ch", "pos", "vel", "mode", "ack", "", "V", "é", "t ", "fields"]
+
+
+def paths(obj: Any, prefix: tuple[Any, ...] = ()) -> Iterable[tuple[Any, ...]]:
+    """Every key path into nested dicts and lists."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield (*prefix, k)
+            yield from paths(v, (*prefix, k))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield (*prefix, i)
+            yield from paths(v, (*prefix, i))
+
+
+def container_at(obj: Any, path: tuple[Any, ...]) -> Any:
+    for step in path[:-1]:
+        obj = obj[step]
+    return obj
+
+
+def structural_mutation(rng: random.Random, message: m.Message) -> bytes:
+    """A valid message changed in one JSON-aware way, framed with a correct CRC."""
+    data: Any = json.loads(payload_of(message))
+    kind = rng.randrange(9)
+    all_paths = list(paths(data))
+    if kind == 0:  # a value replaced by an arbitrary JSON value
+        path = rng.choice(all_paths)
+        container_at(data, path)[path[-1]] = Raw(rng.choice(RAW_VALUES))
+    elif kind == 1:  # an unknown field, at the top or nested
+        dicts = [()] + [p for p in all_paths if isinstance(container_at(data, (*p, 0)), dict)]
+        target = container_at(data, (*rng.choice(dicts), None))
+        target[rng.choice(EXTRA_KEYS)] = Raw(rng.choice(RAW_VALUES))
+    elif kind == 2:  # a field removed
+        keyed = [p for p in all_paths if isinstance(p[-1], str)]
+        path = rng.choice(keyed)
+        del container_at(data, path)[path[-1]]
+    elif kind == 3:  # a field repeated: a duplicate key (maybe escaped)
+        keyed = [p for p in all_paths if isinstance(p[-1], str)]
+        path = rng.choice(keyed)
+        key = path[-1]
+        container = container_at(data, path)
+        spelled = "".join(f"\\u{ord(c):04x}" for c in key) if key and rng.random() < 0.5 else key
+        text = dump(data)
+        item = f"{json.dumps(key)}:{dump(container[key])}"
+        dup = f'"{spelled}":{dump(container[key])}'
+        return raw_frame(text.replace(item, f"{item},{dup}", 1).encode())
+    elif kind == 4:  # whitespace sprinkled between tokens
+        text = dump(data)
+        spaced = re.sub(r"([,:{}\[\]])", lambda mm: rng.choice(["", " ", "\t", "\r"]) + mm[1], text)
+        return raw_frame(spaced.encode())
+    text = dump(data).encode()
+    pos = rng.randrange(len(text))
+    alphabet = b"{}[]\",:0123456789.-+eE tfnulNaIy\\/u xX'#*"
+    if kind == 5:  # a byte deleted
+        text = text[:pos] + text[pos + 1 :]
+    elif kind == 6:  # a byte inserted
+        text = text[:pos] + bytes([rng.choice(alphabet)]) + text[pos:]
+    elif kind == 7:  # a byte replaced
+        text = text[:pos] + bytes([rng.choice(alphabet)]) + text[pos + 1 :]
+    else:  # a key spelled with an escape
+        keys = [mm.start() for mm in re.finditer(rb'"[a-z_]+":', text)]
+        if keys:
+            start = rng.choice(keys) + 1
+            text = text[:start] + b"\\u%04x" % text[start] + text[start + 1 :]
+    return raw_frame(text)
+
+
+@dataclass
+class DecodeVector:
+    data: bytes
+    expected: str
+    chunk_dependent: bool  # Python decides differently when fed the whole line at once
+
+
+def decode_vectors() -> tuple[list[DecodeVector], dict[str, int], int]:
+    rng = random.Random(20261207)
+    lines: list[bytes] = []
+    docs = doc_lines()
+    lines += [line for _, line in docs]
+    valid = [encode(random_host_message(rng)) for _ in range(400)]
+    for t in sorted(HOST_FACTORIES):  # every type, with s = 0 and 65535 too
+        valid += [encode(HOST_FACTORIES[t](rng, s)) for s in (0, 65535)]
+    lines += valid
+    lines += rule_lines()
+    lines += framing_lines()
+    lines += bit_flips(rng, valid + [line for _, line in docs], 500)
+    for _ in range(1300):
+        lines.append(structural_mutation(rng, random_host_message(rng)))
+
+    vectors = []
+    stream = Json0Decoder("host")  # all lines, one byte at a time, like a device reads
+    for line in lines:
+        events = [summarize(e) for e in decode_bytewise(line)]
+        whole = [summarize(e) for e in Json0Decoder("host").feed(line)]
+        for i in range(len(line)):
+            stream.feed(line[i : i + 1])
+        vectors.append(DecodeVector(line, "\n".join(events), events != whole))
+    accepted = sum(v.expected.startswith("msg ") for v in vectors)
+    return vectors, dict(stream.stats), accepted
+
+
+# ---------------------------------------------------------------------------
+# Device -> host messages to encode
+# ---------------------------------------------------------------------------
+def cpp_string(data: bytes) -> str:
+    """A C++ string literal for ``data`` (octal escapes never run on)."""
+    out = []
+    for b in data:
+        if b in b'"\\':
+            out.append("\\" + chr(b))
+        elif 0x20 <= b < 0x7F and b != ord("?"):  # "?" could start a trigraph
+            out.append(chr(b))
+        else:
+            out.append(f"\\{b:03o}")
+    return '"' + "".join(out) + '"'
+
+
+def cpp_double(x: float) -> str:
+    if x != x:
+        return "NAN"
+    if abs(x) == float("inf"):
+        return "INFINITY" if x > 0 else "-INFINITY"
+    if x == 0:
+        return "-0.0" if struct.pack(">d", x)[0] & 0x80 else "0.0"
+    return x.hex()
+
+
+TELEMETRY_ENUM = {
+    "pos": "TelemetryField::Pos",
+    "vel": "TelemetryField::Vel",
+    "cur": "TelemetryField::Cur",
+    "err": "TelemetryField::Err",
+    "out": "TelemetryField::Out",
+}
+STATE_ENUM = {
+    "idle": "DeviceState::Idle",
+    "enabled": "DeviceState::Enabled",
+    "fault": "DeviceState::Fault",
+    "estop": "DeviceState::Estop",
+}
+
+
+class Cpp:
+    """Builds the body of one encode vector function."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.n = 0
+
+    def name(self, stem: str) -> str:
+        self.n += 1
+        return f"{stem}{self.n}"
+
+    def strings(self, items: list[str]) -> str:
+        if not items:
+            return "StringList{nullptr, 0}"
+        name = self.name("str")
+        values = ", ".join(cpp_string(utf8(s)) for s in items)
+        self.lines.append(f"  static const char* const {name}[] = {{{values}}};")
+        return f"StringList{{{name}, {len(items)}}}"
+
+    def text(self, value: str | None) -> str:
+        return "nullptr" if value is None else cpp_string(utf8(value))
+
+
+def cpp_for(message: m.Message, seq: int) -> str:
+    """C++ statements that encode ``message`` with a Json0Encoder starting at ``seq``."""
+    c = Cpp()
+    body = c.lines
+    body.append(f"  Json0Encoder e({seq});")
+    match message:
+        case m.HelloAck():
+            encodings = c.strings(message.encodings)
+            body += [
+                "  HelloAck x{};",
+                f"  x.re = {message.re};",
+                f"  x.device = {c.text(message.device)};",
+                f"  x.board = {c.text(message.board)};",
+                f"  x.fw = {c.text(message.fw)};",
+                f"  x.protocol = {message.protocol};",
+                f"  x.uid = {c.text(message.uid)};",
+                f"  x.channels = {message.channels};",
+                f"  x.encodings = {encodings};",
+                "  out.add(e, e.helloAck(x));",
+            ]
+        case m.Capabilities():
+            rows = []
+            for ch in message.channels:
+                tel = c.name("tel")
+                if ch.telemetry:
+                    fields = ", ".join(TELEMETRY_ENUM[f] for f in ch.telemetry)
+                    body.append(f"  static const TelemetryField {tel}[] = {{{fields}}};")
+                else:
+                    tel = "nullptr"
+                rows.append(
+                    f"{{{ch.ch}, {c.strings(ch.motor)}, {c.strings(ch.encoder)}, "
+                    f"{c.strings(ch.control)}, {tel}, {len(ch.telemetry)}, {ch.max_rate_hz}}}"
+                )
+            channels = "nullptr"
+            if rows:
+                channels = c.name("chans")
+                body.append(
+                    f"  static const ChannelCapabilities {channels}[] = {{" + ", ".join(rows) + "};"
+                )
+            features = c.strings(message.features)
+            body += [
+                "  Capabilities x{};",
+                f"  x.re = {message.re};",
+                f"  x.channels = {channels};",
+                f"  x.channel_count = {len(message.channels)};",
+                f"  x.watchdog_ms = {message.watchdog_ms};",
+                f"  x.max_telemetry_hz = {message.max_telemetry_hz};",
+                f"  x.features = {features};",
+                "  size_t next = 0;",
+                "  do {",
+                "    const size_t n = e.capabilities(x, &next);",
+                "    out.add(e, n);",
+                "    if (n == 0) break;",
+                "  } while (next < x.channel_count);",
+            ]
+        case m.Status():
+            rows = [
+                f"{{{str(ch.enabled).lower()}, {c.text(ch.fault)}, {str(ch.homed).lower()}}}"
+                for ch in message.channels
+            ]
+            channels = "nullptr"
+            if rows:
+                channels = c.name("chans")
+                body.append(
+                    f"  static const ChannelStatus {channels}[] = {{" + ", ".join(rows) + "};"
+                )
+            body += [
+                "  Status x{};",
+                f"  x.re = {message.re};",
+                f"  x.state = {STATE_ENUM[message.state]};",
+                f"  x.channels = {channels};",
+                f"  x.channel_count = {len(message.channels)};",
+                f"  x.uptime_ms = {message.uptime_ms}ULL;",
+            ]
+            if message.vbus is not None:
+                body += ["  x.has_vbus = true;", f"  x.vbus = {cpp_double(message.vbus)};"]
+            body.append("  out.add(e, e.status(x));")
+        case m.Ack():
+            body.append(f"  out.add(e, e.ack({message.re}));")
+        case m.Nack():
+            body.append(
+                f"  out.add(e, e.nack({message.re}, {c.text(message.code)}, "
+                f"{c.text(message.msg)}));"
+            )
+        case m.Feedback():
+            body.append("  Feedback x{};")
+            if message.re is not None:
+                body += ["  x.has_re = true;", f"  x.re = {message.re};"]
+            body += [
+                f"  x.ch = {message.ch};",
+                f"  x.pos = {cpp_double(message.pos)};",
+                f"  x.vel = {cpp_double(message.vel)};",
+            ]
+            if message.cur is not None:
+                body += ["  x.has_cur = true;", f"  x.cur = {cpp_double(message.cur)};"]
+            body += [f"  x.t_us = {message.t_us}ULL;", "  out.add(e, e.feedback(x));"]
+        case m.Telemetry():
+            cols = len(message.d[0]) if message.d else 0
+            values = "nullptr"
+            flat = [v for row in message.d for v in row]
+            if flat:
+                values = c.name("vals")
+                body.append(
+                    f"  static const double {values}[] = {{"
+                    + ", ".join(cpp_double(v) for v in flat)
+                    + "};"
+                )
+            body += [
+                "  Telemetry x{};",
+                f"  x.t_us = {message.t_us}ULL;",
+                f"  x.values = {values};",
+                f"  x.rows = {len(message.d)};",
+                f"  x.cols = {cols};",
+                "  out.add(e, e.telemetry(x));",
+            ]
+        case m.Fault():
+            body.append("  Fault x{};")
+            if message.ch is not None:
+                body += ["  x.has_ch = true;", f"  x.ch = {message.ch};"]
+            body += [
+                f"  x.code = {c.text(message.code)};",
+                f"  x.msg = {c.text(message.msg)};",
+                "  out.add(e, e.fault(x));",
+            ]
+        case _:
+            raise TypeError(message)
+    return "\n".join(body)
+
+
+def python_lines(message: m.Message, seq: int) -> bytes:
+    """What the Python codec sends for ``message`` when its counter is at ``seq``."""
+    try:
+        if isinstance(message, m.Capabilities):
+            parts = split_capabilities(message, SequenceCounter(seq))
+            return b"".join(encode(p) for p in parts)
+        return encode(message.model_copy(update={"s": seq}))
+    except (FrameTooLong, ValueError):
+        return b""  # too long or not finite: nothing is sent
+
+
+def a_text(rng: random.Random) -> str:
+    """A device string: mostly plain, sometimes with quotes, controls or non-ASCII."""
+    pool = [
+        word(rng, rng.randint(0, 12)),
+        'quote " and back\\slash',
+        "tab\tnewline\nreturn\rbell\x07del\x7f",
+        "café € 中",
+        "emoji \U0001f600!",
+        "lone \ud800 surrogate",
+        "",
+    ]
+    return rng.choice(pool)
+
+
+def device_float(rng: random.Random) -> float:
+    return rng.choice(
+        [
+            0.0,
+            -0.0,
+            1.0,
+            rng.uniform(-10, 10),
+            round(rng.uniform(-10, 10), rng.randint(0, 6)),
+            rng.uniform(-1e-6, 1e-6),
+            2.0 ** rng.randint(-1074, 1023),
+            -(2.0 ** rng.randint(-1074, 1023)),
+            random_finite_double(rng),
+            1e16,
+            1e-5,
+            0.0001,
+            123456789012345678.0,
+        ]
+    )
+
+
+def random_finite_double(rng: random.Random) -> float:
+    while True:
+        (x,) = struct.unpack("<d", rng.getrandbits(64).to_bytes(8, "little"))
+        if x == x and abs(x) != float("inf"):
+            return x
+
+
+def channel_caps(rng: random.Random, ch: int) -> m.ChannelCapabilities:
+    return m.ChannelCapabilities(
+        ch=ch,
+        motor=rng.choice([["stepper_closed_loop"], ["dc", "servo"], []]),
+        encoder=rng.choice([["quadrature", "as5047_spi"], ["quadrature"], []]),
+        control=rng.choice([["position", "velocity"], ["position"]]),
+        telemetry=rng.sample(["pos", "vel", "cur", "err", "out"], rng.randint(0, 5)),
+        max_rate_hz=rng.choice([1, 500, 1000, 2**32 - 1]),
+    )
+
+
+DEVICE_FACTORIES: dict[str, Callable[[random.Random], m.Message]] = {
+    "HELLO_ACK": lambda r: m.HelloAck(
+        s=0,
+        re=a_seq(r),
+        device=a_text(r),
+        board=a_text(r),
+        fw=r.choice(["0.3.1", "1.0.0-rc1"]),
+        protocol=0,
+        uid=word(r, 6),
+        channels=r.randint(0, 255),
+        encodings=r.choice([["json0"], ["json0", "cbor1"]]),
+    ),
+    "CAPABILITIES": lambda r: m.Capabilities(
+        s=0,
+        re=a_seq(r),
+        channels=[channel_caps(r, c) for c in range(r.choice([0, 1, 2, 3, 4, 6, 8, 12]))],
+        watchdog_ms=r.choice([250, 1000, 2**32 - 1]),
+        max_telemetry_hz=r.choice([500, 1000]),
+        features=r.sample(["set_zero", "pid_tuning", "step_test"], r.randint(0, 3)),
+    ),
+    "STATUS": lambda r: m.Status(
+        s=0,
+        re=a_seq(r),
+        state=r.choice(["idle", "enabled", "fault", "estop"]),
+        channels=[
+            m.ChannelStatus(
+                enabled=r.random() < 0.5,
+                fault=maybe(r, r.choice(m.FAULT_CODES)),
+                homed=r.random() < 0.5,
+            )
+            for _ in range(r.randint(0, 8))
+        ],
+        uptime_ms=r.choice([0, r.randrange(10**9), 2**64 - 1]),
+        vbus=maybe(r, device_float(r)),
+    ),
+    "ACK": lambda r: m.Ack(s=0, re=a_seq(r)),
+    "NACK": lambda r: m.Nack(
+        s=0,
+        re=a_seq(r),
+        code=r.choice(["CONFIG", "LIMIT", "INVALID", "STOPPED", "UNSUPPORTED_VERSION"]),
+        msg=a_text(r),
+    ),
+    "FEEDBACK": lambda r: m.Feedback(
+        s=0,
+        re=maybe(r, a_seq(r)),
+        ch=a_channel(r),
+        pos=device_float(r),
+        vel=device_float(r),
+        cur=maybe(r, device_float(r)),
+        t_us=r.choice([0, r.randrange(2**40), 2**64 - 1]),
+    ),
+    "TELEMETRY": lambda r: m.Telemetry(
+        s=0,
+        t_us=r.randrange(2**40),
+        d=(lambda cols: [[device_float(r) for _ in range(cols)] for _ in range(r.randint(1, 7))])(
+            r.randint(1, 5)
+        ),
+    ),
+    "FAULT": lambda r: m.Fault(
+        s=0, ch=maybe(r, a_channel(r)), code=r.choice(m.FAULT_CODES), msg=a_text(r)
+    ),
+}
+
+
+@dataclass
+class EncodeVector:
+    label: str
+    code: str
+    expected: bytes
+
+
+def encode_vectors() -> list[EncodeVector]:
+    rng = random.Random(7)
+    vectors: list[EncodeVector] = []
+
+    def add(label: str, message: m.Message, seq: int) -> None:
+        vectors.append(EncodeVector(label, cpp_for(message, seq), python_lines(message, seq)))
+
+    # The device lines in DEVICE_PROTOCOL.md, and the §4 CAPABILITIES block.
+    for side, line in doc_lines():
+        if side == "device":
+            [event] = Json0Decoder("device").feed(line)
+            assert isinstance(event, Received)
+            add("doc " + event.message.t, event.message, event.message.s)  # type: ignore[attr-defined]
+    text = DOC.read_text(encoding="utf-8")
+    block = re.search(r"## 4\. Capabilities example\s+```json\n(.*?)```", text, re.S)
+    assert block
+    caps = m.device_message_adapter.validate_python(json.loads(block.group(1)))
+    add("doc CAPABILITIES", caps, caps.s)
+
+    for t in sorted(DEVICE_FACTORIES):
+        for _ in range(40):
+            add(t, DEVICE_FACTORIES[t](rng), a_seq(rng))
+    # Too long, or not finite: nothing is sent and no sequence number is used.
+    add("too long", m.Nack(s=0, re=1, code="CONFIG", msg="x" * 600), 5)
+    add(
+        "one channel too long",
+        m.Capabilities(
+            s=0,
+            re=1,
+            channels=[
+                m.ChannelCapabilities(
+                    ch=0,
+                    motor=["m" * 500],
+                    encoder=[],
+                    control=[],
+                    telemetry=[],
+                    max_rate_hz=1,
+                )
+            ],
+            watchdog_ms=250,
+            max_telemetry_hz=500,
+        ),
+        5,
+    )
+    add("nan", m.Telemetry.model_construct(s=0, t_us=1, d=[[float("nan")]]), 5)
+    add("inf", m.Feedback.model_construct(s=0, ch=0, pos=float("inf"), vel=0.0, t_us=0), 5)
+    # The sequence counter wraps from 65535 to 0 in the middle of a CAPABILITIES reply.
+    add(
+        "wrap",
+        m.Capabilities(
+            s=0,
+            re=9,
+            channels=[channel_caps(random.Random(c), c) for c in range(9)],
+            watchdog_ms=250,
+            max_telemetry_hz=500,
+        ),
+        65534,
+    )
+    return vectors
+
+
+# ---------------------------------------------------------------------------
+# repr() of doubles, and CRCs
+# ---------------------------------------------------------------------------
+def float_vectors() -> list[tuple[int, str]]:
+    rng = random.Random(3)
+    values = [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        0.1,
+        0.2,
+        0.3,
+        1 / 3,
+        2 / 3,
+        1e16,
+        1e15,
+        9999999999999998.0,
+        1e17,
+        1e-4,
+        1e-5,
+        0.00012345,
+        1.2345e-5,
+        123456789.0,
+        1.5708,
+        5e-324,
+        1e-323,
+        2.2250738585072014e-308,
+        2.225073858507201e-308,
+        1.7976931348623157e308,
+        2.0**-1074,
+        2.0**-1022,
+        2.0**1023,
+        2.0**53,
+        2.0**53 + 2,
+        9007199254740993.0,
+        1e22,
+        1e23,
+        5e-7,
+        0.5,
+        100.0,
+        12345678901234567890.0,
+    ]
+    values += [2.0**e for e in range(-1074, 1024)]  # every power of two
+    values += [-(2.0**e) * 3 for e in range(-1070, 1020, 13)]
+    values += [10.0**e for e in range(-323, 309)]
+    values += [round(rng.uniform(-1000, 1000), rng.randint(0, 12)) for _ in range(600)]
+    values += [rng.uniform(-1, 1) * 10.0 ** rng.randint(-30, 30) for _ in range(600)]
+    values += [random_finite_double(rng) for _ in range(1000)]
+    out = []
+    for x in values:
+        (bits,) = struct.unpack("<Q", struct.pack("<d", x))
+        out.append((bits, repr(x)))
+    return out
+
+
+def crc_vectors() -> list[tuple[bytes, int]]:
+    rng = random.Random(5)
+    data = [b"", b"123456789", b"A", b'{"v":0,"s":1,"t":"HEARTBEAT"}']
+    data += [rng.randbytes(rng.randrange(1, 64)) for _ in range(100)]
+    data += [rng.randbytes(rng.randrange(64, 520)) for _ in range(8)]
+    return [(d, crc16_ccitt_false(d)) for d in data]
+
+
+# ---------------------------------------------------------------------------
+# The header
+# ---------------------------------------------------------------------------
+REASONS = ["framing", "too_long", "encoding", "crc", "json", "version", "unknown_type", "invalid"]
+
+
+def render() -> str:
+    decode, stats, accepted = decode_vectors()
+    encode_ = encode_vectors()
+    floats = float_vectors()
+    crcs = crc_vectors()
+    out: list[str] = []
+    w = out.append
+    w("// Generated by tools/make_protocol_vectors.py from the Python protocol codec.")
+    w("// Do not edit. Regenerate with: python tools/make_protocol_vectors.py")
+    w("#pragma once")
+    w("")
+    w("#include <math.h>")
+    w("#include <stddef.h>")
+    w("#include <stdint.h>")
+    w("")
+    w('#include "protocol/protocol.h"')
+    w("")
+    w("namespace vectors {")
+    w("using namespace robosim::protocol;")
+    w("")
+    w("// ---- Decode: bytes fed one at a time, and the Python decoder's events --------")
+    w("struct DecodeVector {")
+    w("  const char* data;")
+    w("  size_t length;")
+    w("  const char* expected;  // one summary line per event, joined by '\\n'")
+    w("  bool chunk_dependent;  // Python decides otherwise when fed the whole line")
+    w("};")
+    w("")
+    w("static const DecodeVector kDecode[] = {")
+    for v in decode:
+        exp = cpp_string(v.expected.encode())
+        w(f"    {{{cpp_string(v.data)}, {len(v.data)}, {exp}, {str(v.chunk_dependent).lower()}}},")
+    w("};")
+    w(f"constexpr size_t kDecodeCount = {len(decode)};")
+    w(f"constexpr size_t kDecodeAccepted = {accepted};")
+    w("")
+    w("// The Python decoder's counters after all of kDecode, as one stream.")
+    w(f"constexpr uint32_t kStreamReceived = {stats.get('received', 0)};")
+    w(f"constexpr uint32_t kStreamDebug = {stats.get('debug', 0)};")
+    counts = ", ".join(str(stats.get(r, 0)) for r in REASONS)
+    w(f"constexpr uint32_t kStreamDropped[kDropReasonCount] = {{{counts}}};  // by DropReason")
+    w("")
+    w("// ---- Every complete host -> device example line in DEVICE_PROTOCOL.md --------")
+    host_docs = [line for side, line in doc_lines() if side == "host"]
+    w("static const char* const kDocHostLines[] = {")
+    for line in host_docs:
+        w(f"    {cpp_string(line)},")
+    w("};")
+    w(f"constexpr size_t kDocHostCount = {len(host_docs)};")
+    w("")
+    w("// ---- Encode: C++ that builds a message, and the bytes Python writes ----------")
+    w("// EncodeOut (defined by the test) collects the lines: out.add(encoder, length).")
+    for i, v in enumerate(encode_):
+        w(f"// {v.label}")
+        w("template <typename EncodeOut>")
+        w(f"void encode{i}(EncodeOut& out) {{")
+        w(v.code)
+        w("}")
+    w("")
+    w("template <typename EncodeOut>")
+    w("struct EncodeVector {")
+    w("  void (*run)(EncodeOut&);")
+    w("  const char* expected;  // every line, '\\n' included; empty when nothing is sent")
+    w("  size_t length;")
+    w("  bool from_doc;  // a device line or the CAPABILITIES block in DEVICE_PROTOCOL.md")
+    w("};")
+    w("")
+    w("template <typename EncodeOut>")
+    w("const EncodeVector<EncodeOut>* encodeVectors() {")
+    w("  static const EncodeVector<EncodeOut> table[] = {")
+    for i, v in enumerate(encode_):
+        doc = str(v.label.startswith("doc ")).lower()
+        w(f"      {{encode{i}<EncodeOut>, {cpp_string(v.expected)}, {len(v.expected)}, {doc}}},")
+    w("  };")
+    w("  return table;")
+    w("}")
+    w(f"constexpr size_t kEncodeCount = {len(encode_)};")
+    w("")
+    w("// ---- repr() of doubles ------------------------------------------------------")
+    w("struct FloatVector {")
+    w("  uint64_t bits;  // the IEEE 754 double")
+    w("  const char* repr;")
+    w("};")
+    w("")
+    w("static const FloatVector kFloats[] = {")
+    for bits, text in floats:
+        w(f'    {{0x{bits:016X}ULL, "{text}"}},')
+    w("};")
+    w(f"constexpr size_t kFloatCount = {len(floats)};")
+    w("")
+    w("// ---- CRC-16/CCITT-FALSE ------------------------------------------------------")
+    w("struct CrcVector {")
+    w("  const char* data;")
+    w("  size_t length;")
+    w("  uint16_t crc;")
+    w("};")
+    w("")
+    w("static const CrcVector kCrcs[] = {")
+    for data, crc in crcs:
+        w(f"    {{{cpp_string(data)}, {len(data)}, 0x{crc:04X}}},")
+    w("};")
+    w(f"constexpr size_t kCrcCount = {len(crcs)};")
+    w("")
+    w("}  // namespace vectors")
+    return "\n".join(out) + "\n"
+
+
+def verify(path: Path) -> int:
+    """Check lines written by the firmware encoder: Python decodes them unchanged."""
+    data = path.read_bytes()
+    lines = data.splitlines(keepends=True)
+    decoder = Json0Decoder("device")
+    bad = 0
+    for line in lines:
+        events = decoder.feed(line)
+        if len(events) != 1 or not isinstance(events[0], Received):
+            print(f"not decoded: {line!r} -> {events}", file=sys.stderr)
+            bad += 1
+        elif encode(events[0].message) != line:
+            print(f"changed: {line!r} -> {encode(events[0].message)!r}", file=sys.stderr)
+            bad += 1
+    types = Counter(json.loads(line.rpartition(b"*")[0])["t"] for line in lines)
+    print(f"{len(lines) - bad} of {len(lines)} firmware lines decode unchanged: {dict(types)}")
+    return 1 if bad or not lines else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", help="fail if the header is stale")
+    parser.add_argument("--verify", type=Path, metavar="FILE", help="check firmware lines")
+    args = parser.parse_args()
+    if args.verify:
+        return verify(args.verify)
+    text = render()
+    if args.check:
+        if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
+            print(f"{OUT.relative_to(ROOT)} is stale: run tools/make_protocol_vectors.py")
+            return 1
+        print(f"{OUT.relative_to(ROOT)} is up to date")
+        return 0
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(text, encoding="utf-8")
+    print(f"wrote {OUT.relative_to(ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
