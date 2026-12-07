@@ -7,6 +7,11 @@
  * and this tab's mode. It has no DOM, so it is unit-tested with a fake client
  * (`tests/unit/hardwareShell.test.ts`); `ui/hardwareShell.ts` draws it.
  *
+ * Phase 3 (P3-T9) adds motion: whether the motors are enabled and the speed
+ * cap (`hw.motion`), *Enable motors* / *Disable motors* (`hw.enable`,
+ * `hw.disable`), the speed (`hw.speed`), the stale-telemetry flag of the
+ * `state` stream, and refusals in plain words (`app/motion.ts`).
+ *
  * It knows capabilities and protocol fault codes only, never board types
  * (CLAUDE.md). STOP is `send`, never a queued request, and is never refused
  * by the backend, whichever tab controls the device (SAFETY.md rule 10).
@@ -19,6 +24,7 @@ import type {
   Mode,
 } from '../api/messages';
 import { WsRequestError, type ConnectionStatus, type WsClient } from '../api/ws';
+import { FIRST_SPEED, MOTION_REFUSALS, clampSpeed, enableButtonView, refusalWords } from './motion';
 
 export type ShellClient = Pick<WsClient, 'request' | 'send' | 'on' | 'onStatus'>;
 
@@ -45,6 +51,13 @@ export interface ShellError {
   code: string;
   message: string;
   hint?: string;
+  details?: string[];
+}
+
+/** Motion on hardware (`hw.motion`): the motors are enabled, and the speed cap (0.05-1). */
+export interface MotionState {
+  enabled: boolean;
+  speed: number;
 }
 
 export interface ShellState {
@@ -61,7 +74,19 @@ export interface ShellState {
   error: ShellError | null;
   /** The last STOP: when it was sent, whether it left, and who acknowledged it. */
   lastStop: { at: number; sent: boolean; acked: string[] | null } | null;
+  /** This tab may move the hardware (`hw.motion`), and its speed cap. */
+  motion: MotionState;
+  /** A motion request in flight. */
+  motionBusy: 'enable' | 'disable' | 'speed' | null;
+  /** The loaded robot's moving joints, in `joint_order`: all must be mapped to enable. */
+  joints: string[];
+  /** `state.stale` in hardware mode: no recent telemetry, the pose shown is the last known. */
+  stale: boolean;
+  /** The last refused motion request, in plain words (shown once, then dismissed). */
+  refusal: string | null;
 }
+
+const MOTORS_OFF: MotionState = { enabled: false, speed: FIRST_SPEED };
 
 type Listener = (state: Readonly<ShellState>) => void;
 
@@ -95,6 +120,11 @@ export class HardwareShell {
     busy: null,
     error: null,
     lastStop: null,
+    motion: MOTORS_OFF,
+    motionBusy: null,
+    joints: [],
+    stale: false,
+    refusal: null,
   };
   private readonly listeners = new Set<Listener>();
   private readonly unsubscribe: (() => void)[];
@@ -126,7 +156,20 @@ export class HardwareShell {
       client.on('hw.stopped', (msg) => {
         if (this.s.lastStop) this.patch({ lastStop: { ...this.s.lastStop, acked: msg.devices } });
       }),
-      client.on('session.mode', (msg) => this.patch({ mode: msg.mode })),
+      client.on('session.mode', (msg) =>
+        this.patch(msg.mode === 'hardware' ? { mode: msg.mode } : { mode: msg.mode, motion: MOTORS_OFF, stale: false }),
+      ),
+      client.on('hw.motion', (msg) => this.patch({ motion: { enabled: msg.enabled, speed: msg.speed } })),
+      client.on('state', (msg) => {
+        const stale = msg.mode === 'hardware' && msg.source === 'hardware' && msg.stale === true;
+        if (stale !== this.s.stale) this.patch({ stale });
+      }),
+      // A refused `joints.command` (sent without an id) comes back as an error of its own.
+      client.on('error', (msg) => {
+        if (msg.re === undefined && MOTION_REFUSALS.has(msg.code)) {
+          this.patch({ refusal: refusalWords(msg) });
+        }
+      }),
     ];
   }
 
@@ -184,8 +227,49 @@ export class HardwareShell {
   /** STOP every device, now. Returns false when the backend is unreachable. */
   stop(): boolean {
     const sent = this.client.send({ type: 'hw.stop' });
-    this.patch({ lastStop: { at: this.now(), sent, acked: null } });
+    // A STOP ends motion (SAFETY.md rule 10): the backend confirms with `hw.motion`.
+    this.patch({ lastStop: { at: this.now(), sent, acked: null }, motion: { ...this.s.motion, enabled: false } });
     return sent;
+  }
+
+  /** The robot's moving joints (`joint_order`), each time a robot is loaded. */
+  setJoints(joints: readonly string[]): void {
+    this.patch({ joints: [...joints] });
+  }
+
+  /** *Enable motors*. True when the motors are on. A refusal goes to `refusal`, in plain words. */
+  async enable(): Promise<boolean> {
+    const view = enableButtonView(this.s);
+    if (this.s.motionBusy || !view.shown) return false;
+    if (view.on) return true;
+    if (view.blocked) {
+      this.patch({ refusal: view.blocked });
+      return false;
+    }
+    return this.motionRequest('enable', () => this.client.request({ type: 'hw.enable' }));
+  }
+
+  /** *Disable motors*: the robot stops where it is and holds no more. */
+  async disable(): Promise<boolean> {
+    if (this.s.motionBusy) return false;
+    return this.motionRequest('disable', () => this.client.request({ type: 'hw.disable' }));
+  }
+
+  /** The speed cap, 0.05-1 of each joint's velocity limit (motors on only). */
+  async setSpeed(fraction: number): Promise<boolean> {
+    if (!this.s.motion.enabled) return false;
+    const speed = clampSpeed(fraction);
+    return this.motionRequest('speed', () => this.client.request({ type: 'hw.speed', fraction: speed }));
+  }
+
+  /** A refusal of a request the app made (e.g. `ik.solve` with `apply`), for the toast. */
+  reportRefusal(err: unknown): void {
+    const e = toShellError(err);
+    if (MOTION_REFUSALS.has(e.code)) this.patch({ refusal: refusalWords(e) });
+  }
+
+  dismissRefusal(): void {
+    this.patch({ refusal: null });
   }
 
   /** Ask the backend to switch this tab's mode. True when it agreed. */
@@ -227,6 +311,24 @@ export class HardwareShell {
     this.patch({ error: null });
   }
 
+  private async motionRequest(
+    what: 'enable' | 'disable' | 'speed',
+    send: () => Promise<{ enabled: boolean; speed: number }>,
+  ): Promise<boolean> {
+    this.patch({ motionBusy: what, refusal: null });
+    try {
+      const reply = await send();
+      this.patch({ motion: { enabled: reply.enabled, speed: reply.speed } });
+      return what === 'disable' ? !reply.enabled : reply.enabled;
+    } catch (err) {
+      const e = toShellError(err);
+      this.patch({ refusal: refusalWords(e, what === 'disable' ? 'move' : what) });
+      return false;
+    } finally {
+      this.patch({ motionBusy: null });
+    }
+  }
+
   // ---- internals ---------------------------------------------------------
 
   private onStatus(connection: ConnectionStatus): void {
@@ -234,9 +336,20 @@ export class HardwareShell {
       // A new server session: it starts in simulation, with no mapping, and sends
       // `hw.device` for every device still connected (WEBSOCKET_API.md §5).
       this.frames.clear();
-      this.patch({ connection, mode: 'simulation', devices: [], mapping: [], busy: null, error: null });
+      this.patch({
+        connection,
+        mode: 'simulation',
+        devices: [],
+        mapping: [],
+        busy: null,
+        error: null,
+        motion: MOTORS_OFF,
+        motionBusy: null,
+        stale: false,
+      });
     } else {
-      this.patch({ connection });
+      // The session is gone, and with it the enable (SAFETY.md rules 1 and 5).
+      this.patch({ connection, motion: MOTORS_OFF, stale: false });
     }
   }
 
@@ -303,7 +416,12 @@ function upsertFault(faults: LatchedFault[], fault: LatchedFault): LatchedFault[
 
 function toShellError(err: unknown): ShellError {
   if (err instanceof WsRequestError) {
-    return { code: err.code, message: err.message, ...(err.hint ? { hint: err.hint } : {}) };
+    return {
+      code: err.code,
+      message: err.message,
+      ...(err.hint ? { hint: err.hint } : {}),
+      ...(err.details?.length ? { details: err.details } : {}),
+    };
   }
   return { code: 'ERROR', message: err instanceof Error ? err.message : String(err) };
 }

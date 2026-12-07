@@ -6,9 +6,11 @@ import {
   Cable,
   Cpu,
   Crosshair,
+  Gauge,
   Moon,
   OctagonX,
   Plug,
+  Power,
   RotateCw,
   Route,
   SlidersHorizontal,
@@ -28,8 +30,39 @@ import { ConnectWizard, ConnectWizardView } from './ui/connectWizard';
 import { HardwareShellView } from './ui/hardwareShell';
 
 createIcons({
-  icons: { Bot, Cable, Cpu, Crosshair, Moon, OctagonX, Plug, RotateCw, Route, SlidersHorizontal, Sun, Target },
+  icons: {
+    Bot,
+    Cable,
+    Cpu,
+    Crosshair,
+    Gauge,
+    Moon,
+    OctagonX,
+    Plug,
+    Power,
+    RotateCw,
+    Route,
+    SlidersHorizontal,
+    Sun,
+    Target,
+  },
 });
+
+/** What the 3D view shows, for Playwright (tests/e2e/hardware-motion.spec.ts). */
+interface ViewerTestHook {
+  /** The ghost robot: shown, and at which commanded pose (SI). */
+  ghost(): { visible: boolean; q: number[] | null; opacity: number | null };
+  /** The solid robot's pose (SI): measured, in hardware mode. */
+  measured(): number[];
+  /** The last `state.q_cmd` (SI). */
+  commanded(): number[] | null;
+}
+
+declare global {
+  interface Window {
+    __viewer?: ViewerTestHook;
+  }
+}
 
 const params = new URLSearchParams(window.location.search);
 const SELFTEST = params.has('selftest');
@@ -77,8 +110,21 @@ async function boot(): Promise<void> {
   });
   ws.connect();
   const app = new App(ws, robots, container, SELFTEST);
-  app.onRobot = (model) => wizard.setJoints(movingJoints(model));
-  hardware.subscribe((s) => app.setHardware(s.mode === 'hardware'));
+  app.onRobot = (model) => {
+    wizard.setJoints(movingJoints(model));
+    hardware.setJoints(model.joint_order);
+  };
+  // Phase 3: motion on hardware. Refused IK moves are shown like refused joint commands.
+  app.onRefusal = (err) => hardware.reportRefusal(err);
+  hardware.subscribe((s) => {
+    app.setHardware(s.mode === 'hardware');
+    app.setMotorsOn(s.motion.enabled);
+  });
+  window.__viewer = {
+    ghost: () => app.viewer.ghostInfo(),
+    measured: () => [...app.q],
+    commanded: () => (app.lastState ? [...app.lastState.q_cmd] : null),
+  };
   new ConnectWizardView(wizard);
   new HardwareShellView(hardware, wizard);
   app.start();

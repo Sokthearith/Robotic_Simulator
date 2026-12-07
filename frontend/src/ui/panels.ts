@@ -81,16 +81,27 @@ export class Ui {
   }
 
   /**
-   * Hardware mode in Phase 2 moves nothing (motion on hardware is Phase 3):
-   * lock the joint sliders and the demo paths, and say why.
+   * Hardware mode moves the real robot only while the motors are enabled
+   * (Phase 3): until then the joint sliders are locked, and the note says why.
+   * Demo paths stay locked on hardware (no path streaming in Phase 3).
    */
-  setMotionLocked(locked: boolean): void {
-    const note = byId('hw-motion-note');
-    note.hidden = !locked;
+  setMotionLocked(hardware: boolean, motorsOn: boolean): void {
+    byId('hw-motion-note').hidden = !hardware;
+    byId('hw-note-off').hidden = motorsOn;
+    byId('hw-note-on').hidden = !motorsOn;
+    const locked = hardware && !motorsOn;
     const sliders = byId('joint-sliders-container');
     sliders.inert = locked;
     sliders.classList.toggle('opacity-50', locked);
-    for (const btn of Object.values(this.pathButtons)) btn.disabled = locked;
+    for (const btn of Object.values(this.pathButtons)) btn.disabled = hardware;
+  }
+
+  /** Move the joint sliders to `q` (SI) without rebuilding them (keeps focus and a drag). */
+  setFkSliderValues(joints: JointJson[], q: readonly number[]): void {
+    fromSi(joints, q).forEach((val, idx) => {
+      const slider = document.getElementById(`slider-q${idx + 1}`) as HTMLInputElement | null;
+      if (slider) slider.value = String(val);
+    });
   }
 
   /** Show only the path buttons this robot has a path for. */
@@ -152,8 +163,8 @@ export class Ui {
     });
   }
 
-  /** Joint readouts (and the joint sliders, outside FK mode) from SI values. */
-  updateTelemetry(joints: JointJson[], q: readonly number[], mode: Mode): void {
+  /** Joint readouts from SI values; the joint sliders follow too when `slidersFollow`. */
+  updateTelemetry(joints: JointJson[], q: readonly number[], slidersFollow: boolean): void {
     const grid = byId('joint-telemetry-grid');
     byId('telemetry-labels').innerText = `Q1..Q${joints.length}`;
     grid.replaceChildren();
@@ -176,7 +187,7 @@ export class Ui {
       if (txt) txt.innerText = text;
       const slider = document.getElementById(`slider-q${idx + 1}`) as HTMLInputElement | null;
       if (slider) {
-        if (mode !== 'fk') slider.value = String(val);
+        if (slidersFollow) slider.value = String(val);
         slider.setAttribute('aria-valuetext', `${val.toFixed(1)} ${unit.spoken}`);
       }
     });
