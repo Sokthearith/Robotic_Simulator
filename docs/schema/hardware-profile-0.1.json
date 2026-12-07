@@ -1,0 +1,323 @@
+{
+  "$defs": {
+    "ChannelEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "ch": {
+          "description": "Channel number on the device, from 0",
+          "minimum": 0,
+          "title": "Ch",
+          "type": "integer"
+        },
+        "motor": {
+          "$ref": "#/$defs/Part"
+        },
+        "encoder": {
+          "$ref": "#/$defs/Part",
+          "description": "Configured once, here; callers never pass its type"
+        },
+        "pid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Pid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "ch",
+        "motor",
+        "encoder"
+      ],
+      "title": "ChannelEntry",
+      "type": "object"
+    },
+    "Device": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Used by mapping.<joint>.device",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "transport": {
+          "discriminator": {
+            "mapping": {
+              "fake": "#/$defs/FakeTransport",
+              "serial": "#/$defs/SerialTransport"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SerialTransport"
+            },
+            {
+              "$ref": "#/$defs/FakeTransport"
+            }
+          ],
+          "title": "Transport"
+        },
+        "channels": {
+          "items": {
+            "$ref": "#/$defs/ChannelEntry"
+          },
+          "minItems": 1,
+          "title": "Channels",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "transport",
+        "channels"
+      ],
+      "title": "Device",
+      "type": "object"
+    },
+    "FakeTransport": {
+      "additionalProperties": false,
+      "description": "An in-process FakeDevice: one simulated channel per entry in ``channels``.",
+      "properties": {
+        "type": {
+          "const": "fake",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "FakeTransport",
+      "type": "object"
+    },
+    "MapEntry": {
+      "additionalProperties": false,
+      "description": "``actuator = (joint + zero_offset) \u00d7 direction \u00d7 gear_ratio``.",
+      "properties": {
+        "device": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Device",
+          "type": "string"
+        },
+        "channel": {
+          "minimum": 0,
+          "title": "Channel",
+          "type": "integer"
+        },
+        "gear_ratio": {
+          "default": 1.0,
+          "description": "Actuator turns per joint turn (m per m for a prismatic joint); not 0",
+          "not": {
+            "const": 0
+          },
+          "title": "Gear Ratio",
+          "type": "number"
+        },
+        "direction": {
+          "default": 1,
+          "enum": [
+            1,
+            -1
+          ],
+          "title": "Direction",
+          "type": "integer"
+        },
+        "zero_offset": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad/s\\^2|deg/s\\^2|mm/s\\^2|rad/s|deg/s|m/s\\^2|mm/s|rad|deg|m/s|cm|mm|m)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "default": 0.0,
+          "description": "SI number (rad or m), or a string like \"90deg\", \"150mm\", \"180deg/s\"",
+          "title": "Zero Offset"
+        }
+      },
+      "required": [
+        "device",
+        "channel"
+      ],
+      "title": "MapEntry",
+      "type": "object"
+    },
+    "Part": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      },
+      "description": "A motor or encoder: a ``type`` the device lists in CAPABILITIES, plus its settings.\n\nThe settings (``steps_per_rev``, ``cpr``, ...) go to the device unchanged,\nin ``CONFIGURE_JOINT``.",
+      "properties": {
+        "type": {
+          "description": "snake_case identifier",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Part",
+      "type": "object"
+    },
+    "Pid": {
+      "additionalProperties": false,
+      "properties": {
+        "kp": {
+          "minimum": 0,
+          "title": "Kp",
+          "type": "number"
+        },
+        "ki": {
+          "minimum": 0,
+          "title": "Ki",
+          "type": "number"
+        },
+        "kd": {
+          "minimum": 0,
+          "title": "Kd",
+          "type": "number"
+        },
+        "i_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Integral clamp",
+          "title": "I Max"
+        }
+      },
+      "required": [
+        "kp",
+        "ki",
+        "kd"
+      ],
+      "title": "Pid",
+      "type": "object"
+    },
+    "SerialTransport": {
+      "additionalProperties": false,
+      "description": "A serial port (USB-serial adapters and pseudo-terminals included).",
+      "properties": {
+        "type": {
+          "const": "serial",
+          "title": "Type",
+          "type": "string"
+        },
+        "port": {
+          "default": "auto",
+          "description": "\"auto\" (the port whose VID:PID matches match_vid_pid), or a port like \"/dev/ttyUSB0\" or \"COM3\"",
+          "minLength": 1,
+          "title": "Port",
+          "type": "string"
+        },
+        "match_vid_pid": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "USB vendor and product id, like \"10C4:EA60\"; needed for port: auto",
+          "title": "Match Vid Pid"
+        },
+        "baud": {
+          "default": 921600,
+          "exclusiveMinimum": 0,
+          "title": "Baud",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "SerialTransport",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "hardware-profile/0.1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "robot": {
+      "description": "The robot file this profile is for (its name)",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Robot",
+      "type": "string"
+    },
+    "devices": {
+      "items": {
+        "$ref": "#/$defs/Device"
+      },
+      "minItems": 1,
+      "title": "Devices",
+      "type": "array"
+    },
+    "mapping": {
+      "description": "Joint name -> device channel. null leaves the joint unmapped, even if the robot file gives it a default",
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MapEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "propertyNames": {
+        "description": "snake_case identifier"
+      },
+      "title": "Mapping",
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema",
+    "robot",
+    "devices"
+  ],
+  "title": "Hardware profile 0.1",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sokthearith/Robotic_Simulator/docs/schema/hardware-profile-0.1.json",
+  "description": "The boards a robot runs on, and which joint drives which channel. See docs/HARDWARE_ABSTRACTION.md \u00a75."
+}

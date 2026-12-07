@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=../docs/schema/hardware-profile-0.1.json
+#
+# two_link_arm (robots/two_link_arm.yaml) on a FakeDevice: a simulated board
+# that runs inside the backend, with two channels. No hardware needed, so
+# this is the profile to try first.
+#
+# Everything here is simulated, so the numbers only need to be plausible.
+# Full format: docs/HARDWARE_ABSTRACTION.md §5.
+schema: hardware-profile/0.1
+robot: two_link_arm                # the robot file this profile is for
+
+devices:
+  - name: fake_arm                 # any snake_case name; the mapping below uses it
+    transport: {type: fake}        # in-process FakeDevice, one channel per entry below
+    channels:
+      - ch: 0
+        motor:   {type: stepper_closed_loop, steps_per_rev: 200, microsteps: 16}
+        encoder: {type: quadrature, cpr: 4000}
+        pid:     {kp: 8.0, ki: 0.5, kd: 0.05}
+      - ch: 1
+        motor:   {type: stepper_closed_loop, steps_per_rev: 200, microsteps: 16}
+        encoder: {type: as5047_spi, cpr: 16384}
+        pid:     {kp: 8.0, ki: 0.5, kd: 0.05}
+
+# Which joint drives which channel:
+#   actuator = (joint + zero_offset) × direction × gear_ratio
+mapping:
+  shoulder: {device: fake_arm, channel: 0, gear_ratio: 5, direction: 1, zero_offset: "0deg"}
+  # The elbow's motor is mounted the other way round, so it turns backwards.
+  elbow:    {device: fake_arm, channel: 1, gear_ratio: 3, direction: -1, zero_offset: "0deg"}

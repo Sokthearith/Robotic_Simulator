@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=../docs/schema/hardware-profile-0.1.json
+#
+# A generic ESP32 dev board with ONE closed-loop stepper channel: a stand-in
+# for the project owner's custom PCB, whose facts (USB chip, motor, encoder,
+# gearing) aren't known yet. It drives the shoulder of two_link_arm; the
+# elbow has no motor on this board, so it stays unmapped.
+#
+# Every invented part or number is marked PLACEHOLDER (NEEDS_HUMAN). Replace
+# them with the real values before connecting a real motor (docs/SAFETY.md).
+# Full format: docs/HARDWARE_ABSTRACTION.md §5.
+schema: hardware-profile/0.1
+robot: two_link_arm
+
+devices:
+  - name: esp32_stepper
+    transport:
+      type: serial
+      port: auto                   # find the board by its USB id
+      match_vid_pid: "10C4:EA60"   # a CP2102 USB-serial chip  # PLACEHOLDER (NEEDS_HUMAN)
+      baud: 921600                 # the protocol's default speed
+    channels:
+      - ch: 0
+        motor:
+          type: stepper_closed_loop
+          steps_per_rev: 200       # PLACEHOLDER (NEEDS_HUMAN)
+          microsteps: 16           # PLACEHOLDER (NEEDS_HUMAN)
+        encoder:
+          type: quadrature         # PLACEHOLDER (NEEDS_HUMAN)
+          cpr: 4000                # counts per revolution  # PLACEHOLDER (NEEDS_HUMAN)
+        pid:
+          kp: 8.0                  # PLACEHOLDER (NEEDS_HUMAN)
+          ki: 0.5                  # PLACEHOLDER (NEEDS_HUMAN)
+          kd: 0.05                 # PLACEHOLDER (NEEDS_HUMAN)
+
+mapping:
+  shoulder:
+    device: esp32_stepper
+    channel: 0
+    gear_ratio: 1                  # direct drive  # PLACEHOLDER (NEEDS_HUMAN)
+    direction: 1                   # PLACEHOLDER (NEEDS_HUMAN)
+    zero_offset: "0deg"            # PLACEHOLDER (NEEDS_HUMAN)
+  elbow: null                      # no second motor on this board
