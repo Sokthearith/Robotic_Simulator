@@ -1,0 +1,46 @@
+name: Firmware PC build
+
+# The firmware as a PC program on a pseudo-terminal (native_device, P3-T4),
+# and the device conformance suite against it and against FakeDevice
+# (backend/tests/device_conformance.py). The native unit tests run in ci.yml.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - "backend/**"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - "backend/**"
+      - ".github/workflows/firmware.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  native-device:
+    name: native_device + device conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-native-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install platformio
+      - run: pip install -e "backend[dev]"
+      - name: Build the firmware PC program (pio run -e native_device)
+        run: pio run -e native_device -d firmware
+      - name: Conformance suite against native_device and FakeDevice
+        run: >-
+          pytest backend/tests/test_firmware_native.py
+          backend/tests/test_fake_device_conformance.py -W error -rs
+        env:
+          # Set, so a missing binary fails the run instead of skipping the tests.
+          ROBOSIM_FIRMWARE_BIN: ${{ github.workspace }}/firmware/.pio/build/native_device/program
