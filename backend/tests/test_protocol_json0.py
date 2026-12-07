@@ -378,6 +378,31 @@ def test_a_runaway_line_without_newline_is_discarded_then_resyncs() -> None:
     assert events == [Received(m.Heartbeat(s=2))]
 
 
+def _fed(data: bytes, chunk: int) -> tuple[list[object], Json0Decoder]:
+    d = Json0Decoder("device")
+    events = [e for i in range(0, len(data), chunk) for e in d.feed(data[i : i + chunk])]
+    return events, d
+
+
+@pytest.mark.parametrize("chunk", [1, 7, 64, 10_000])
+@pytest.mark.parametrize("size", [519, 520, 600, 5000])
+def test_a_long_debug_line_is_too_long_however_it_is_fed(size: int, chunk: int) -> None:
+    # The decision depends on the line's length only, not on how the bytes arrive.
+    line = b"#" + b"d" * (size - 1) + b"\n"
+    events, d = _fed(line + encode(m.Ack(s=1, re=1)), chunk)
+    assert [getattr(e, "reason", type(e).__name__) for e in events] == ["too_long", "Received"]
+    assert (d.stats["too_long"], d.stats["debug"]) == (1, 0)
+
+
+@pytest.mark.parametrize("chunk", [1, 7, 10_000])
+@pytest.mark.parametrize("end", [b"\n", b"\r\n"])
+def test_a_debug_line_at_the_line_limit_is_still_debug(chunk: int, end: bytes) -> None:
+    # 518 bytes before "\n" (a full payload, "*XXXX" and "\r") is the longest line.
+    line = b"#" + b"d" * (518 - len(end)) + end
+    events, _ = _fed(line, chunk)
+    assert events == [DebugLine("d" * (518 - len(end)))]
+
+
 # --------------------------------------------------------------------------
 # Debug lines, directions, strictness
 # --------------------------------------------------------------------------
@@ -446,6 +471,39 @@ def test_a_bool_or_float_s_is_never_echoed_as_re() -> None:
         [event] = Json0Decoder("host").feed(frame(payload))
         assert isinstance(event, Dropped) and event.reason == "version"
         assert event.s is None
+
+
+@pytest.mark.parametrize("s", [-1, 65536, 70000, 10**30])
+@pytest.mark.parametrize("v", [0, 1])
+def test_an_s_outside_0_to_65535_is_never_echoed_as_re(s: int, v: int) -> None:
+    # A NACK with re=70000 can't be built: s is kept only when it's a valid sequence number.
+    payload = b'{"v":%d,"s":%d,"t":"STOP"}' % (v, s)
+    [event] = Json0Decoder("host").feed(frame(payload))
+    assert isinstance(event, Dropped) and event.reason == ("version" if v else "invalid")
+    assert (event.s, event.t) == (None, "STOP")
+
+
+@pytest.mark.parametrize("s", [0, 65535])
+def test_the_ends_of_the_s_range_are_kept(s: int) -> None:
+    [event] = Json0Decoder("host").feed(frame(b'{"v":1,"s":%d,"t":"STOP"}' % s))
+    assert isinstance(event, Dropped) and event.s == s
+
+
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"])
+def test_a_utf16_or_utf32_payload_with_a_valid_crc_is_dropped(codec: str) -> None:
+    # json.loads(bytes) would detect these encodings from the NUL bytes and accept them.
+    payload = '{"v":0,"s":1,"t":"HEARTBEAT"}'.encode(codec)
+    d = Json0Decoder("host")
+    [event] = d.feed(frame(payload))
+    assert isinstance(event, Dropped) and event.reason == "json"  # NUL is ASCII, not JSON
+    assert d.stats["received"] == 0
+
+
+@pytest.mark.parametrize("codec", ["utf-16", "utf-32", "utf-8-sig"])
+def test_a_payload_with_a_byte_order_mark_is_an_encoding_error(codec: str) -> None:
+    payload = '{"v":0,"s":1,"t":"HEARTBEAT"}'.encode(codec)
+    [event] = Json0Decoder("host").feed(frame(payload))
+    assert isinstance(event, Dropped) and event.reason == "encoding"
 
 
 def test_integers_are_accepted_for_numbers() -> None:

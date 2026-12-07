@@ -65,6 +65,7 @@ OUT = ROOT / "firmware" / "test" / "vectors" / "protocol_vectors.h"
 
 MAX_HOST = 63  # HelloMessage::host keeps this many bytes
 MAX_T = 23  # DroppedLine::t keeps this many bytes
+MAX_LINE = MAX_PAYLOAD + len("*0000\r")  # LineFramer hands out lines up to this long
 U32_MAX = 2**32 - 1
 
 
@@ -144,9 +145,7 @@ def summarize(event: Received | DebugLine | Dropped) -> str:
     if isinstance(event, DebugLine):
         return f'debug "{esc(utf8(event.text))}"'
     text = f"drop {event.reason}"
-    # The firmware keeps "s" only when it can answer with it (0..65535); the
-    # Python codec keeps any integer. See the PR's "Requests".
-    if event.s is not None and 0 <= event.s <= 0xFFFF:
+    if event.s is not None:
         text += f" s={event.s}"
     if event.t is not None:
         text += f' t="{esc(utf8(event.t)[:MAX_T])}"'
@@ -693,9 +692,26 @@ def framing_lines() -> list[bytes]:
         b"z" * 517 + b"\r\n",
         b"z" * 518 + b"\r\n",
         b"z" * 600 + b"\n",
-        # A "#" line longer than any line: one byte at a time (as a device
-        # reads) it is too long; fed whole, the Python decoder calls it debug.
+        # A "#" line obeys the line limit too: 518 bytes before "\n" is debug,
+        # longer is too long, however the bytes arrive.
+        b"#" + b"d" * 517 + b"\n",
+        b"#" + b"d" * 516 + b"\r\n",
+        b"#" + b"d" * 518 + b"\n",
         b"# " + b"d" * 600 + b"\n",
+        # UTF-16/32 payloads with a valid CRC: NUL bytes are ASCII but not
+        # JSON (json.loads(bytes) would have guessed the encoding); with a
+        # byte order mark they aren't ASCII.
+        frame('{"v":0,"s":1,"t":"HEARTBEAT"}'.encode("utf-16-le")),
+        frame('{"v":0,"s":1,"t":"HEARTBEAT"}'.encode("utf-16-be")),
+        frame('{"v":0,"s":1,"t":"HEARTBEAT"}'.encode("utf-32-le")),
+        frame('{"v":0,"s":1,"t":"HEARTBEAT"}'.encode("utf-16")),
+        frame('{"v":0,"s":1,"t":"HEARTBEAT"}'.encode("utf-8-sig")),
+        # "s" outside 0..65535 is not kept: a NACK can't answer it.
+        frame(b'{"v":0,"s":70000,"t":"STOP"}'),
+        frame(b'{"v":1,"s":70000,"t":"STOP"}'),
+        frame(b'{"v":1,"s":65536,"t":"STOP"}'),
+        frame(b'{"v":1,"s":65535,"t":"STOP"}'),
+        frame(b'{"v":1,"s":-1,"t":"STOP"}'),
         b"y" * 5000 + b"\n" + good + b"\n",
         b"x" * 3000 + b"more junk\n" + good + b"\n",
     ]
@@ -840,7 +856,11 @@ def structural_mutation(rng: random.Random, message: m.Message) -> bytes:
 class DecodeVector:
     data: bytes
     expected: str
-    chunk_dependent: bool  # Python decides differently when fed the whole line at once
+    chunk_dependent: bool
+    """Leave it out of whole-line tests: Python decides differently when fed the
+    whole line at once, or a line is longer than ``MAX_LINE``. The firmware's
+    LineFramer never hands such a line to ``decodeLine()``: it reports it as
+    too long itself (the stream tests cover that)."""
 
 
 def decode_vectors() -> tuple[list[DecodeVector], dict[str, int], int]:
@@ -865,7 +885,8 @@ def decode_vectors() -> tuple[list[DecodeVector], dict[str, int], int]:
         whole = [summarize(e) for e in Json0Decoder("host").feed(line)]
         for i in range(len(line)):
             stream.feed(line[i : i + 1])
-        vectors.append(DecodeVector(line, "\n".join(events), events != whole))
+        too_long = any(len(part) > MAX_LINE for part in line.split(b"\n"))
+        vectors.append(DecodeVector(line, "\n".join(events), events != whole or too_long))
     accepted = sum(v.expected.startswith("msg ") for v in vectors)
     return vectors, dict(stream.stats), accepted
 
@@ -1353,7 +1374,9 @@ def render() -> str:
     w("  const char* data;")
     w("  size_t length;")
     w("  const char* expected;  // one summary line per event, joined by '\\n'")
-    w("  bool chunk_dependent;  // Python decides otherwise when fed the whole line")
+    w("  // Not for whole-line tests: Python decides otherwise when fed the whole line,")
+    w("  // or the line is longer than LineFramer ever hands to decodeLine().")
+    w("  bool chunk_dependent;")
     w("};")
     w("")
     w("static const DecodeVector kDecode[] = {")
