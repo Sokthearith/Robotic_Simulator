@@ -1,0 +1,69 @@
+# Builds the ESP32 port (P3-T5) for the placeholder board: compile only.
+# Nothing here flashes a board; the bench tests are the owner's
+# (docs/HARDWARE_TESTS.md). A separate workflow because the ESP32 toolchain
+# is a large download: it is cached, and only firmware changes trigger it.
+name: Firmware ESP32
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware-esp32.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware-esp32.yml"
+
+jobs:
+  esp32-placeholder:
+    name: Build esp32_placeholder
+    runs-on: ubuntu-latest
+    env:
+      # -Wall -Wextra for the whole build; only warnings in our own code (the
+      # library and the application) fail the job, not the framework's. Set
+      # for the job, so the size step doesn't rebuild with other flags.
+      PLATFORMIO_BUILD_FLAGS: -Wall -Wextra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: platformio-esp32-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+          restore-keys: platformio-esp32-${{ runner.os }}-
+      - run: pip install platformio
+
+      - name: Build (pio run -e esp32_placeholder)
+        run: |
+          set -o pipefail
+          pio run -e esp32_placeholder -d firmware 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # The board port and the application must build without a warning.
+      # Other library warnings are shown as annotations (protocol/encoder.cpp
+      # has three -Wformat ones on Xtensa, where uint32_t is unsigned long;
+      # once fixed, widen the failing pattern to all of lib/RoboSimDevice).
+      - name: No warnings in the board port or the application
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          grep -E "lib/RoboSimDevice/[^:]+:[0-9]+:[0-9]+: warning:" "$log" \
+            | grep -v "lib/RoboSimDevice/src/boards/esp32/" \
+            | sed 's/^/::warning::/' || true
+          if grep -E "(lib/RoboSimDevice/src/boards/esp32|src/esp32_placeholder)/[^:]+:[0-9]+:[0-9]+: warning:" "$log"; then
+            echo "::error::compiler warnings in the ESP32 board port or application"
+            exit 1
+          fi
+
+      - name: Size summary
+        run: |
+          {
+            echo "### esp32_placeholder size"
+            echo '```'
+            grep -E "^(RAM|Flash):" "$RUNNER_TEMP/build.log"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          pio run -e esp32_placeholder -d firmware -t size
