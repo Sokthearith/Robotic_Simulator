@@ -3,8 +3,9 @@
 How to set up, build, test and contribute. For the *why*, see
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
-> Status: ✅ live since Phase 1.5 Step 1. Firmware tooling (PlatformIO)
-> arrives in Phase 3.
+> Status: ✅ live since Phase 1.5 Step 1. 🟡 Firmware (PlatformIO): the
+> native unit tests work since Phase 3 P3-T1; the PC build and the ESP32
+> build arrive with P3-T4 and P3-T5.
 
 ## Prerequisites
 
@@ -12,7 +13,7 @@ How to set up, build, test and contribute. For the *why*, see
 |---|---|---|
 | Python | ≥ 3.11 | Everyone |
 | Node.js + npm | ≥ 20 LTS | Frontend contributors, and anyone running from a git checkout (to build the UI once) |
-| PlatformIO | latest | Firmware contributors (Phase 3) |
+| PlatformIO Core | ≥ 6.1 (`pip install platformio`) | Firmware contributors (Phase 3). The native tests also need `g++` or `clang++` |
 | git | any recent | Everyone |
 
 ## Setup
@@ -114,6 +115,7 @@ hardware test) can wait for it:
 | Frontend lint | `npm --prefix frontend run lint` |
 | Frontend unit tests | `npm --prefix frontend test` |
 | Browser self-test (Playwright) | `npm --prefix frontend run test:e2e` |
+| Firmware unit tests (on the PC) | `pio test -e native -d firmware` |
 
 The Playwright run starts the backend and Vite itself. The first time,
 install its browser: `cd frontend && npx playwright install chromium`.
@@ -171,6 +173,42 @@ models in `backend/src/robotic_simulator/model/schema.py`. After changing
 them, run `.venv/bin/python tools/make_robot_schema.py`; a test fails if
 the committed file is stale.
 
+### Firmware
+
+The firmware is one PlatformIO project in `firmware/`
+([firmware/README.md](../firmware/README.md)). Its environments:
+
+| Environment | Command | Status |
+|---|---|---|
+| `native`: Unity unit tests on the PC | `pio test -e native -d firmware` | ✅ |
+| `native_device`: the library on a pseudo-terminal | `pio run -e native_device -d firmware` | 📋 P3-T4 |
+| `esp32_placeholder`: a generic ESP32 dev board | `pio run -e esp32_placeholder -d firmware` | 📋 P3-T5 |
+
+Agents never flash a board (`pio run -t upload`) or open a real serial port
+([SAFETY.md](SAFETY.md)).
+
+**The Python codec is the reference for the firmware's protocol code.**
+`firmware/test/vectors/protocol_vectors.h` is generated from it: about 2,500
+lines with the Python decoder's decision for each (accepted with its fields,
+or dropped with its reason), about 330 device messages with the exact bytes
+Python writes, 5,000 doubles with their `repr()`, and CRCs. Regenerate it
+after changing the codec or the example lines in DEVICE_PROTOCOL.md:
+
+```bash
+.venv/bin/python tools/make_protocol_vectors.py
+```
+
+`--check` fails if the committed file is stale (CI runs it). To check that
+Python decodes every line the firmware encoder writes, unchanged:
+
+```bash
+ROBOSIM_REPLIES_FILE=/tmp/replies.txt pio test -e native -d firmware
+```
+
+```bash
+.venv/bin/python tools/make_protocol_vectors.py --verify /tmp/replies.txt
+```
+
 ### Test layers
 
 ```mermaid
@@ -184,7 +222,7 @@ flowchart TB
 - **The v4 baselines are sacred.** If a change alters a golden value,
   explain why in the pull request.
 - **No hardware needed for CI:** `FakeDevice` implements the full device
-  protocol in Python.
+  protocol in Python, and the firmware's tests run on the PC.
 
 ## Build a release
 
