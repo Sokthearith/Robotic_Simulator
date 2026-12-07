@@ -17,10 +17,14 @@ device the session controls (``hardware_check``, set by ``api/ws.py`` from
 ``HardwareJoints`` at ``hw.enable`` and hands them over with
 ``use_hardware``; from then on ``joints.command``, ``joints.home``,
 ``ik.solve`` (with ``apply``) and ``hw.jog`` move the hardware. Every target
-is checked here before anything is sent: the joint limits (``OUT_OF_LIMITS``)
-and the interference check at the target (``COLLISION``, SAFETY.md rule 7).
-Each joint's speed is capped at ``speed`` × its velocity limit (``speed`` is
-25 % after every enable, rule 9). Before enable, and after ``hw.disable`` or a
+is checked here before anything is sent: the joint limits (``OUT_OF_LIMITS``),
+the interference check at the target (``COLLISION``, SAFETY.md rule 7) and,
+since Phase 4, along the straight joint-space move from the last accepted
+command (``q_cmd``) to the target (``COLLISION`` with ``"at <fraction>"`` as
+the last detail; ``collision.first_collision``). Contacts the arm is already
+in at ``q_cmd`` don't refuse a move out of them. Each joint's speed is capped
+at ``speed`` × its velocity limit (``speed`` is 25 % after every enable,
+rule 9). Before enable, and after ``hw.disable`` or a
 fault, motion answers ``HW_NOT_READY``.
 """
 
@@ -34,7 +38,7 @@ from collections.abc import Callable, Sequence
 from pydantic import BaseModel
 
 from robotic_simulator.api import schemas as s
-from robotic_simulator.collision import CollisionReport
+from robotic_simulator.collision import CollisionReport, first_collision
 from robotic_simulator.collision import check as check_collision
 from robotic_simulator.joints import (
     DEFAULT_VELOCITY,
@@ -364,6 +368,16 @@ class RobotSession:
                 "refused: the robot would collide at the target, so nothing was sent",
                 hint="Choose a target where the robot clears itself and the floor",
                 details=[f"{p.a} and {p.b}" for p in report.pairs],
+            )
+        # The way there (rule 7), from the last accepted command.
+        hit = first_collision(model, hardware.read().q_cmd, target, ignore_start=True)
+        if hit is not None:
+            raise SessionError(
+                "COLLISION",
+                f"refused: the robot would collide {hit.at:.0%} of the way to the target, "
+                "so nothing was sent",
+                hint="Go around in smaller moves, or choose another target",
+                details=[*(f"{p.a} and {p.b}" for p in hit.pairs), f"at {hit.at:.4g}"],
             )
         caps = [self.speed * velocity_limit(j) for j in model.moving_joints]  # rule 9
         try:
