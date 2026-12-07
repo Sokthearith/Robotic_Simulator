@@ -1,0 +1,250 @@
+/**
+ * Phase 3 P3-T10 (docs/PLAN-phase-3.md, Step 5): connect wizard step ④
+ * "Test and enable", against FakeDevice in-process and on a pseudo-terminal.
+ *
+ * Connect and map `two_link_arm`, turn the motors on for testing, jog the
+ * shoulder +5° and see the measured change, answer "No, flip it" (disable,
+ * then `hw.map` with the direction reversed), turn on and jog again (+5° in
+ * joint terms), set a zero with the motors off, STOP by `Space` inside the
+ * dialog, check the elbow, then *Enable motors*: the wizard closes with the
+ * motors on. Axe on step ④, and no page errors.
+ *
+ * The pseudo-terminal run starts `python -m robotic_simulator.hardware.devices.fake --pty`.
+ * Set ROBOTIC_SIMULATOR_PYTHON if the Python with the backend installed isn't next
+ * to ROBOTIC_SIMULATOR_CMD. Pseudo-terminals need Linux or macOS.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+
+const ROBOT = 'two_link_arm'; // two joints: shoulder, elbow
+const FIVE_DEG = (5 * Math.PI) / 180;
+
+function backendPython(): string {
+  if (process.env.ROBOTIC_SIMULATOR_PYTHON) return process.env.ROBOTIC_SIMULATOR_PYTHON;
+  const cmd = process.env.ROBOTIC_SIMULATOR_CMD;
+  return cmd && cmd.includes('/') ? path.join(path.dirname(cmd), 'python') : 'python3';
+}
+
+/** A FakeDevice on a pseudo-terminal (copied from hardware.spec.ts, without the stdin hooks). */
+class PtyFake {
+  private constructor(
+    private readonly proc: ChildProcessWithoutNullStreams,
+    readonly port: string,
+  ) {}
+
+  static async start(): Promise<PtyFake> {
+    const proc = spawn(backendPython(), ['-m', 'robotic_simulator.hardware.devices.fake', '--pty'], {
+      stdio: 'pipe',
+    });
+    const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+    const first = await Promise.race([
+      lines.next(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('the pty FakeDevice did not start')), 15_000),
+      ),
+    ]);
+    if (first.done || !first.value.startsWith('/')) throw new Error(`unexpected first line: ${String(first.value)}`);
+    return new PtyFake(proc, first.value.trim());
+  }
+
+  stop(): void {
+    this.proc.kill('SIGINT');
+  }
+}
+
+type Frame = { type: string; [key: string]: unknown };
+
+/** Every WebSocket frame the page sent and received, parsed. */
+function recordFrames(page: Page): { sent: Frame[]; received: Frame[] } {
+  const frames = { sent: [] as Frame[], received: [] as Frame[] };
+  const parse = (payload: string | Buffer): Frame | null => {
+    try {
+      return JSON.parse(String(payload)) as Frame;
+    } catch {
+      return null;
+    }
+  };
+  page.on('websocket', (ws) => {
+    ws.on('framesent', (f) => {
+      const m = parse(f.payload);
+      if (m) frames.sent.push(m);
+    });
+    ws.on('framereceived', (f) => {
+      const m = parse(f.payload);
+      if (m && m.type !== 'state' && m.type !== 'hw.telemetry') frames.received.push(m);
+    });
+  });
+  return frames;
+}
+
+const ofType = (frames: Frame[], type: string) => frames.filter((m) => m.type === type);
+
+async function axe(page: Page, include: string): Promise<void> {
+  const result = await new AxeBuilder({ page }).include(include).analyze();
+  expect(result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(', ')})`)).toEqual([]);
+}
+
+/** A value as step ④ shows it ("+5.0°", "−4.9°", "—"), in display units. */
+async function shown(locator: Locator): Promise<number> {
+  const text = (await locator.textContent()) ?? '';
+  return Number.parseFloat(text.replace('−', '-').replace('+', ''));
+}
+
+/** Jog a joint +5° and wait until the measured change is ≈ +5° (± 0.5°). Returns the position before. */
+async function jogPlus(page: Page, frames: { sent: Frame[] }, joint: string): Promise<number> {
+  const jogs = ofType(frames.sent, 'hw.jog').length;
+  await page.locator(`#cw-jog-plus-${joint}`).click();
+  await expect.poll(() => ofType(frames.sent, 'hw.jog').length).toBe(jogs + 1);
+  const sent = ofType(frames.sent, 'hw.jog').at(-1)!;
+  expect(sent.joint).toBe(joint);
+  expect(sent.delta as number).toBeCloseTo(FIVE_DEG, 4);
+  // The question shows once the measured position reached the target.
+  await expect(page.locator(`#cw-yes-${joint}`)).toBeVisible({ timeout: 10_000 });
+  const change = await shown(page.locator(`#cw-jog-change-${joint}`));
+  expect(Math.abs(change - 5)).toBeLessThanOrEqual(0.5);
+  await expect(page.locator('#cw-live')).toContainText('moved');
+  return shown(page.locator(`#cw-jog-before-${joint}`));
+}
+
+for (const via of ['in-process', 'pseudo-terminal'] as const) {
+  test(`wizard step ④: jog, flip, zero, enable (${via} FakeDevice)`, async ({ browser }) => {
+    test.skip(via === 'pseudo-terminal' && process.platform === 'win32', 'pseudo-terminals need Linux or macOS');
+    const fake = via === 'pseudo-terminal' ? await PtyFake.start() : null;
+    const ctx = await browser.newContext();
+    try {
+      const page = await ctx.newPage();
+      const frames = recordFrames(page);
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await page.goto(`/?robot=${ROBOT}`);
+      await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(2, { timeout: 20_000 });
+
+      // ---- 1. connect, map, step ④ -----------------------------------------
+      await page.locator('#btn-hw').click(); // no device yet: opens the wizard
+      const wizard = page.locator('dialog.cw');
+      await expect(wizard).toBeVisible();
+      await expect(page.locator('#cw-refresh')).toBeEnabled();
+      if (fake) {
+        await page.locator('#cw-typed-port-summary').click();
+        await page.locator('#cw-port-path').fill(fake.port);
+        await page.locator('#cw-port-path-use').click();
+      } else {
+        await page.locator('#cw-port-fake').check();
+      }
+      await page.locator('#cw-next').click(); // Connect
+      await expect(wizard).toContainText('Firmware');
+      await page.locator('#cw-next').click(); // Next: map joints
+      await expect(wizard).toContainText('shoulder');
+      await page.locator('#cw-next').click(); // Save mapping
+      await expect(wizard).toContainText("Let's check each motor turns the right way.");
+      await expect(wizard).toContainText('E-stop');
+      await expect(page.locator('#cw-row-shoulder')).toBeVisible();
+      await expect(page.locator('#cw-row-elbow')).toBeVisible();
+      await expect(page.locator('#cw-jog-plus-shoulder')).toBeDisabled(); // motors off
+      await expect(page.locator('#cw-next')).toHaveText('Done');
+      await axe(page, 'dialog.cw');
+
+      // ---- 2. turn the motors on (hardware mode first) ----------------------
+      const motors = page.locator('#cw-motors');
+      expect((await motors.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await motors.click();
+      await expect(motors).toHaveText('Turn motors off');
+      expect(frames.sent.map((m) => m.type).filter((t) => t === 'session.set_mode' || t === 'hw.enable')).toEqual([
+        'session.set_mode',
+        'hw.enable',
+      ]);
+      await expect(page.locator('#mode-badge')).toHaveText('Hardware'); // the shell followed session.mode
+      await expect(page.locator('#cw-jog-now-shoulder')).not.toHaveText('—');
+
+      // ---- 3. jog the shoulder +5°: measured change ≈ +5° ------------------
+      await jogPlus(page, frames, 'shoulder');
+      expect((await page.locator('#cw-jog-plus-shoulder').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await axe(page, 'dialog.cw'); // with the question showing
+
+      // ---- 4. "No, flip it": disable, then hw.map with direction −1 --------
+      const enables = ofType(frames.sent, 'hw.enable').length;
+      const disables = ofType(frames.sent, 'hw.disable').length;
+      const maps = ofType(frames.sent, 'hw.map').length;
+      await page.locator('#cw-no-shoulder').click();
+      await expect(page.locator('#cw-row-shoulder')).toContainText('Direction flipped');
+      await expect(motors).toHaveText('Turn on motors for testing');
+      expect(ofType(frames.sent, 'hw.disable')).toHaveLength(disables + 1);
+      const map = ofType(frames.sent, 'hw.map').slice(maps);
+      expect(map).toHaveLength(1);
+      expect(map[0]).toMatchObject({ joint: 'shoulder', channel: 0, direction: -1 });
+      const order = frames.sent.map((m) => m.type);
+      expect(order.lastIndexOf('hw.disable')).toBeLessThan(order.lastIndexOf('hw.map'));
+      expect(ofType(frames.sent, 'hw.enable')).toHaveLength(enables); // never re-enabled on its own
+      await expect(page.locator('#cw-row-shoulder')).toContainText('reversed');
+      await expect(motors).toBeFocused(); // the next step for a keyboard user
+
+      // ---- 5. enable again, jog: ≈ +5° again in joint terms ----------------
+      await motors.click();
+      await expect(motors).toHaveText('Turn motors off');
+      // Reversed, the shoulder now reads about −5°.
+      await expect.poll(() => shown(page.locator('#cw-jog-now-shoulder'))).toBeLessThan(-4.5);
+      const before = await jogPlus(page, frames, 'shoulder');
+      expect(before).toBeLessThan(-4.5);
+      await page.locator('#cw-yes-shoulder').click();
+      await expect(page.locator('#cw-checked-shoulder')).toBeVisible();
+
+      // ---- 6. set zero: refused with the motors on, done with them off -----
+      await page.locator('#cw-zero-shoulder').click();
+      await expect(page.locator('#cw-row-shoulder')).toContainText('A zero can only be set with the motors off.');
+      expect(ofType(frames.sent, 'hw.set_zero')).toHaveLength(0);
+      await axe(page, 'dialog.cw'); // with the hint showing
+      await page.locator('#cw-zero-off-shoulder').click();
+      await expect(motors).toHaveText('Turn on motors for testing');
+      await page.locator('#cw-zero-shoulder').click();
+      await expect(page.locator('#cw-row-shoulder')).toContainText('Zero set: Shoulder reads 0.0°');
+      expect(ofType(frames.sent, 'hw.set_zero')).toEqual([expect.objectContaining({ joint: 'shoulder' })]);
+      expect(ofType(frames.received, 'hw.zeroed')).toEqual([
+        expect.objectContaining({ joint: 'shoulder', channel: 0, value: 0 }),
+      ]);
+
+      // ---- STOP and Space still work inside the dialog ----------------------
+      await motors.click();
+      await expect(motors).toHaveText('Turn motors off');
+      const stops = ofType(frames.sent, 'hw.stop').length;
+      const jogs = ofType(frames.sent, 'hw.jog').length;
+      await page.locator('#cw-jog-plus-elbow').focus();
+      await page.keyboard.press('Space');
+      await expect.poll(() => ofType(frames.sent, 'hw.stop').length).toBe(stops + 1);
+      expect(ofType(frames.sent, 'hw.jog')).toHaveLength(jogs); // Space stopped, it didn't click
+      await expect(wizard).toContainText('The motors turned off');
+      await expect(motors).toHaveText('Turn on motors for testing');
+
+      // ---- the elbow ----------------------------------------------------------
+      await motors.click();
+      await expect(motors).toHaveText('Turn motors off');
+      await jogPlus(page, frames, 'elbow');
+      await page.locator('#cw-yes-elbow').click();
+      await expect(page.locator('#cw-checked-elbow')).toBeVisible();
+
+      // ---- 7. Enable motors: the wizard closes, motors on -------------------
+      const next = page.locator('#cw-next');
+      await expect(next).toHaveText('Enable motors');
+      expect((await next.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await axe(page, 'dialog.cw'); // every row checked
+      const motions = ofType(frames.received, 'hw.motion').length;
+      await next.click();
+      await expect(wizard).toBeHidden();
+      await expect.poll(() => ofType(frames.received, 'hw.motion').length).toBeGreaterThan(motions);
+      expect(ofType(frames.received, 'hw.motion').at(-1)).toMatchObject({ enabled: true, speed: 0.25 });
+      await expect(page.locator('#mode-badge')).toHaveText('Hardware');
+
+      // Leave the motors off for the next test.
+      await page.locator('#btn-stop').click();
+      await expect.poll(() => ofType(frames.received, 'hw.motion').at(-1)?.enabled).toBe(false);
+
+      // ---- 9. no page errors ------------------------------------------------
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+      fake?.stop();
+    }
+  });
+}

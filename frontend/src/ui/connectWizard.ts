@@ -5,7 +5,11 @@
  * Two parts:
  * - `ConnectWizard`: the state machine. It talks to the backend only through
  *   the WebSocket client (`hw.ports.list`, `hw.connect`, `hw.map`,
- *   `hw.disconnect`, `hw.stop`) and is unit-tested with a fake client.
+ *   `hw.disconnect`, `hw.stop`; in step ④ `session.set_mode`, `hw.enable`,
+ *   `hw.disable`, `hw.jog`, `hw.set_zero`) and is unit-tested with a fake client.
+ * - Step ④ hands over to the app shell through backend events only: the
+ *   `session.mode` and `hw.motion` replies reach every listener of the client,
+ *   so the shell sees hardware mode and enabled motors like any other change.
  * - `ConnectWizardView`: a modal dialog that renders that state. A modal
  *   makes the rest of the page inert, so the dialog has its **own STOP
  *   button** whenever a device is connected (SAFETY.md rule 10).
@@ -14,7 +18,9 @@
  * `hint` is shown as a guess, and nothing depends on it.
  */
 import {
+  ArrowLeftRight,
   Cable,
+  Check,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -22,17 +28,32 @@ import {
   CircleHelp,
   Cpu,
   createElement,
+  Crosshair,
   Eye,
   FlaskConical,
-  Lock,
+  Minus,
   OctagonX,
+  Plus,
+  Power,
+  PowerOff,
   RefreshCw,
+  ShieldAlert,
+  TriangleAlert,
   Unplug,
   Usb,
   X,
   type IconNode,
 } from 'lucide';
-import type { DisplayUnit, HwDevice, HwStatus, JointJson, JointMapping, PortEntry } from '../api/messages';
+import type {
+  DisplayUnit,
+  HwDevice,
+  HwStatus,
+  JointJson,
+  JointMapping,
+  Mode,
+  PortEntry,
+  StateMessage,
+} from '../api/messages';
 import { WsRequestError, type WsClient } from '../api/ws';
 import { displayUnit } from '../robots/description';
 import './connectWizard.css';
@@ -66,6 +87,79 @@ export interface WizardError {
   code: string;
   message: string;
   hint?: string;
+  /** What the backend said, for the curious and for bug reports. */
+  details?: string[];
+}
+
+/** One jog step: 5° for a revolute joint, 5 mm for a prismatic one (SI). */
+export const JOG_ANGLE = (5 * Math.PI) / 180;
+export const JOG_LENGTH = 0.005;
+/** A jog counts as finished once the measured position is this close to its target (SI). */
+const SETTLE_ANGLE = (0.25 * Math.PI) / 180;
+const SETTLE_LENGTH = 0.00025;
+/** After this long the result is shown even if the target wasn't reached. */
+export const SETTLE_TIMEOUT_MS = 3000;
+
+/** The last jog of a joint in step ④. Positions are SI and measured. */
+export interface JogResult {
+  delta: number;
+  /** Measured just before the jog. */
+  before: number;
+  /** The commanded position after the jog. */
+  target: number;
+  /** The measured position reached the target (or stopped trying). */
+  settled: boolean;
+}
+
+/** One mapped joint in step ④. */
+export interface TestRow {
+  joint: string;
+  label: string;
+  unit: DisplayUnit;
+  prismatic: boolean;
+  direction: 1 | -1;
+  jog: JogResult | null;
+  /** The user saw it move the right way. */
+  checked: boolean;
+  /** What just happened on this row, in plain words. */
+  note: string | null;
+  error: WizardError | null;
+  /** Set zero was asked for with the motors on: offer to turn them off. */
+  zeroNeedsOff: boolean;
+}
+
+export type TestBusy = 'motors-on' | 'motors-off' | 'jog' | 'flip' | 'zero' | 'finish';
+
+export interface TestState {
+  /** The session's mode, from `session.mode` and `state`. */
+  mode: Mode;
+  /** The motors are enabled (`hw.motion`, `state`). */
+  enabled: boolean;
+  /** Measured joint positions in `joints` order (SI), from `state` in hardware mode. */
+  measured: number[] | null;
+  rows: TestRow[];
+  busy: null | TestBusy;
+  error: WizardError | null;
+  /** Something that happened without the user asking, e.g. STOP turned the motors off. */
+  notice: string | null;
+  /** The latest result, read out by screen readers. */
+  announce: string;
+  /** Skip tests was pressed: the warning and its confirm button are shown. */
+  confirmSkip: boolean;
+}
+
+function initialTest(): TestState {
+  return {
+    mode: 'simulation',
+    enabled: false,
+    measured: null,
+    rows: [],
+    busy: null,
+    error: null,
+    notice: null,
+    announce: '',
+    confirmSkip: false,
+  };
 }
 
 /** One joint in step ③. Values are SI (rad or m); the view converts for display. */
@@ -107,6 +201,8 @@ export interface WizardState {
   rows: MapRow[];
   /** The mapping the backend holds for this tab (`hw.mapping`). */
   mapped: JointMapping[];
+  /** Step ④: test and enable. */
+  test: TestState;
 }
 
 type Listener = (state: Readonly<WizardState>) => void;
@@ -115,6 +211,8 @@ export class ConnectWizard {
   private s: WizardState;
   private readonly listeners = new Set<Listener>();
   private readonly unsubscribe: (() => void)[];
+  /** Per joint: shows a jog's result if the target is never reached. */
+  private readonly settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly client: WizardClient) {
     this.s = {
@@ -134,6 +232,7 @@ export class ConnectWizard {
       joints: [],
       rows: [],
       mapped: [],
+      test: initialTest(),
     };
     this.unsubscribe = [
       client.on('hw.device', (msg) => this.onDevice(msg)),
@@ -144,7 +243,11 @@ export class ConnectWizard {
         this.patch({ mapped: msg.joints });
         // Follow changes made elsewhere, but never overwrite rows the user is editing or saving.
         if (this.s.step !== 'map' && this.s.busy !== 'mapping') this.patch({ rows: this.buildRows() });
+        this.patchTest({ rows: this.buildTestRows() });
       }),
+      client.on('session.mode', (msg) => this.onMode(msg.mode)),
+      client.on('hw.motion', (msg) => this.onMotion(msg.enabled)),
+      client.on('state', (msg) => this.onState(msg)),
     ];
   }
 
@@ -160,6 +263,7 @@ export class ConnectWizard {
 
   dispose(): void {
     for (const off of this.unsubscribe) off();
+    this.clearSettleTimers();
     this.listeners.clear();
   }
 
@@ -170,6 +274,7 @@ export class ConnectWizard {
    */
   reset(): void {
     const hadDevice = this.s.device !== null;
+    this.clearSettleTimers();
     this.patch({
       device: null,
       devices: [],
@@ -177,6 +282,8 @@ export class ConnectWizard {
       mapped: [],
       rows: [],
       busy: null,
+      // A new session starts in simulation mode with the motors off (rule 1).
+      test: initialTest(),
       step: 'port',
       notice: hadDevice ? 'The connection to the backend restarted. Pick your device again.' : this.s.notice,
     });
@@ -205,6 +312,7 @@ export class ConnectWizard {
   setJoints(joints: readonly JointJson[]): void {
     this.patch({ joints: [...joints] });
     this.patch({ rows: this.buildRows() });
+    this.patchTest({ rows: this.buildTestRows(), measured: null });
   }
 
   canGoTo(step: WizardStep): boolean {
@@ -220,8 +328,11 @@ export class ConnectWizard {
   }
 
   goTo(step: WizardStep): void {
-    if (!this.canGoTo(step) || this.s.busy) return;
+    if (!this.canGoTo(step) || this.s.busy || this.s.test.busy) return;
     if (step === 'map' && this.s.rows.length === 0) this.patch({ rows: this.buildRows() });
+    // A mapping change needs the motors off (hw.map is refused while enabled).
+    if (this.s.step === 'test' && step !== 'test' && this.s.test.enabled) void this.motorsOff();
+    if (step === 'test') this.patchTest({ rows: this.buildTestRows(), error: null, confirmSkip: false });
     this.patch({ step, error: null });
   }
 
@@ -240,7 +351,8 @@ export class ConnectWizard {
         if (await this.saveMapping()) this.goTo('test');
         return;
       case 'test':
-        this.close();
+        if (this.allChecked()) await this.finish();
+        else await this.done();
     }
   }
 
@@ -428,6 +540,351 @@ export class ConnectWizard {
     return Array.from({ length: channelCount(this.s.device) }, (_, i) => i);
   }
 
+  // ---- step ④: test and enable -------------------------------------------
+
+  /** Every mapped joint has been jogged and the user saw it move the right way. */
+  allChecked(): boolean {
+    const rows = this.s.test.rows;
+    return rows.length > 0 && rows.every((r) => r.checked);
+  }
+
+  /** "Turn on motors for testing": hardware mode (if needed), then `hw.enable`. */
+  async motorsOn(): Promise<boolean> {
+    if (this.s.busy || this.s.test.busy) return false;
+    this.patchTest({ busy: 'motors-on', error: null, notice: null, confirmSkip: false });
+    try {
+      await this.enable();
+      this.patchTest({ announce: 'Motors on at 25 % speed. Jog each joint to test it.' });
+      return true;
+    } catch (err) {
+      this.patchTest({ error: plainError(err, 'enable') });
+      return false;
+    } finally {
+      this.patchTest({ busy: null });
+    }
+  }
+
+  /** `hw.disable`. The joints stay mapped. */
+  async motorsOff(): Promise<boolean> {
+    if (this.s.test.busy) return false;
+    this.patchTest({ busy: 'motors-off', error: null, notice: null });
+    try {
+      await this.disable();
+      this.patchTest({
+        rows: this.s.test.rows.map((r) => (r.zeroNeedsOff ? { ...r, zeroNeedsOff: false, error: null } : r)),
+        announce: 'Motors off.',
+      });
+      return true;
+    } catch (err) {
+      this.patchTest({ error: plainError(err, 'disable') });
+      return false;
+    } finally {
+      this.patchTest({ busy: null });
+    }
+  }
+
+  /** Move one joint by 5° (or 5 mm) up (`+1`) or down (`-1`). Motors on only. */
+  async jog(joint: string, sign: 1 | -1): Promise<boolean> {
+    const row = this.testRow(joint);
+    const i = this.jointIndex(joint);
+    if (!row || i < 0 || this.s.busy || this.s.test.busy || !this.s.test.enabled) return false;
+    const delta = sign * (row.prismatic ? JOG_LENGTH : JOG_ANGLE);
+    const known = this.s.test.measured?.[i];
+    const before = known ?? 0;
+    this.clearSettleTimer(joint);
+    this.setTestRow(joint, {
+      jog: { delta, before, target: before + delta, settled: false },
+      note: null,
+      error: null,
+      zeroNeedsOff: false,
+    });
+    this.patchTest({ busy: 'jog', error: null, notice: null });
+    try {
+      const reply = await this.client.request({ type: 'hw.jog', joint, delta });
+      const from = known ?? reply.q[i] ?? before; // no reading yet: the reply's is the closest
+      const target = reply.q_cmd[i] ?? from + delta;
+      this.setTestRow(joint, { jog: { delta, before: from, target, settled: false } });
+      this.onState(reply);
+      if (!this.testRow(joint)?.jog?.settled) {
+        this.settleTimers.set(
+          joint,
+          setTimeout(() => this.settle(joint), SETTLE_TIMEOUT_MS),
+        );
+      }
+      return true;
+    } catch (err) {
+      this.setTestRow(joint, { jog: null, error: plainError(err, 'jog') });
+      return false;
+    } finally {
+      this.patchTest({ busy: null });
+    }
+  }
+
+  /** "Yes": the joint moved the right way. */
+  confirm(joint: string): void {
+    const row = this.testRow(joint);
+    if (!row?.jog) return;
+    this.setTestRow(joint, { checked: true, note: null, error: null });
+    const left = this.s.test.rows.filter((r) => !r.checked).length;
+    this.patchTest({
+      announce:
+        `${row.label} checked. ` +
+        (left === 0 ? 'Every joint is checked: you can enable the motors.' : `${left} to go.`),
+    });
+  }
+
+  /**
+   * "No, flip it": motors off, then the same mapping with the direction reversed
+   * (`hw.map` is refused while enabled). The motors stay off until the user turns them on again.
+   */
+  async flip(joint: string): Promise<boolean> {
+    const entry = this.s.mapped.find((m) => m.joint === joint);
+    const row = this.testRow(joint);
+    if (!entry || !row || this.s.busy || this.s.test.busy) return false;
+    this.clearSettleTimer(joint);
+    this.patchTest({ busy: 'flip', error: null, notice: null, confirmSkip: false });
+    try {
+      if (this.s.test.enabled) await this.disable();
+      const reply = await this.client.request({
+        type: 'hw.map',
+        joint,
+        device: entry.device,
+        channel: entry.channel,
+        gear_ratio: entry.gear_ratio,
+        direction: entry.direction === 1 ? -1 : 1,
+        zero_offset: entry.zero_offset,
+      });
+      this.patch({ mapped: reply.joints });
+      const note = `Direction flipped for ${row.label}. Turn the motors on again, then jog it to check.`;
+      this.patchTest({ rows: this.buildTestRows(), announce: note });
+      this.setTestRow(joint, { jog: null, checked: false, note, error: null });
+      return true;
+    } catch (err) {
+      this.setTestRow(joint, { error: plainError(err, 'flip') });
+      return false;
+    } finally {
+      this.patchTest({ busy: null });
+    }
+  }
+
+  /**
+   * "Set zero here": the joint reads 0 at its current position (`hw.set_zero`).
+   * Motors off only (SAFETY.md rule 8): with them on, nothing is sent and the row
+   * offers to turn them off.
+   */
+  async setZero(joint: string): Promise<boolean> {
+    const row = this.testRow(joint);
+    if (!row || this.s.busy || this.s.test.busy) return false;
+    if (this.s.test.enabled) {
+      this.setTestRow(joint, { error: ZERO_NEEDS_OFF, zeroNeedsOff: true, note: null });
+      this.patchTest({ announce: ZERO_NEEDS_OFF.message });
+      return false;
+    }
+    this.clearSettleTimer(joint);
+    this.patchTest({ busy: 'zero', error: null, notice: null });
+    try {
+      const reply = await this.client.request({ type: 'hw.set_zero', joint });
+      const note = `Zero set: ${row.label} reads ${formatValue(reply.value, row.unit)} at this position.`;
+      this.setTestRow(joint, { jog: null, note, error: null, zeroNeedsOff: false });
+      this.patchTest({ announce: note });
+      return true;
+    } catch (err) {
+      const e = plainError(err, 'zero');
+      this.setTestRow(joint, { error: e, zeroNeedsOff: e.code === 'HW_NOT_READY' && this.s.test.enabled });
+      return false;
+    } finally {
+      this.patchTest({ busy: null });
+    }
+  }
+
+  /** "Skip tests": show the warning first. */
+  skipTests(): void {
+    this.patchTest({ confirmSkip: true });
+  }
+
+  cancelSkip(): void {
+    this.patchTest({ confirmSkip: false });
+  }
+
+  /**
+   * "Enable motors": hardware mode, `hw.enable` (the same reply if the motors are
+   * already on), then close. The shell sees `session.mode` and `hw.motion` itself.
+   */
+  async finish(): Promise<boolean> {
+    if (this.s.busy || this.s.test.busy) return false;
+    this.patchTest({ busy: 'finish', error: null, notice: null });
+    try {
+      await this.enable();
+      this.patchTest({ confirmSkip: false });
+      this.close();
+      return true;
+    } catch (err) {
+      this.patchTest({ error: plainError(err, 'enable') });
+      return false;
+    } finally {
+      this.patchTest({ busy: null });
+    }
+  }
+
+  /** "Done" before every joint is checked: close, with the motors off. */
+  async done(): Promise<void> {
+    if (this.s.test.enabled && !(await this.motorsOff())) return;
+    this.close();
+  }
+
+  private async enable(): Promise<void> {
+    if (this.s.test.mode !== 'hardware') {
+      const reply = await this.client.request({ type: 'session.set_mode', mode: 'hardware' });
+      this.onMode(reply.mode);
+    }
+    const motion = await this.client.request({ type: 'hw.enable' });
+    this.patchTest({ enabled: motion.enabled });
+  }
+
+  private async disable(): Promise<void> {
+    const motion = await this.client.request({ type: 'hw.disable' });
+    this.patchTest({ enabled: motion.enabled });
+  }
+
+  private onMode(mode: Mode): void {
+    if (mode === this.s.test.mode) return;
+    this.patchTest({ mode, ...(mode === 'simulation' ? { enabled: false, measured: null } : {}) });
+  }
+
+  /** `hw.motion`: also pushed when motion ends without being asked (STOP, a fault...). */
+  private onMotion(enabled: boolean): void {
+    const t = this.s.test;
+    if (enabled === t.enabled) return;
+    this.patchTest({ enabled, ...(!enabled && !turningOff(t) ? { notice: this.offNotice() } : {}) });
+  }
+
+  /**
+   * The `state` stream (30 Hz in hardware mode). It only notifies listeners when
+   * something step ④ shows has changed, so the dialog isn't redrawn 30 times a second.
+   */
+  private onState(msg: StateMessage): void {
+    const t = this.s.test;
+    const hardware = msg.mode === 'hardware';
+    const measured = !hardware ? null : msg.source === 'hardware' ? [...msg.q] : t.measured;
+    const settled: string[] = [];
+    const rows = t.rows.map((r) => {
+      const q = measured?.[this.jointIndex(r.joint)];
+      if (!r.jog || r.jog.settled || q === undefined) return r;
+      if (Math.abs(q - r.jog.target) > (r.prismatic ? SETTLE_LENGTH : SETTLE_ANGLE)) return r;
+      settled.push(r.joint);
+      return { ...r, jog: { ...r.jog, settled: true } };
+    });
+    const next: TestState = { ...t, mode: msg.mode, enabled: hardware && msg.enabled === true, measured, rows };
+    if (
+      settled.length === 0 &&
+      next.enabled === t.enabled &&
+      next.mode === t.mode &&
+      this.shown(next) === this.shown(t)
+    ) {
+      this.s = { ...this.s, test: next }; // nothing step ④ shows has changed: no redraw
+      return;
+    }
+    for (const joint of settled) this.clearSettleTimer(joint);
+    if (settled.length > 0) {
+      next.announce = next.rows
+        .filter((r) => settled.includes(r.joint))
+        .map((r) => this.jogWords(r, measured))
+        .join(' ');
+    }
+    if (t.enabled && !next.enabled && !turningOff(t)) next.notice = this.offNotice();
+    this.patch({ test: next });
+  }
+
+  private offNotice(): string | null {
+    return this.s.step === 'test'
+      ? 'The motors turned off (STOP, a fault or a mode change). Turn them on again to keep testing.'
+      : null;
+  }
+
+  /** The measured positions as step ④ shows them (0.1 of a display unit), while it is shown. */
+  private shown(t: TestState): string {
+    if (!t.measured || !this.s.open || this.s.step !== 'test') return '';
+    return t.rows
+      .map((r) => {
+        const q = t.measured?.[this.jointIndex(r.joint)];
+        return q === undefined ? '-' : formatValue(q, r.unit);
+      })
+      .join('|');
+  }
+
+  /** The timeout ran out: show what the joint did, even though it didn't reach the target. */
+  private settle(joint: string): void {
+    this.settleTimers.delete(joint);
+    const row = this.testRow(joint);
+    if (!row?.jog || row.jog.settled) return;
+    const done = { ...row, jog: { ...row.jog, settled: true } };
+    this.setTestRow(joint, { jog: done.jog });
+    this.patchTest({ announce: `${this.jogWords(done, this.s.test.measured)} It didn't reach its target.` });
+  }
+
+  private jogWords(row: TestRow, measured: number[] | null): string {
+    const jog = row.jog;
+    const now = measured?.[this.jointIndex(row.joint)];
+    if (!jog || now === undefined) return '';
+    return (
+      `${row.label} moved ${formatValue(now - jog.before, row.unit, true)}, ` +
+      `from ${formatValue(jog.before, row.unit)} to ${formatValue(now, row.unit)}. Did it move the right way?`
+    );
+  }
+
+  private clearSettleTimer(joint: string): void {
+    const timer = this.settleTimers.get(joint);
+    if (timer !== undefined) clearTimeout(timer);
+    this.settleTimers.delete(joint);
+  }
+
+  private clearSettleTimers(): void {
+    for (const timer of this.settleTimers.values()) clearTimeout(timer);
+    this.settleTimers.clear();
+  }
+
+  private jointIndex(joint: string): number {
+    return this.s.joints.findIndex((j) => j.name === joint);
+  }
+
+  private testRow(joint: string): TestRow | undefined {
+    return this.s.test.rows.find((r) => r.joint === joint);
+  }
+
+  private setTestRow(joint: string, change: Partial<TestRow>): void {
+    this.patchTest({ rows: this.s.test.rows.map((r) => (r.joint === joint ? { ...r, ...change } : r)) });
+  }
+
+  /** One row per mapped joint, in joint order; a row keeps its results while its direction is unchanged. */
+  private buildTestRows(): TestRow[] {
+    const old = new Map(this.s.test.rows.map((r) => [r.joint, r]));
+    const mapped = new Map(this.s.mapped.map((m) => [m.joint, m]));
+    return this.s.joints.flatMap((j): TestRow[] => {
+      const m = mapped.get(j.name);
+      if (!m) return [];
+      const was = old.get(j.name);
+      if (was && was.direction === m.direction) return [was];
+      return [
+        {
+          joint: j.name,
+          label: j.label || j.name,
+          unit: displayUnit(j),
+          prismatic: j.type === 'prismatic',
+          direction: m.direction,
+          jog: null,
+          checked: false,
+          note: null,
+          error: null,
+          zeroNeedsOff: false,
+        },
+      ];
+    });
+  }
+
+  private patchTest(change: Partial<TestState>): void {
+    this.patch({ test: { ...this.s.test, ...change } });
+  }
+
   // ---- internals ---------------------------------------------------------
 
   private async mapOne(row: MapRow, msg: Parameters<WizardClient['request']>[0] & { type: 'hw.map' }): Promise<void> {
@@ -519,10 +976,12 @@ export class ConnectWizard {
     if (current?.device !== msg.device) return;
     if (msg.status === 'disconnected') {
       const why = msg.reason ? `: ${msg.reason}` : '';
+      this.clearSettleTimers();
       this.patch({
         device: null,
         link: null,
         rows: [],
+        test: { ...initialTest(), mode: this.s.test.mode },
         step: 'port',
         notice: `${deviceName(current)} was disconnected${why}.`,
       });
@@ -588,12 +1047,83 @@ function toWizardError(err: unknown): WizardError {
       code: err.code,
       message: err.message,
       ...(err.hint ? { hint: err.hint } : {}),
+      ...(err.details?.length ? { details: err.details } : {}),
     };
   }
   return {
     code: 'ERROR',
     message: err instanceof Error ? err.message : String(err),
   };
+}
+
+type TestAction = 'enable' | 'disable' | 'jog' | 'flip' | 'zero';
+
+/** Step ④ is turning the motors off itself, so their going off is no surprise. */
+function turningOff(t: TestState): boolean {
+  return t.busy === 'motors-off' || t.busy === 'flip';
+}
+
+const ZERO_NEEDS_OFF: WizardError = {
+  code: 'HW_NOT_READY',
+  message: 'A zero can only be set with the motors off.',
+  hint: 'Turn the motors off, then press Set zero here again.',
+};
+
+/** Plain words first; what the backend said goes in the details (UI_DESIGN.md: beginner-first). */
+function plainError(err: unknown, action: TestAction): WizardError {
+  const e = toWizardError(err);
+  const words = (message: string, hint?: string): WizardError => ({
+    code: e.code,
+    message,
+    ...(hint ? { hint } : {}),
+    details: [e.message, ...(e.details ?? [])],
+  });
+  switch (e.code) {
+    case 'HW_NOT_READY':
+      if (action === 'enable')
+        return words(
+          "The motors can't be turned on yet.",
+          'Every joint needs a channel, and a position reading inside its limits. The details say what is missing.',
+        );
+      if (action === 'jog') return words("The joint can't move: the motors are off.", 'Turn the motors on first.');
+      if (action === 'zero') return words(ZERO_NEEDS_OFF.message, ZERO_NEEDS_OFF.hint);
+      return words("That isn't possible right now.");
+    case 'HW_FAULT':
+      return words(
+        'The board reports a fault, so the motors stay off.',
+        'Close this window, check the robot, then press Clear fault in the red banner and try again.',
+      );
+    case 'HW_BUSY':
+      return words(
+        'Another window or tab controls this device.',
+        'Test it from that tab. You can still press STOP here.',
+      );
+    case 'HW_NOT_CONNECTED':
+      return words("The device isn't connected anymore.", 'Go back to step 1 and connect it again.');
+    case 'OUT_OF_LIMITS':
+      return action === 'zero'
+        ? words("That zero is outside the joint's limits.")
+        : words('That move would go past the joint limit, so nothing moved.', 'Jog the other way.');
+    case 'COLLISION':
+      return words('That move would make the robot hit itself or the floor, so nothing moved.', 'Jog the other way.');
+    case 'HW_TIMEOUT':
+      return words("The board didn't answer in time.", 'Check the cable and the link, then try again.');
+    case 'DISCONNECTED':
+      return words('The connection to the backend was lost.', 'Wait for it to reconnect, then try again.');
+    default:
+      return e;
+  }
+}
+
+/** An SI value in its display unit: `5.0°`, `+5.0°` (`signed`), `12.5 mm`. */
+export function formatValue(si: number, unit: DisplayUnit, signed = false): string {
+  const digits = unit === 'rad' ? 3 : unit === 'm' ? 4 : 1;
+  const v = si / UNIT[unit].scale;
+  const rounded = Number(v.toFixed(digits));
+  const text = (rounded === 0 ? 0 : rounded).toFixed(digits); // never "-0.0"
+  const sign = signed && rounded > 0 ? '+' : '';
+  const symbol = UNIT[unit].symbol;
+  return `${sign}${text.replace('-', '−')}${symbol === '°' ? '°' : ` ${symbol}`}`;
 }
 
 // ===========================================================================
@@ -653,6 +1183,9 @@ export class ConnectWizardView {
   private lastFocus = '';
   /** Which <details> are open, so a re-render keeps them open. */
   private readonly openDetails = new Set<string>();
+  /** Step ④'s results for screen readers. It is never redrawn, so each new text is read once. */
+  private readonly live = h('p', { id: 'cw-live', class: 'cw-sr', role: 'status', 'aria-live': 'polite' });
+  private shownConfirmSkip = false;
 
   constructor(
     private readonly wizard: ConnectWizard,
@@ -677,6 +1210,7 @@ export class ConnectWizardView {
       },
       true, // toggle doesn't bubble
     );
+    this.dialog.append(this.live);
     parent.append(this.dialog);
     wizard.subscribe(() => this.schedule());
     this.render();
@@ -697,19 +1231,43 @@ export class ConnectWizardView {
     const inside = active instanceof HTMLElement && this.dialog.contains(active) && active !== this.dialog;
     const focusId = inside ? active.id : this.lastFocus;
 
-    this.dialog.replaceChildren(this.header(s), this.stepper(s), this.alerts(s), this.body(s), this.footer(s));
-    this.dialog.setAttribute('aria-busy', String(s.busy !== null));
+    for (const child of [...this.dialog.childNodes]) if (child !== this.live) child.remove();
+    this.live.before(this.header(s), this.stepper(s), this.alerts(s), this.body(s), this.footer(s));
+    this.dialog.setAttribute('aria-busy', String(s.busy !== null || s.test.busy !== null));
+    const announce = s.step === 'test' ? s.test.announce : '';
+    if (this.live.textContent !== announce) this.live.textContent = announce;
 
     if (s.open && !this.dialog.open) this.dialog.showModal();
     if (!s.open && this.dialog.open) this.dialog.close();
     if (!this.dialog.open) return;
-    const target = focusId ? document.getElementById(focusId) : null;
+    // Skip tests: the warning gets focus on its safe choice.
+    const skipShown = s.step === 'test' && s.test.confirmSkip && !this.shownConfirmSkip;
+    this.shownConfirmSkip = s.step === 'test' && s.test.confirmSkip;
+    const wanted = skipShown ? 'cw-skip-cancel' : focusId;
+    const found = wanted ? document.getElementById(wanted) : null;
+    const target = found && this.dialog.contains(found) ? found : this.fallbackFocus(wanted, s);
     if (target && this.dialog.contains(target) && !target.matches(':disabled')) target.focus();
     else if (!this.dialog.contains(document.activeElement) || document.activeElement === this.dialog) {
       // The focused control is gone (e.g. a new step): start at the primary action.
       const next = document.getElementById('cw-next');
       if (next && !next.matches(':disabled')) next.focus();
     }
+  }
+
+  /** Where focus goes when the focused control went away, so keyboard users keep their place in step ④. */
+  private fallbackFocus(id: string, s: Readonly<WizardState>): HTMLElement | null {
+    const byId = (x: string): HTMLElement | null => document.getElementById(x);
+    const m = /^cw-(yes|no|zero-off)-(.+)$/.exec(id);
+    if (m) {
+      const [, kind, row] = m;
+      if (kind === 'no') return byId('cw-motors'); // flipped: the motors are off, turn them on again
+      if (kind === 'zero-off') return byId(`cw-zero-${row}`); // motors off: now set the zero
+      const next = s.test.rows.find((r) => !r.checked);
+      return next ? byId(`cw-jog-plus-${domId(next.joint)}`) : byId('cw-next');
+    }
+    if (id === 'cw-skip-cancel' || id === 'cw-skip-confirm') return byId('cw-skip');
+    if (id === 'cw-skip') return byId('cw-skip-cancel');
+    return null;
   }
 
   private details(id: string, summary: Child[], ...content: Child[]): HTMLDetailsElement {
@@ -849,7 +1407,10 @@ export class ConnectWizardView {
       disconnecting: 'Disconnecting…',
     } as const;
     let primary: string;
-    let enabled = s.busy === null;
+    let enabled = s.busy === null && s.test.busy === null;
+    let primaryIcon: IconNode | null = ChevronRight;
+    // In ④ "Done" is not the main thing to do (testing is), so it is a plain button until "Enable motors".
+    const plain = s.step === 'test' && !this.wizard.allChecked();
     switch (s.step) {
       case 'port':
         if (s.device && s.choice === null) primary = `Continue with ${deviceName(s.device)}`;
@@ -865,9 +1426,24 @@ export class ConnectWizardView {
         primary = 'Save mapping';
         break;
       case 'test':
-        primary = 'Done';
+        // Every joint checked: finish by enabling. Before that, Done closes with the motors off.
+        if (this.wizard.allChecked()) {
+          primary = s.test.busy === 'finish' ? 'Enabling…' : 'Enable motors';
+          primaryIcon = Power;
+        } else {
+          primary = s.test.enabled ? 'Done, motors off' : 'Done';
+          primaryIcon = null;
+        }
+        enabled &&= s.device?.control !== 'other' || !this.wizard.allChecked();
     }
     const label = s.busy && s.busy !== 'ports' ? busyLabel[s.busy] : primary;
+    const spinning = (s.busy !== null && s.busy !== 'ports') || s.test.busy === 'finish';
+    const skip =
+      s.step === 'test' &&
+      s.test.rows.length > 0 &&
+      !this.wizard.allChecked() &&
+      !s.test.confirmSkip &&
+      s.device?.control !== 'other';
     return h(
       'footer',
       { class: 'cw-footer' },
@@ -878,13 +1454,25 @@ export class ConnectWizardView {
             id: 'cw-back',
             type: 'button',
             class: 'cw-button',
-            disabled: s.busy !== null,
+            disabled: s.busy !== null || s.test.busy !== null,
             onclick: () => this.wizard.back(),
           },
           icon(ChevronLeft),
           'Back',
         ),
       h('span', { class: 'cw-spacer' }),
+      skip &&
+        h(
+          'button',
+          {
+            id: 'cw-skip',
+            type: 'button',
+            class: 'cw-button',
+            disabled: s.test.busy !== null,
+            onclick: () => this.wizard.skipTests(),
+          },
+          'Skip tests',
+        ),
       s.step === 'identify' &&
         s.device?.control !== 'other' &&
         h(
@@ -904,14 +1492,15 @@ export class ConnectWizardView {
         {
           id: 'cw-next',
           type: 'button',
-          class: 'cw-button cw-button-primary',
+          class: plain ? 'cw-button' : 'cw-button cw-button-primary',
           disabled: !enabled,
-          'aria-busy': s.busy !== null && s.busy !== 'ports' ? 'true' : null,
+          'aria-busy': spinning ? 'true' : null,
           onclick: () => void this.wizard.next(),
         },
-        s.busy && s.busy !== 'ports' ? h('span', { class: 'cw-spinner', 'aria-hidden': 'true' }) : null,
+        spinning ? h('span', { class: 'cw-spinner', 'aria-hidden': 'true' }) : null,
+        !spinning && primaryIcon === Power ? icon(Power) : null,
         label,
-        s.step !== 'test' && !s.busy ? icon(ChevronRight) : null,
+        !spinning && primaryIcon === ChevronRight ? icon(ChevronRight) : null,
       ),
     );
   }
@@ -1493,64 +2082,355 @@ export class ConnectWizardView {
   // ---- ④ test --------------------------------------------------------------
 
   private testStep(s: Readonly<WizardState>): Node[] {
+    const t = s.test;
     const d = s.device;
-    const mapped = s.mapped.filter((m) => m.device === d?.device).length;
-    return [
+    const watching = d?.control === 'other';
+    const out: Node[] = [
       h(
-        'div',
-        { class: 'cw-phase' },
-        h('span', { class: 'cw-badge cw-badge-phase' }, icon(Lock, 14), 'Arrives in Phase 3'),
-        h(
-          'p',
-          { class: 'cw-lead' },
-          "Next you'll nudge each channel a little to check it turns the right way, then press Enable motors. " +
-            'Moving real motors arrives in Phase 3.',
-        ),
-        h(
-          'p',
-          { class: 'cw-muted' },
-          'Everything else works now: watch the link and telemetry, see faults, and press STOP.',
-        ),
-      ),
-      h(
-        'ul',
-        { class: 'cw-checklist' },
-        d && h('li', {}, icon(CircleCheck), `Connected to ${deviceName(d)} (${deviceWhere(d)})`),
-        h(
-          'li',
-          { class: mapped ? '' : 'cw-muted' },
-          icon(mapped ? CircleCheck : CircleHelp),
-          mapped ? `${mapped} of ${s.joints.length} joints mapped` : 'No joints mapped yet',
-        ),
+        'p',
+        { class: 'cw-lead' },
+        "Let's check each motor turns the right way. Keep hands clear. Each test moves a joint by 5° at slow speed.",
       ),
       h(
         'div',
-        { class: 'cw-phase-actions' },
+        { class: 'cw-callout cw-callout-warn' },
+        icon(ShieldAlert),
         h(
-          'button',
-          {
-            id: 'cw-test',
-            type: 'button',
-            class: 'cw-button',
-            disabled: true,
-            title: 'Arrives in Phase 3',
-          },
-          'Test each channel',
-        ),
-        h(
-          'button',
-          {
-            id: 'cw-enable',
-            type: 'button',
-            class: 'cw-button',
-            disabled: true,
-            title: 'Arrives in Phase 3',
-          },
-          'Enable motors',
+          'p',
+          {},
+          'Keep a physical emergency stop (E-stop) within reach: it is recommended. ',
+          h('strong', {}, 'STOP'),
+          ' at the top of this window, or the ',
+          h('kbd', {}, 'Space'),
+          ' key, always stops every motor.',
         ),
       ),
     ];
+    if (watching) {
+      out.push(
+        h(
+          'div',
+          { class: 'cw-callout cw-callout-info' },
+          icon(Eye),
+          h('p', {}, 'Watching only: another window or tab controls this board, so testing happens there.'),
+        ),
+      );
+    }
+    if (t.rows.length === 0) {
+      out.push(
+        h(
+          'p',
+          { class: 'cw-empty' },
+          s.joints.length === 0
+            ? 'Load a robot, map its joints to channels, then test them here.'
+            : 'No joints are mapped yet. Go back to map them to channels, then test them here.',
+        ),
+      );
+      return out;
+    }
+    out.push(this.motorsCard(s, watching));
+    if (t.notice) {
+      out.push(h('div', { class: 'cw-callout cw-callout-info', role: 'status' }, icon(PowerOff), h('p', {}, t.notice)));
+    }
+    if (t.error) out.push(errorCallout(t.error));
+    out.push(
+      h(
+        'section',
+        { class: 'cw-section', 'aria-labelledby': 'cw-joints-title' },
+        h('h3', { id: 'cw-joints-title' }, 'Test each joint'),
+        ...t.rows.map((row) => this.jogRow(s, row, watching)),
+      ),
+    );
+    const left = t.rows.filter((r) => !r.checked).length;
+    if (t.confirmSkip) {
+      out.push(
+        h(
+          'div',
+          { class: 'cw-callout cw-callout-warn', role: 'alert' },
+          icon(TriangleAlert),
+          h(
+            'div',
+            { class: 'cw-grow' },
+            h('p', {}, h('strong', {}, 'Enable without testing?')),
+            h(
+              'p',
+              {},
+              `${left === 1 ? 'One joint is' : `${left} joints are`} not checked. A motor that turns the wrong way ` +
+                'moves the robot away from where the screen shows it, and it can hit something.',
+            ),
+            h(
+              'div',
+              { class: 'cw-actions' },
+              h(
+                'button',
+                {
+                  id: 'cw-skip-cancel',
+                  type: 'button',
+                  class: 'cw-button',
+                  disabled: t.busy !== null,
+                  onclick: () => this.wizard.cancelSkip(),
+                },
+                'Keep testing',
+              ),
+              h(
+                'button',
+                {
+                  id: 'cw-skip-confirm',
+                  type: 'button',
+                  class: 'cw-button cw-button-danger',
+                  disabled: t.busy !== null || watching,
+                  onclick: () => void this.wizard.finish(),
+                },
+                icon(Power),
+                'Enable without testing',
+              ),
+            ),
+          ),
+        ),
+      );
+    } else if (left > 0) {
+      out.push(
+        h(
+          'p',
+          { class: 'cw-small' },
+          `Enable motors unlocks when every joint is checked (${t.rows.length - left} of ${t.rows.length} so far).`,
+        ),
+      );
+    }
+    return out;
   }
+
+  private motorsCard(s: Readonly<WizardState>, watching: boolean): HTMLElement {
+    const t = s.test;
+    const on = t.enabled;
+    const busy = t.busy !== null || s.busy !== null;
+    const label =
+      t.busy === 'motors-on'
+        ? 'Turning on…'
+        : t.busy === 'motors-off'
+          ? 'Turning off…'
+          : on
+            ? 'Turn motors off'
+            : 'Turn on motors for testing';
+    return h(
+      'section',
+      { class: `cw-card cw-motors${on ? ' cw-motors-on' : ''}`, 'aria-labelledby': 'cw-motors-title' },
+      h('span', { class: 'cw-motors-icon' }, icon(on ? Power : PowerOff, 20)),
+      h(
+        'div',
+        { class: 'cw-grow' },
+        h('h3', { id: 'cw-motors-title', class: 'cw-motors-title' }, on ? 'Motors on' : 'Motors off'),
+        h(
+          'p',
+          { class: 'cw-small' },
+          on
+            ? 'Slow speed (25 %). Jog a joint below, and watch the real robot.'
+            : t.mode === 'hardware'
+              ? 'Nothing moves until you turn them on.'
+              : 'Nothing moves until you turn them on. This also switches the app to Hardware mode.',
+        ),
+      ),
+      h(
+        'button',
+        {
+          id: 'cw-motors',
+          type: 'button',
+          class: on ? 'cw-button' : 'cw-button cw-button-primary',
+          disabled: busy || watching,
+          'aria-busy': t.busy === 'motors-on' || t.busy === 'motors-off' ? 'true' : null,
+          onclick: () => void (on ? this.wizard.motorsOff() : this.wizard.motorsOn()),
+        },
+        t.busy === 'motors-on' || t.busy === 'motors-off'
+          ? h('span', { class: 'cw-spinner', 'aria-hidden': 'true' })
+          : icon(on ? PowerOff : Power),
+        label,
+      ),
+    );
+  }
+
+  private jogRow(s: Readonly<WizardState>, row: TestRow, watching: boolean): HTMLElement {
+    const t = s.test;
+    const id = domId(row.joint);
+    const busy = t.busy !== null || s.busy !== null || watching;
+    const step = row.prismatic ? '5 mm' : '5°';
+    const i = s.joints.findIndex((j) => j.name === row.joint);
+    const now = t.measured?.[i];
+    const jog = row.jog;
+    const moving = jog !== null && !jog.settled;
+    const jogButton = (sign: 1 | -1): HTMLElement =>
+      h(
+        'button',
+        {
+          id: `cw-jog-${sign > 0 ? 'plus' : 'minus'}-${id}`,
+          type: 'button',
+          class: 'cw-button cw-jog-button',
+          disabled: busy || !t.enabled,
+          title: t.enabled ? null : 'Turn the motors on first',
+          'aria-label': `Jog ${row.label} by ${sign > 0 ? '+' : '−'}${step}`,
+          onclick: () => void this.wizard.jog(row.joint, sign),
+        },
+        icon(sign > 0 ? Plus : Minus, 16),
+        step,
+      );
+    const value = (text: string, ddId: string): HTMLElement => h('dd', { id: ddId, class: 'cw-mono' }, text);
+    const readout = h(
+      'dl',
+      { class: 'cw-readout' },
+      h('div', {}, h('dt', {}, 'Now'), value(now === undefined ? '—' : formatValue(now, row.unit), `cw-jog-now-${id}`)),
+      h('div', {}, h('dt', {}, 'Before'), value(jog ? formatValue(jog.before, row.unit) : '—', `cw-jog-before-${id}`)),
+      h(
+        'div',
+        {},
+        h('dt', {}, 'Change'),
+        value(jog && now !== undefined ? formatValue(now - jog.before, row.unit, true) : '—', `cw-jog-change-${id}`),
+      ),
+    );
+    return h(
+      'article',
+      {
+        id: `cw-row-${id}`,
+        class: `cw-card cw-jog${row.checked ? ' cw-jog-checked' : ''}${row.error ? ' cw-jog-error' : ''}`,
+        'aria-labelledby': `cw-row-title-${id}`,
+      },
+      h(
+        'div',
+        { class: 'cw-jog-head' },
+        h(
+          'h4',
+          { id: `cw-row-title-${id}`, class: 'cw-jog-title' },
+          row.label,
+          row.label !== row.joint && h('span', { class: 'cw-mono cw-small' }, row.joint),
+        ),
+        row.direction === -1 && h('span', { class: 'cw-badge' }, 'reversed'),
+        h('span', { class: 'cw-spacer' }),
+        row.checked
+          ? h('span', { class: 'cw-badge cw-badge-you', id: `cw-checked-${id}` }, icon(CircleCheck, 14), 'Checked')
+          : h('span', { class: 'cw-badge' }, 'Not checked yet'),
+      ),
+      h(
+        'div',
+        { class: 'cw-jog-main' },
+        h(
+          'div',
+          { class: 'cw-jog-buttons', role: 'group', 'aria-label': `Jog ${row.label}` },
+          jogButton(-1),
+          jogButton(1),
+        ),
+        readout,
+        moving &&
+          h(
+            'span',
+            { class: 'cw-small cw-moving' },
+            h('span', { class: 'cw-spinner', 'aria-hidden': 'true' }),
+            'Moving…',
+          ),
+      ),
+      jog?.settled &&
+        !row.checked &&
+        h(
+          'div',
+          { class: 'cw-question', role: 'group', 'aria-labelledby': `cw-q-${id}` },
+          h(
+            'div',
+            { class: 'cw-grow' },
+            h('p', { id: `cw-q-${id}` }, h('strong', {}, 'Did it move the right way?')),
+            h(
+              'p',
+              { class: 'cw-small' },
+              `A + jog should turn it the same way the robot on screen turns when the ${row.label} value goes up.`,
+            ),
+          ),
+          h(
+            'button',
+            {
+              id: `cw-yes-${id}`,
+              type: 'button',
+              class: 'cw-button',
+              disabled: busy,
+              onclick: () => this.wizard.confirm(row.joint),
+            },
+            icon(Check),
+            'Yes',
+          ),
+          h(
+            'button',
+            {
+              id: `cw-no-${id}`,
+              type: 'button',
+              class: 'cw-button',
+              disabled: busy,
+              onclick: () => void this.wizard.flip(row.joint),
+            },
+            icon(ArrowLeftRight),
+            t.busy === 'flip' ? 'Flipping…' : 'No, flip it',
+          ),
+        ),
+      row.note && h('p', { class: 'cw-small cw-jog-note' }, icon(CircleCheck, 14), row.note),
+      row.error &&
+        errorCallout(
+          row.error,
+          row.zeroNeedsOff &&
+            h(
+              'button',
+              {
+                id: `cw-zero-off-${id}`,
+                type: 'button',
+                class: 'cw-button cw-button-small',
+                disabled: busy,
+                onclick: () => void this.wizard.motorsOff(),
+              },
+              icon(PowerOff, 16),
+              'Turn motors off',
+            ),
+        ),
+      h(
+        'div',
+        { class: 'cw-jog-zero' },
+        h(
+          'button',
+          {
+            id: `cw-zero-${id}`,
+            type: 'button',
+            class: 'cw-button cw-button-small',
+            disabled: busy,
+            'aria-describedby': `cw-zero-help-${id}`,
+            onclick: () => void this.wizard.setZero(row.joint),
+          },
+          icon(Crosshair, 16),
+          t.busy === 'zero' ? 'Setting zero…' : 'Set zero here',
+        ),
+        h(
+          'span',
+          { id: `cw-zero-help-${id}`, class: 'cw-small' },
+          `Makes this position read ${formatValue(0, row.unit)}. Only with the motors off.`,
+        ),
+      ),
+    );
+  }
+}
+
+/** An id-safe form of a joint name. */
+function domId(name: string): string {
+  return name.replace(/[^A-Za-z0-9_-]/g, '_');
+}
+
+function errorCallout(e: WizardError, action?: Child): HTMLElement {
+  return h(
+    'div',
+    { class: 'cw-callout cw-callout-danger', role: 'alert' },
+    icon(CircleAlert),
+    h(
+      'div',
+      { class: 'cw-grow' },
+      h('p', {}, e.message),
+      e.hint && h('p', { class: 'cw-muted' }, e.hint),
+      e.details &&
+        e.details.length > 0 &&
+        h('ul', { class: 'cw-small cw-details-list' }, ...e.details.map((x) => h('li', {}, x))),
+      h('p', { class: 'cw-code' }, e.code),
+      action && h('div', { class: 'cw-actions' }, action),
+    ),
+  );
 }
 
 function fact(term: string, value: string, mono = false): Node[] {

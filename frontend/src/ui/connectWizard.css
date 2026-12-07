@@ -340,10 +340,6 @@
   background: color-mix(in srgb, var(--live) 16%, transparent);
   color: var(--live);
 }
-.cw-badge-phase {
-  background: color-mix(in srgb, var(--primary) 16%, transparent);
-  color: var(--primary);
-}
 .cw-pill {
   display: inline-flex;
   align-items: center;
@@ -583,37 +579,149 @@
   padding: 12px 14px 14px 32px;
 }
 
-/* step ④ */
-.cw-phase {
-  display: grid;
-  gap: 10px;
-  justify-items: start;
-  padding: 18px;
-  border: 1px dashed color-mix(in srgb, var(--primary) 50%, var(--border));
-  border-radius: 12px;
+/* step ④: test and enable */
+.cw-callout-warn {
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
-.cw-checklist {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.cw-callout-warn > .cw-icon {
+  color: var(--warn);
 }
-.cw-checklist li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.cw kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font: 600 12px var(--font-mono);
 }
-.cw-checklist li > .cw-icon {
-  color: var(--live);
-}
-.cw-checklist li.cw-muted > .cw-icon {
-  color: var(--text-muted);
-}
-.cw-phase-actions {
+.cw-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 10px;
+}
+.cw-details-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.cw-motors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+.cw-motors-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.cw-motors-on {
+  border-color: color-mix(in srgb, var(--live) 55%, var(--border));
+}
+.cw-motors-on .cw-motors-icon {
+  background: color-mix(in srgb, var(--live) 16%, transparent);
+  color: var(--live);
+}
+.cw-motors-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.cw-jog {
+  display: grid;
+  gap: 12px;
+}
+.cw-jog-checked {
+  border-color: color-mix(in srgb, var(--live) 50%, var(--border));
+}
+.cw-jog-error {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+}
+.cw-jog-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cw-jog-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.cw-jog-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.cw-jog-buttons {
+  display: flex;
+  gap: 8px;
+}
+.cw-jog-button {
+  min-width: 84px;
+  font-variant-numeric: tabular-nums;
+}
+.cw-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+}
+.cw-readout > div {
+  display: grid;
+  gap: 2px;
+  min-width: 72px;
+}
+.cw-readout dt {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cw-readout dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.cw-moving {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cw-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.cw-jog-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cw-jog-note > .cw-icon {
+  color: var(--live);
+}
+.cw-jog-zero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 /* ---- footer and buttons ---------------------------------------------- */
@@ -662,6 +770,15 @@
 .cw-button-primary:hover:not(:disabled) {
   border-color: var(--primary);
   filter: brightness(1.08);
+}
+.cw-button-danger {
+  border-color: var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+.cw-button-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 .cw-spinner {
   width: 14px;

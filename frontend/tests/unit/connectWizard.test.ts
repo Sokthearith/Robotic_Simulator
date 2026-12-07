@@ -1,7 +1,25 @@
-import { describe, expect, it } from 'vitest';
-import type { HwDevice, HwMapping, JointJson, JointMapping, PortEntry, ServerMessage } from '../../src/api/messages';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  ErrorCode,
+  HwDevice,
+  HwMapping,
+  HwMotion,
+  JointJson,
+  JointMapping,
+  Mode,
+  PortEntry,
+  ServerMessage,
+  StateMessage,
+} from '../../src/api/messages';
 import { WsRequestError, type Outgoing } from '../../src/api/ws';
-import { ConnectWizard, deviceWhere, type WizardClient } from '../../src/ui/connectWizard';
+import {
+  ConnectWizard,
+  deviceWhere,
+  formatValue,
+  JOG_ANGLE,
+  SETTLE_TIMEOUT_MS,
+  type WizardClient,
+} from '../../src/ui/connectWizard';
 
 // ---- a fake WebSocket client: the test plays the backend ------------------
 
@@ -16,6 +34,11 @@ class FakeClient {
   answer: (msg: Outgoing) => Reply = (msg) => this.backend(msg);
   ports: PortEntry[] = [PORT_A, PORT_B];
   mapping: JointMapping[] = [];
+  // Step ④: the session's mode and motors, and the joints q1, q2, q3 (SI).
+  mode: Mode = 'simulation';
+  enabled = false;
+  q = [0, 0, 0];
+  qCmd = [0, 0, 0];
 
   readonly api: WizardClient = {
     request: (async (msg: Outgoing) => {
@@ -44,6 +67,33 @@ class FakeClient {
 
   types(): string[] {
     return this.requests.map((r) => r.type);
+  }
+
+  /** A `state` message as the backend streams it. */
+  state(): StateMessage {
+    const hw = this.mode === 'hardware';
+    return {
+      v: 1,
+      type: 'state',
+      t: 0,
+      mode: this.mode,
+      source: hw ? 'hardware' : 'simulated',
+      q: [...this.q],
+      qd: [0, 0, 0],
+      q_cmd: [...this.qCmd],
+      ee: {},
+      ...(hw ? { enabled: this.enabled, speed: 0.25 } : {}),
+    };
+  }
+
+  /** The motors reach their commanded positions; the next `state` says so. */
+  arrive(): void {
+    this.q = [...this.qCmd];
+    this.emit(this.state());
+  }
+
+  private motion(): HwMotion {
+    return { v: 1, type: 'hw.motion', enabled: this.enabled, speed: 0.25 };
   }
 
   private backend(msg: Outgoing): Reply {
@@ -82,6 +132,39 @@ class FakeClient {
           status: 'disconnected',
           reason: 'disconnected by the user',
         });
+      case 'session.set_mode':
+        this.mode = msg.mode;
+        if (msg.mode === 'simulation') this.enabled = false;
+        return { v: 1, type: 'session.mode', mode: msg.mode };
+      case 'hw.enable':
+        if (this.mode !== 'hardware') return new WsRequestError('HW_NOT_READY', 'switch to hardware mode first');
+        if (!this.enabled) this.qCmd = [...this.q]; // the command starts at the measured pose
+        this.enabled = true;
+        return this.motion();
+      case 'hw.disable':
+        this.enabled = false;
+        return this.motion();
+      case 'hw.jog': {
+        if (!this.enabled) return new WsRequestError('HW_NOT_READY', 'motors not enabled');
+        const i = ['q1', 'q2', 'q3'].indexOf(msg.joint);
+        this.qCmd[i]! += msg.delta;
+        return this.state();
+      }
+      case 'hw.set_zero': {
+        if (this.enabled) return new WsRequestError('HW_NOT_READY', 'a zero can only be set with the motors disabled');
+        const i = ['q1', 'q2', 'q3'].indexOf(msg.joint);
+        this.q[i] = this.qCmd[i] = msg.value ?? 0;
+        const m = this.mapping.find((x) => x.joint === msg.joint)!;
+        return {
+          v: 1,
+          type: 'hw.zeroed',
+          joint: msg.joint,
+          device: m.device,
+          channel: m.channel,
+          value: msg.value ?? 0,
+          actuator: 0,
+        };
+      }
       default:
         return new WsRequestError('BAD_MESSAGE', `unexpected ${msg.type}`);
     }
@@ -722,5 +805,347 @@ describe('navigation', () => {
     wizard.dispose();
     fake.emit(device('dev1'));
     expect(wizard.state.devices).toEqual([]);
+  });
+});
+
+// ---- ④ test and enable --------------------------------------------------
+
+const DEG = Math.PI / 180;
+
+/** Connected, q1..q3 mapped on channels 0..2, at step ④. */
+async function atTest(): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
+  const { wizard, fake } = await connectedWizard(3);
+  wizard.goTo('map');
+  await wizard.next(); // Save mapping → ④
+  expect(wizard.state.step).toBe('test');
+  return { wizard, fake };
+}
+
+/** At step ④ with the motors on. */
+async function motorsOn(): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
+  const { wizard, fake } = await atTest();
+  expect(await wizard.motorsOn()).toBe(true);
+  return { wizard, fake };
+}
+
+const after = (fake: FakeClient, n: number) => fake.requests.slice(n);
+const row = (wizard: ConnectWizard, joint: string) => wizard.state.test.rows.find((r) => r.joint === joint)!;
+
+describe('step ④: test and enable', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('has one row per mapped joint, in joint order, all unchecked', async () => {
+    const { wizard } = await atTest();
+    expect(wizard.state.test.rows.map((r) => [r.joint, r.label, r.unit, r.prismatic, r.checked])).toEqual([
+      ['q1', 'Q1', 'deg', false, false],
+      ['q2', 'Q2', 'deg', false, false],
+      ['q3', 'Q3', 'mm', true, false],
+    ]);
+    expect(wizard.state.test).toMatchObject({ mode: 'simulation', enabled: false, busy: null, error: null });
+    expect(wizard.allChecked()).toBe(false);
+  });
+
+  it('turns the motors on: hardware mode first, then hw.enable', async () => {
+    const { wizard, fake } = await atTest();
+    const n = fake.requests.length;
+    expect(await wizard.motorsOn()).toBe(true);
+    expect(after(fake, n)).toEqual([{ type: 'session.set_mode', mode: 'hardware' }, { type: 'hw.enable' }]);
+    expect(wizard.state.test).toMatchObject({ mode: 'hardware', enabled: true, busy: null });
+    expect(wizard.state.test.announce).toContain('Motors on');
+    // Already in hardware mode: only hw.enable.
+    await wizard.motorsOff();
+    const m = fake.requests.length;
+    await wizard.motorsOn();
+    expect(after(fake, m).map((r) => r.type)).toEqual(['hw.enable']);
+  });
+
+  it('jog sends hw.jog with ±5° (0.0873 rad), or ±5 mm for a prismatic joint', async () => {
+    const { wizard, fake } = await motorsOn();
+    const n = fake.requests.length;
+    await wizard.jog('q1', 1);
+    await wizard.jog('q1', -1);
+    await wizard.jog('q3', 1);
+    const jogs = after(fake, n) as { type: string; joint: string; delta: number }[];
+    expect(jogs.map((j) => [j.type, j.joint])).toEqual([
+      ['hw.jog', 'q1'],
+      ['hw.jog', 'q1'],
+      ['hw.jog', 'q3'],
+    ]);
+    expect(jogs[0]!.delta).toBeCloseTo(0.0873, 4);
+    expect(jogs[1]!.delta).toBeCloseTo(-0.0873, 4);
+    expect(jogs[2]!.delta).toBe(0.005);
+    expect(JOG_ANGLE).toBeLessThanOrEqual(5 * DEG); // never more than the backend allows
+  });
+
+  it('does not jog with the motors off', async () => {
+    const { wizard, fake } = await atTest();
+    const n = fake.requests.length;
+    expect(await wizard.jog('q1', 1)).toBe(false);
+    expect(after(fake, n)).toEqual([]);
+  });
+
+  it('shows the measured position before and after, and the change in degrees', async () => {
+    const { wizard, fake } = await motorsOn();
+    fake.q = [10 * DEG, 0, 0];
+    fake.qCmd = [...fake.q];
+    fake.emit(fake.state());
+    await wizard.jog('q1', 1);
+    let jog = row(wizard, 'q1').jog!;
+    expect(jog.settled).toBe(false);
+    expect(formatValue(jog.before, 'deg')).toBe('10.0°');
+    expect(formatValue(jog.target, 'deg')).toBe('15.0°');
+    // Half-way: still moving, the change shows what it did so far.
+    fake.q = [12.5 * DEG, 0, 0];
+    fake.emit(fake.state());
+    const now = () => wizard.state.test.measured![0]!;
+    expect(formatValue(now() - jog.before, 'deg', true)).toBe('+2.5°');
+    expect(row(wizard, 'q1').jog!.settled).toBe(false);
+    fake.arrive();
+    jog = row(wizard, 'q1').jog!;
+    expect(jog.settled).toBe(true);
+    expect(formatValue(now() - jog.before, 'deg', true)).toBe('+5.0°');
+    expect(wizard.state.test.announce).toBe('Q1 moved +5.0°, from 10.0° to 15.0°. Did it move the right way?');
+  });
+
+  it('shows the result after a while even if the target is never reached', async () => {
+    const { wizard, fake } = await motorsOn();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await wizard.jog('q2', -1);
+    fake.q = [0, -1 * DEG, 0]; // stalled after 1°
+    fake.emit(fake.state());
+    expect(row(wizard, 'q2').jog!.settled).toBe(false);
+    vi.advanceTimersByTime(SETTLE_TIMEOUT_MS);
+    expect(row(wizard, 'q2').jog!.settled).toBe(true);
+    expect(wizard.state.test.announce).toBe(
+      "Q2 moved −1.0°, from 0.0° to −1.0°. Did it move the right way? It didn't reach its target.",
+    );
+  });
+
+  it('Yes checks the row; every row checked unlocks Enable motors', async () => {
+    const { wizard, fake } = await motorsOn();
+    wizard.confirm('q1'); // not jogged yet: nothing to confirm
+    expect(row(wizard, 'q1').checked).toBe(false);
+    for (const j of ['q1', 'q2', 'q3']) {
+      await wizard.jog(j, 1);
+      fake.arrive();
+      wizard.confirm(j);
+    }
+    expect(wizard.state.test.rows.every((r) => r.checked)).toBe(true);
+    expect(wizard.allChecked()).toBe(true);
+    expect(wizard.state.test.announce).toContain('Every joint is checked');
+  });
+
+  it('flip = hw.disable, then hw.map with the direction reversed, and no automatic enable', async () => {
+    const { wizard, fake } = await motorsOn();
+    await wizard.jog('q1', 1);
+    fake.arrive();
+    const n = fake.requests.length;
+    expect(await wizard.flip('q1')).toBe(true);
+    expect(after(fake, n)).toEqual([
+      { type: 'hw.disable' },
+      { type: 'hw.map', joint: 'q1', device: 'dev1', channel: 0, gear_ratio: 1, direction: -1, zero_offset: 0 },
+    ]);
+    expect(wizard.state.test.enabled).toBe(false);
+    expect(wizard.state.mapped.find((m) => m.joint === 'q1')!.direction).toBe(-1);
+    expect(row(wizard, 'q1')).toMatchObject({ direction: -1, checked: false, jog: null });
+    expect(row(wizard, 'q1').note).toContain('Turn the motors on again');
+    expect(wizard.state.test.notice).toBeNull(); // our own disable isn't a surprise
+    // Flipping back restores direction 1.
+    await wizard.flip('q1');
+    expect(fake.requests.at(-1)).toMatchObject({ type: 'hw.map', joint: 'q1', direction: 1 });
+    expect(fake.types().filter((t) => t === 'hw.enable')).toHaveLength(1); // only the first, by the user
+  });
+
+  it('set zero is refused while enabled, with the hint; with the motors off it sends hw.set_zero', async () => {
+    const { wizard, fake } = await motorsOn();
+    const n = fake.requests.length;
+    expect(await wizard.setZero('q1')).toBe(false);
+    expect(after(fake, n)).toEqual([]); // nothing sent
+    expect(row(wizard, 'q1')).toMatchObject({
+      zeroNeedsOff: true,
+      error: {
+        code: 'HW_NOT_READY',
+        message: 'A zero can only be set with the motors off.',
+        hint: 'Turn the motors off, then press Set zero here again.',
+      },
+    });
+    await wizard.motorsOff(); // the row's "Turn motors off"
+    expect(row(wizard, 'q1')).toMatchObject({ zeroNeedsOff: false, error: null });
+    expect(await wizard.setZero('q1')).toBe(true);
+    expect(fake.requests.at(-1)).toEqual({ type: 'hw.set_zero', joint: 'q1' });
+    expect(row(wizard, 'q1').note).toBe('Zero set: Q1 reads 0.0° at this position.');
+  });
+
+  it("set zero: the backend's refusal is shown in plain words too", async () => {
+    const { wizard, fake } = await atTest();
+    fake.answer = (msg) =>
+      msg.type === 'hw.set_zero'
+        ? new WsRequestError('HW_BUSY', "device 'dev1' is controlled from another window or tab")
+        : new WsRequestError('BAD_MESSAGE', 'unexpected');
+    expect(await wizard.setZero('q2')).toBe(false);
+    expect(row(wizard, 'q2').error).toMatchObject({
+      code: 'HW_BUSY',
+      message: 'Another window or tab controls this device.',
+      details: ["device 'dev1' is controlled from another window or tab"],
+    });
+    expect(row(wizard, 'q2').zeroNeedsOff).toBe(false);
+  });
+
+  it.each<[ErrorCode, string, string[], string, string]>([
+    [
+      'HW_NOT_READY',
+      'no position telemetry for q2',
+      ['q2'],
+      "The motors can't be turned on yet.",
+      'Every joint needs a channel',
+    ],
+    [
+      'HW_FAULT',
+      'a fault is latched (dev1 channel 1: ENCODER)',
+      ['dev1 channel 1: ENCODER'],
+      'The board reports a fault, so the motors stay off.',
+      'Clear fault',
+    ],
+    ['HW_BUSY', 'controlled elsewhere', [], 'Another window or tab controls this device.', 'STOP'],
+    ['HW_NOT_CONNECTED', 'no device dev1', [], "The device isn't connected anymore.", 'connect it again'],
+  ])('enable refused with %s: plain words, with the details', async (code, message, details, words, hint) => {
+    const { wizard, fake } = await atTest();
+    const backend = fake.answer;
+    fake.answer = (msg) =>
+      msg.type === 'hw.enable' ? new WsRequestError(code, message, 'a technical hint', details) : backend(msg);
+    expect(await wizard.motorsOn()).toBe(false);
+    const error = wizard.state.test.error!;
+    expect(error).toMatchObject({ code, message: words, details: [message, ...details] });
+    expect(error.hint).toContain(hint);
+    expect(wizard.state.test).toMatchObject({ enabled: false, busy: null });
+    // Enable motors at the end shows them the same way, and the wizard stays open.
+    expect(await wizard.finish()).toBe(false);
+    expect(wizard.state.test.error!.message).toBe(words);
+    expect(wizard.state.open).toBe(true);
+  });
+
+  it('Enable motors closes the wizard with the motors on', async () => {
+    const { wizard, fake } = await motorsOn();
+    for (const j of ['q1', 'q2', 'q3']) {
+      await wizard.jog(j, 1);
+      fake.arrive();
+      wizard.confirm(j);
+    }
+    const n = fake.requests.length;
+    await wizard.next(); // the primary button: Enable motors
+    expect(after(fake, n)).toEqual([{ type: 'hw.enable' }]); // already on: the same reply, nothing else
+    expect(wizard.state.open).toBe(false);
+    expect(wizard.state.test.enabled).toBe(true);
+  });
+
+  it('Skip tests warns first, then enables without testing', async () => {
+    const { wizard, fake } = await atTest();
+    wizard.skipTests();
+    expect(wizard.state.test.confirmSkip).toBe(true);
+    wizard.cancelSkip();
+    expect(wizard.state.test.confirmSkip).toBe(false);
+    wizard.skipTests();
+    const n = fake.requests.length;
+    expect(await wizard.finish()).toBe(true);
+    expect(after(fake, n).map((r) => r.type)).toEqual(['session.set_mode', 'hw.enable']);
+    expect(wizard.state).toMatchObject({ open: false, test: { enabled: true, confirmSkip: false } });
+  });
+
+  it('Done before every joint is checked closes with the motors off', async () => {
+    const { wizard, fake } = await motorsOn();
+    const n = fake.requests.length;
+    await wizard.next();
+    expect(after(fake, n)).toEqual([{ type: 'hw.disable' }]);
+    expect(wizard.state.open).toBe(false);
+    expect(wizard.state.test.enabled).toBe(false);
+  });
+
+  it('Back to ③ turns the motors off: a mapping change needs them off', async () => {
+    const { wizard, fake } = await motorsOn();
+    wizard.back();
+    await settle();
+    expect(wizard.state.step).toBe('map');
+    expect(fake.types().at(-1)).toBe('hw.disable');
+    expect(wizard.state.test.enabled).toBe(false);
+  });
+
+  it('STOP (or a fault) from anywhere turns the motors off with a notice', async () => {
+    const { wizard, fake } = await motorsOn();
+    fake.enabled = false;
+    fake.emit({ v: 1, type: 'hw.motion', enabled: false, speed: 0.25 });
+    expect(wizard.state.test.enabled).toBe(false);
+    expect(wizard.state.test.notice).toContain('The motors turned off');
+    const n = fake.requests.length;
+    expect(await wizard.jog('q1', 1)).toBe(false);
+    expect(after(fake, n)).toEqual([]);
+    // Turning them on again clears the notice.
+    await wizard.motorsOn();
+    expect(wizard.state.test.notice).toBeNull();
+  });
+
+  it('follows the mode: leaving hardware mode means motors off, no readings', async () => {
+    const { wizard, fake } = await motorsOn();
+    fake.emit(fake.state());
+    expect(wizard.state.test.measured).toEqual([0, 0, 0]);
+    fake.emit({ v: 1, type: 'session.mode', mode: 'simulation' });
+    expect(wizard.state.test).toMatchObject({ mode: 'simulation', enabled: false, measured: null });
+  });
+
+  it('redraws for the state stream only when something shown changes', async () => {
+    const { wizard, fake } = await motorsOn();
+    fake.emit(fake.state());
+    let redraws = 0;
+    wizard.subscribe(() => redraws++);
+    for (let k = 0; k < 30; k++) fake.emit(fake.state()); // a second of an idle robot
+    expect(redraws).toBe(0);
+    fake.q = [0.01 * DEG, 0, 0]; // below the 0.1° shown
+    fake.emit(fake.state());
+    expect(redraws).toBe(0);
+    fake.q = [1 * DEG, 0, 0];
+    fake.emit(fake.state());
+    expect(redraws).toBe(1);
+    expect(wizard.state.test.measured).toEqual([1 * DEG, 0, 0]);
+  });
+
+  it('reset() clears step ④', async () => {
+    const { wizard, fake } = await motorsOn();
+    await wizard.jog('q1', 1);
+    fake.arrive();
+    wizard.confirm('q1');
+    wizard.skipTests();
+    wizard.reset();
+    expect(wizard.state.test).toEqual({
+      mode: 'simulation',
+      enabled: false,
+      measured: null,
+      rows: [],
+      busy: null,
+      error: null,
+      notice: null,
+      announce: '',
+      confirmSkip: false,
+    });
+    expect(wizard.state.step).toBe('port');
+  });
+
+  it('a device that goes away clears the rows and the motors', async () => {
+    const { wizard, fake } = await motorsOn();
+    fake.emit(device('dev1', { status: 'disconnected', reason: 'unplugged' }));
+    expect(wizard.state.test).toMatchObject({ enabled: false, rows: [], measured: null });
+  });
+});
+
+describe('formatValue', () => {
+  it('shows SI values in display units, with a real minus and no -0', () => {
+    expect(formatValue(5 * DEG, 'deg')).toBe('5.0°');
+    expect(formatValue(JOG_ANGLE, 'deg', true)).toBe('+5.0°');
+    expect(formatValue(-JOG_ANGLE, 'deg', true)).toBe('−5.0°');
+    expect(formatValue(-0.00001, 'deg', true)).toBe('0.0°');
+    expect(formatValue(0.005, 'mm', true)).toBe('+5.0 mm');
+    expect(formatValue(-0.0125, 'mm')).toBe('−12.5 mm');
+    expect(formatValue(0.5, 'rad')).toBe('0.500 rad');
+    expect(formatValue(0.25, 'm')).toBe('0.2500 m');
   });
 });
