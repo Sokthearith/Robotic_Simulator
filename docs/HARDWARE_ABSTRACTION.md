@@ -1,11 +1,13 @@
 # ⚙️ Hardware Abstraction
 
-> Status: 🟡 **partly built.** The backend side of Phase 2 is ✅: transports,
-> the protocol v0 codec, `DeviceClient`, FakeDevice and the device manager
-> (§3). Joint ↔ channel mapping (§4) and hardware profiles (§5) are ✅
-> (Phase 3, P3-T6). `HardwareJoints` and the firmware library are 📋 Phase 3.
-> The first target is an **ESP32 on the project owner's custom closed-loop
-> stepper PCB**, with one motor and one encoder (Phase 3).
+> Status: 🟡 **built, hardware test pending.** The backend side is ✅:
+> transports, the protocol v0 codec, `DeviceClient`, FakeDevice and the device
+> manager (§3, Phase 2), `HardwareJoints` (§2), joint ↔ channel mapping (§4)
+> and hardware profiles (§5) (Phase 3). The firmware library (§6) is ✅ on the
+> PC (`native_device` passes the same conformance suite as FakeDevice) and 🟡
+> on the ESP32: it builds for a **placeholder** board, and the bench tests are
+> pending. The first target is an **ESP32 on the project owner's custom
+> closed-loop stepper PCB**, with one motor and one encoder (Phase 3).
 
 ## 1. The big picture
 
@@ -69,7 +71,7 @@ class JointStateSource(ABC):
     def stop(self) -> None: ...    # hold the current position
 
 class SimulatedJoints(JointStateSource):   # ✅ Phase 1.5: clamps to limits; all joints move together at their velocity limits
-class HardwareJoints(JointStateSource):    # 📋 Phase 3: mapping + DeviceClient; rejects (doesn't clamp) out-of-limit commands
+class HardwareJoints(JointStateSource):    # ✅ Phase 3 (joints/hardware.py): mapping + DeviceClient; rejects (doesn't clamp) out-of-limit commands
 ```
 
 ## 3. Backend hardware modules
@@ -289,57 +291,120 @@ must then name a device and a channel the profile defines.
 | `check_against_model(profile, model)` | The robot checks alone, as a list of problems |
 | `merge_mapping(model, profile?)` | Robot defaults + profile → `RobotMapping` |
 
-## 6. Firmware library (📋 Phase 3)
+## 6. Firmware library (🟡 Phase 3)
+
+> Status: ✅ on the PC, 🟡 on the ESP32. The library is in
+> [`firmware/lib/RoboSimDevice/`](../firmware/README.md). Its PC build,
+> `native_device`, passes the shared device conformance suite
+> (`backend/tests/device_conformance.py`) like FakeDevice does. The ESP32 port
+> builds for a placeholder board; nobody has flashed it yet
+> ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+
+The library is generic: it knows about **channels**, never about a robot.
+A board port plugs in the parts that are specific to the board (the motor
+drivers, the encoders, the serial link, the clock) and the library does the
+rest: the protocol, limits, the PID loop, the watchdog, faults and telemetry.
+
+This is the ESP32 placeholder application, shortened
+([`firmware/src/esp32_placeholder/main.cpp`](../firmware/src/esp32_placeholder/main.cpp)):
 
 ```cpp
-// The board port wires concrete drivers into generic channels
+#include <Arduino.h>
 #include <RoboSimDevice.h>
+#include "board_config.h"              // every pin and part, nothing else
+using namespace robosim;
+using namespace robosim::esp32;
 
-QuadratureEncoder enc0(PIN_A, PIN_B, /*cpr=*/4000);     // or As5047Encoder enc0(SPI, CS_PIN);
-StepDirMotor      mot0(PIN_STEP, PIN_DIR, PIN_EN);
-Channel           ch0(mot0, enc0);                       // PID + limits + fault checks
+// The board port: concrete drivers (static storage: the device is ~38 KB)
+StepDirMotor              motor0(board::motor0());     // IMotor: step/dir/enable
+QuadratureEncoder         encoder0(board::encoder0()); // IEncoder: A/B on the PCNT counter
+PidChannel                ch0(motor0, encoder0);       // a Channel with its own PidController
+ClosedLoopStepperSettings settings0(motor0, encoder0); // IDriverSettings: CONFIGURE_JOINT's motor/encoder
+Esp32Board                esp32board(board::boardConfig()); // IBoard
+StreamTransport           transport(Serial);           // ITransport over Serial
 
-RoboSimDevice device("esp32-stepper", "custom-pcb-r1", FW_VERSION);
+RoboSimDevice device("robosim-esp32", "placeholder-esp32", "0.1.0");  // name, board, fw
+
+void controlTick(void*, float dt) { device.controlTick(dt); }
 
 void setup() {
-  device.addChannel(ch0);
-  device.begin(Serial, 921600);      // transport: any Stream (Serial, WiFiClient…)
+  motor0.begin();                                  // driver off first (SAFETY.md rule 1)
+  esp32board.begin();                              // lock, E-stop input, uid
+  Serial.begin(board::kBaud);
+  device.addChannel(ch0, settings0.channelInfo()); // channel 0, + what CAPABILITIES says
+  device.begin(transport, esp32board);             // motors stay off; HELLO is answered from here
+  esp32board.startControlTask(&controlTick, nullptr);  // a 1 kHz FreeRTOS task
 }
+
 void loop() {
-  device.poll();                      // protocol, watchdog, telemetry
+  device.poll();                // protocol, STOP first, watchdog, faults, telemetry
 }
-// The control loop runs in a hardware timer ISR / RTOS task at 1–10 kHz
 ```
+
+`controlTick(dt)` runs every channel's control loop once: read the encoder,
+check the limits and the following error, step the trajectory, run the PID,
+command the motor. Call it at a fixed rate (1 kHz) from a timer task.
+`poll()` does everything else; call it as often as possible.
 
 ### Interfaces
 
-| Interface | Methods | Implementations (planned) |
+| Interface | Methods | Implementations |
 |---|---|---|
-| `IMotor` | `enable()`, `disable()`, `setOutput(u)`, `capabilities()` | `StepDirMotor` (open/closed loop), `PwmHBridgeMotor` (DC), `BldcFocMotor` (🔮), `HobbyServo` |
-| `IEncoder` | `begin()`, `readCounts()`, `position()`, `velocity()`, `healthy()` | `QuadratureEncoder` (AB, ESP32 PCNT / STM32 timer), `AbzEncoder` (+ index homing), `As5047Encoder` (SPI), `As5600Encoder` (I²C), `StepCountEncoder` (open-loop fallback) |
-| `IController` | `update(target, measured, dt) → u` | `PidController` (anti-windup, derivative on measurement), `PassThrough` |
-| `ITransport` | `available()`, `read()`, `write()` | Arduino `Stream` adapter (Serial, WiFiClient) |
-| `IBoard` | timers, pins, unique id, E-stop input | `Esp32Board`, `Stm32Board`, `Rp2040Board`, `AvrBoard` (reduced) |
+| `ITransport` | `available()`, `read()` (one byte, or -1, never blocks), `write(data, length)` | 🟡 `StreamTransport` (any Arduino `Stream`: Serial, WiFiClient; in the ESP32 port), ✅ `PtyTransport` (`native_device`), ✅ `MemoryTransport` (tests) |
+| `IBoard` | `micros()` (64-bit, never wraps), `estopActive()`, `uid()`, `vbus(&volts)`, `lock()` / `unlock()` | 🟡 `Esp32Board` (FreeRTOS mutex, 1 kHz control task), ✅ `PosixBoard` (`native_device`); 📋 `Stm32Board`, `Rp2040Board` |
+| `IMotor` | `enable()`, `disable()`, `enabled()`, `setOutput(u)`, `capabilities()` → `MotorCapabilities {max_output, velocity_output, current_sense}`, `current()` | 🟡 `StepDirMotor` (step pulses from a hardware timer), ✅ `SimMotor`; 📋 `PwmHBridgeMotor` (DC), `HobbyServo`, 🔮 `BldcFocMotor` |
+| `IEncoder` | `begin()`, `update(dt)` (once per tick, before reading), `readCounts()`, `position()`, `velocity()`, `healthy()` | 🟡 `QuadratureEncoder` (ESP32 PCNT, overflow handled), ✅ `SimEncoder`; 📋 `As5047Encoder` (SPI), `As5600Encoder` (I²C), `AbzEncoder` (+ index homing), `StepCountEncoder` (open-loop fallback) |
+| `IController` | `update(target, measured, dt)` → `u`, `reset()`, `setGains(PidGains)`, `setOutputLimit(limit)`, `shift(delta)` (after `SET_ZERO`) | ✅ `PidController` (anti-windup, derivative on measurement); 📋 `PassThrough` |
+| `ChannelInfo` (a struct) | What a channel reports in `CAPABILITIES`: `motor`, `encoder` and `control` types, `telemetry` fields, `max_rate_hz`, and an optional `settings` | ✅ `ChannelInfo::defaults()` (FakeDevice's channel), 🟡 `ClosedLoopStepperSettings::channelInfo()` |
+| `IDriverSettings` | `configure(motor, encoder)`: applies `CONFIGURE_JOINT`'s `motor` and `encoder` objects (steps per rev, microsteps, CPR…) to the drivers; `false` refuses with `NACK CONFIG` | 🟡 `ClosedLoopStepperSettings` |
+
+`Channel` (or `PidChannel`, which brings its own `PidController`) ties one
+motor, one encoder and one controller together with the limits, a
+trapezoidal trajectory and the latched faults. It is not an interface: every
+board uses the same one.
 
 **Encoder settings are given once,** in `CONFIGURE_JOINT` or compiled in.
 After that every read is just `position()`; callers never pass the encoder
 type.
 
-### Board support plan
+**Threading.** One lock, the board's, keeps the two loops apart.
+`controlTick()` holds it for the whole tick. `poll()` takes it only around
+each access to the channels, and never while it writes to the serial link, so
+a slow write never delays the control loop. A board that runs both on one
+thread (the PC build) leaves `lock()` and `unlock()` empty; the ESP32 uses a
+FreeRTOS mutex with priority inheritance. Never call either from an interrupt.
 
-| Board | Phase | Notes |
-|---|---|---|
-| ESP32 (custom stepper PCB) | 3 | Reference implementation, PCNT for quadrature, FreeRTOS control task |
-| STM32 (e.g. Nucleo-F446) | 4 | Reference port, hardware encoder timers |
-| RP2040 | 4 | PIO for step generation and encoders |
-| Arduino Uno / AVR | 4 | Example with reduced features; may need the binary protocol |
+**Memory.** No heap at all: everything lives in the `RoboSimDevice` object,
+about **38 KB** of static storage with the defaults. Most of it is the receive
+queue, **64 messages × 520 B** (about 33 KB); the rest is the decoder
+(~1.9 KB), the encoder (~0.5 KB) and the telemetry buffer (1 KB). A device
+has **at most 7 channels**, because `STATUS` and `TELEMETRY` must each fit
+one 512-byte line (`addChannel()` refuses an eighth). The sizes are
+compile-time settings (`ROBOSIM_RX_QUEUE_DEPTH`, `ROBOSIM_MAX_CHANNELS`).
 
-Firmware build system: **PlatformIO** (one project, one environment per board).
+**Limits are checked as the host sent them.** The control loop works in
+32-bit floats, but a `SET_POSITION` target or `SET_VELOCITY` speed is
+compared with the limits in double first, so the device refuses exactly what
+FakeDevice refuses (DEVICE_PROTOCOL.md §6).
+
+### Board support
+
+| Board | Phase | Status | Notes |
+|---|---|---|---|
+| PC (`native_device`) | 3 | ✅ | Simulated channels on a pseudo-terminal; passes the device conformance suite |
+| ESP32 (custom stepper PCB) | 3 | 🟡 built on a placeholder board, bench tests pending | Reference port: PCNT for quadrature, a hardware timer for steps, a FreeRTOS control task. Pins and parts are `PLACEHOLDER (NEEDS_HUMAN)` until the PCB's facts are known |
+| STM32 (e.g. Nucleo-F446) | 4 | 📋 | Reference port, hardware encoder timers |
+| RP2040 | 4 | 📋 | PIO for step generation and encoders |
+| Arduino Uno / AVR | 4 | 📋 | Example with reduced features; may need the binary protocol |
+
+Firmware build system: **PlatformIO** (one project, one environment per
+board). How to build and run each environment is in
+[DEVELOPMENT.md](DEVELOPMENT.md#firmware).
 
 ## 7. Adding new hardware: checklist
 
 - [ ] Implement `IMotor` / `IEncoder` for the new part (firmware only)
 - [ ] Report it in `CAPABILITIES`
 - [ ] Add a hardware profile example
-- [ ] Run the protocol conformance tests against the device (`tools/conformance.py`, 📋)
+- [ ] Run the device conformance suite against it (`backend/tests/device_conformance.py`; for now it runs against FakeDevice and the PC build, 📋 against a real board)
 - [ ] Nothing in the backend or frontend should need to change. If it does, the abstraction leaked: open an issue.

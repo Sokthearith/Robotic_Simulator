@@ -155,6 +155,19 @@ backend, `split_capabilities` and `CapabilitiesCollector`
 motion needs `ENABLE` again. While a fault is latched, motion is refused with
 `NACK` and the fault's code.
 
+**The first fault wins.** A channel keeps the first latched code until
+`CLEAR_FAULT`. Later faults on that channel are still reported (each sends its
+own `FAULT`) and still act (a later `ENCODER` still disables a channel that
+latched `LIMIT`), but they don't replace the code: `GET_STATUS` and the `NACK`s
+keep showing the first one.
+
+**Motion limits.** A `SET_POSITION` target outside `limits.min .. limits.max`,
+or a `SET_VELOCITY` speed over `limits.vel`, is refused with `NACK LIMIT`
+(nothing moves). The value is compared exactly as it was sent, against the
+limits exactly as `CONFIGURE_JOINT` sent them: a value *at* the limit is
+accepted, anything past it (even `6.0000001` against `6`) is refused. A device
+that stores numbers as 32-bit floats must compare before it rounds.
+
 ### NACK codes
 
 A `NACK` carries one of the fault codes above, or one of these:
@@ -172,7 +185,8 @@ A `NACK` carries one of the fault codes above, or one of these:
 `re`; when `s` can't be read, there is no reply.
 
 FakeDevice (`hardware/devices/fake.py`) implements all of this and is the
-reference until the firmware exists.
+reference. The firmware (`firmware/`) implements it too; the shared device
+conformance suite (`backend/tests/device_conformance.py`) runs against both.
 
 ## 7. Example session
 

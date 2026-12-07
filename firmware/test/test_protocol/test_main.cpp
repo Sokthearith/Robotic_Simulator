@@ -1,6 +1,6 @@
 // Protocol v0, device side (P3-T1): `pio test -e native -f test_protocol`.
 //
-// Set ROBOSIM_REPLIES_FILE=<path> to also write every line the encoder
+// Set ROBOSIM_REPLIES_FILE=<path> to also append every line the encoder
 // produced; `python tools/make_protocol_vectors.py --verify <path>` then
 // checks that the Python codec decodes each one unchanged.
 #include <stdio.h>
@@ -24,7 +24,7 @@ void tearDown() {}
 
 int main() {
   const char* path = getenv("ROBOSIM_REPLIES_FILE");
-  if (path != nullptr && path[0] != '\0') replies = fopen(path, "wb");
+  if (path != nullptr && path[0] != '\0') replies = fopen(path, "ab");
 
   UNITY_BEGIN();
   RUN_TEST(test_crc_check_value);

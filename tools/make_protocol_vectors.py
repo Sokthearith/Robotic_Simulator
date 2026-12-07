@@ -858,9 +858,9 @@ class DecodeVector:
     expected: str
     chunk_dependent: bool
     """Leave it out of whole-line tests: Python decides differently when fed the
-    whole line at once, or a line is longer than ``MAX_LINE``. The firmware's
-    LineFramer never hands such a line to ``decodeLine()``: it reports it as
-    too long itself (the stream tests cover that)."""
+    whole line at once than one byte at a time. A line longer than ``MAX_LINE``
+    isn't one of these: it is ``too_long`` either way (``decodeLine()`` checks
+    the length first, "#" lines too)."""
 
 
 def decode_vectors() -> tuple[list[DecodeVector], dict[str, int], int]:
@@ -885,8 +885,7 @@ def decode_vectors() -> tuple[list[DecodeVector], dict[str, int], int]:
         whole = [summarize(e) for e in Json0Decoder("host").feed(line)]
         for i in range(len(line)):
             stream.feed(line[i : i + 1])
-        too_long = any(len(part) > MAX_LINE for part in line.split(b"\n"))
-        vectors.append(DecodeVector(line, "\n".join(events), events != whole or too_long))
+        vectors.append(DecodeVector(line, "\n".join(events), events != whole))
     accepted = sum(v.expected.startswith("msg ") for v in vectors)
     return vectors, dict(stream.stats), accepted
 

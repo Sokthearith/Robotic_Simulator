@@ -1,5 +1,7 @@
 #include "Channel.h"
 
+#include <cfloat>
+
 namespace robosim {
 
 Channel::Channel(IMotor& motor, IEncoder& encoder, IController& controller)
@@ -21,7 +23,7 @@ Result Channel::configure(const Limits& limits, const PidGains& pid, StopMode st
   if (enabled_ || !limits.valid() || !pid.valid()) {
     return Result::Config;
   }
-  limits_ = limits;
+  setLimits(limits);
   gains_ = pid;
   stop_mode_ = stop_mode;
   controller_.setGains(gains_);
@@ -52,24 +54,32 @@ Result Channel::enable() {
   return Result::Ok;
 }
 
-Result Channel::setPosition(float pos, float vel_max) {
+Result Channel::setPosition(double pos, double vel_max) {
   if (fault_ != Fault::None) {
     return Result::Faulted;
   }
   if (!canMove()) {
     return Result::NotEnabled;
   }
-  if (!std::isfinite(pos) || std::isnan(vel_max) || !(vel_max > 0.0f)) {
+  if (!std::isfinite(pos) || std::isnan(vel_max) || !(vel_max > 0.0)) {
     return Result::Invalid;
   }
+  // In double, before narrowing: pos is within limits as the host sent them
+  // (FakeDevice compares the same way). Rounding to float is monotonic, so
+  // the float target stays within the float limits.
   if (pos < limits_.min || pos > limits_.max) {
     return Result::Limit;
   }
-  traj_.moveTo(pos, vel_max);
+  // A cap too small for a float still moves, at the slowest float speed.
+  float cap = static_cast<float>(vel_max);
+  if (!(cap > 0.0f)) {
+    cap = FLT_MIN;
+  }
+  traj_.moveTo(static_cast<float>(pos), cap);
   return Result::Ok;
 }
 
-Result Channel::setVelocity(float vel) {
+Result Channel::setVelocity(double vel) {
   if (fault_ != Fault::None) {
     return Result::Faulted;
   }
@@ -79,10 +89,10 @@ Result Channel::setVelocity(float vel) {
   if (!std::isfinite(vel)) {
     return Result::Invalid;
   }
-  if (std::fabs(vel) > limits_.vel) {
+  if (std::fabs(vel) > limits_.vel) {  // in double, before narrowing (as above)
     return Result::Limit;
   }
-  traj_.runAt(vel);
+  traj_.runAt(static_cast<float>(vel));
   return Result::Ok;
 }
 
@@ -163,12 +173,12 @@ void Channel::update(float dt) {
     return;
   }
 
-  traj_.step(dt, limits_.vel, limits_.acc);
+  traj_.step(dt, loop_.vel, loop_.acc);
 
   const float sp_vel = traj_.velocity();
   const bool outside =
-      (pos_ > limits_.max && sp_vel > 0.0f) || (pos_ < limits_.min && sp_vel < 0.0f);
-  const bool overspeed = std::fabs(vel_) > kOverspeedFactor * limits_.vel;
+      (pos_ > loop_.max && sp_vel > 0.0f) || (pos_ < loop_.min && sp_vel < 0.0f);
+  const bool overspeed = std::fabs(vel_) > kOverspeedFactor * loop_.vel;
   if (outside || overspeed) {
     raiseFault(Fault::Limit);
   } else if (std::fabs(traj_.position() - pos_) > following_limit_) {
@@ -194,6 +204,14 @@ float Channel::output() const {
 void Channel::measure() {
   pos_ = encoder_.position() + offset_;
   vel_ = encoder_.velocity();
+}
+
+void Channel::setLimits(const Limits& limits) {
+  limits_ = limits;
+  loop_.min = static_cast<float>(limits.min);
+  loop_.max = static_cast<float>(limits.max);
+  loop_.vel = static_cast<float>(limits.vel);
+  loop_.acc = static_cast<float>(limits.acc);
 }
 
 void Channel::latch(Fault code) {

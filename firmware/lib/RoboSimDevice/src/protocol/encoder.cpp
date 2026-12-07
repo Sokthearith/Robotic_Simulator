@@ -1,6 +1,7 @@
 #include "protocol/encoder.h"
 
 #include <float.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -277,11 +278,13 @@ void JsonWriter::string(const char* utf8) {
     if (cp >= 0x20 && cp < 0x7F) {  // Python escapes DEL too
       put(static_cast<char>(cp));
     } else if (cp < 0x10000) {
-      put(escape, static_cast<size_t>(snprintf(escape, sizeof(escape), "\\u%04x", cp)));
+      put(escape, static_cast<size_t>(snprintf(escape, sizeof(escape), "\\u%04" PRIx32, cp)));
     } else {  // a surrogate pair, as Python's ensure_ascii writes it
       const uint32_t v = cp - 0x10000;
-      put(escape, static_cast<size_t>(snprintf(escape, sizeof(escape), "\\u%04x\\u%04x",
-                                               0xD800 + (v >> 10), 0xDC00 + (v & 0x3FF))));
+      put(escape, static_cast<size_t>(snprintf(escape, sizeof(escape),
+                                               "\\u%04" PRIx32 "\\u%04" PRIx32,
+                                               static_cast<uint32_t>(0xD800 + (v >> 10)),
+                                               static_cast<uint32_t>(0xDC00 + (v & 0x3FF)))));
     }
   }
   put('"');

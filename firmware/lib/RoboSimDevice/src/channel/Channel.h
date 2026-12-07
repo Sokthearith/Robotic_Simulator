@@ -63,9 +63,11 @@ class Channel {
   /// DISABLE: the same as stop(StopMode::Disable).
   void disable() { stop(StopMode::Disable); }
   /// SET_POSITION. `vel_max` caps the speed of this move (> 0; infinity: no cap).
-  Result setPosition(float pos, float vel_max = INFINITY);
-  /// SET_VELOCITY. |vel| over limits.vel is refused (Limit).
-  Result setVelocity(float vel);
+  /// Taken in double, as decoded: the target is checked against the limits
+  /// before it is narrowed to float, so a target just past a limit is refused.
+  Result setPosition(double pos, double vel_max = INFINITY);
+  /// SET_VELOCITY. |vel| over limits.vel is refused (Limit), compared in double.
+  Result setVelocity(double vel);
   /// STOP mode. Decel and Hold do nothing on a disabled channel.
   void stop(StopMode mode);
   /// SET_ZERO: the current measured position becomes `pos`. The motor doesn't
@@ -122,12 +124,20 @@ class Channel {
   void measure();
   void latch(Fault code);
   void doFaultAction(Fault code);
+  void setLimits(const Limits& limits);
+
+  /// The limits narrowed to float, for the control loop.
+  struct LoopLimits {
+    float min, max, vel, acc;
+  };
 
   IMotor& motor_;
   IEncoder& encoder_;
   IController& controller_;
   Trajectory traj_;
   Limits limits_{};
+  LoopLimits loop_{static_cast<float>(Limits{}.min), static_cast<float>(Limits{}.max),
+                   static_cast<float>(Limits{}.vel), static_cast<float>(Limits{}.acc)};
   PidGains gains_{};
   StopMode stop_mode_ = StopMode::Decel;
   float following_limit_ = kDefaultFollowingErrorLimit;

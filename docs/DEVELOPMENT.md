@@ -176,16 +176,56 @@ the committed file is stale.
 ### Firmware
 
 The firmware is one PlatformIO project in `firmware/`
-([firmware/README.md](../firmware/README.md)). Its environments:
+([firmware/README.md](../firmware/README.md) explains each folder). Install
+PlatformIO with `pip install platformio`; no board is needed. Its
+environments:
 
 | Environment | Command | Status |
 |---|---|---|
 | `native`: Unity unit tests on the PC | `pio test -e native -d firmware` | ✅ |
-| `native_device`: the library on a pseudo-terminal | `pio run -e native_device -d firmware` | 📋 P3-T4 |
-| `esp32_placeholder`: a generic ESP32 dev board | `pio run -e esp32_placeholder -d firmware` | 📋 P3-T5 |
+| `native_device`: the device as a PC program on a pseudo-terminal | `pio run -e native_device -d firmware` | ✅ |
+| `esp32_placeholder`: a generic ESP32 dev board, placeholder pins | `pio run -e esp32_placeholder -d firmware` | 🟡 compile only |
 
-Agents never flash a board (`pio run -t upload`) or open a real serial port
-([SAFETY.md](SAFETY.md)).
+> **🚫 Agents never flash a board.** No `pio run -t upload`, no
+> `pio device monitor`, no real serial port: compile only, pseudo-terminals
+> only ([SAFETY.md](SAFETY.md)). Flashing is the project owner's step, at the
+> bench ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+
+**Run the firmware on your PC.** `native_device` is the real device code with
+simulated motors. Build it and start it on a pseudo-terminal:
+
+```bash
+pio run -e native_device -d firmware
+firmware/.pio/build/native_device/program --pty
+```
+
+The first line it prints is the port (e.g. `/dev/pts/7`); open it from the
+app's *Connect* dialog as you would FakeDevice's. It takes FakeDevice's
+options (`--channels N`, `--watchdog-ms MS`) and its stdin test hooks
+(`fault ENCODER 1`, `estop on`, `stall 0`, `status`, `help`). Ctrl-C stops it.
+
+**The device conformance suite** (`backend/tests/device_conformance.py`) is
+one set of scenarios run against both FakeDevice and `native_device`, so the
+two can't drift apart. Give it the binary:
+
+```bash
+ROBOSIM_FIRMWARE_BIN=firmware/.pio/build/native_device/program .venv/bin/pytest backend -q -W error
+```
+
+Without the variable, the firmware tests are skipped if the binary isn't
+built; with it, a missing binary fails the run (CI sets it,
+`.github/workflows/firmware.yml`).
+
+**Build for the ESP32** (compile only; the first run downloads the toolchain):
+
+```bash
+pio run -e esp32_placeholder -d firmware
+```
+
+The platform is pinned (`espressif32@9.0.0` in `platformio.ini`), so this
+build, CI's (`.github/workflows/firmware-esp32.yml`) and the owner's flash are
+the same. CI fails on any compiler warning in `lib/RoboSimDevice` or the
+application.
 
 **The Python codec is the reference for the firmware's protocol code.**
 `firmware/test/vectors/protocol_vectors.h` is generated from it: about 2,500
@@ -199,9 +239,11 @@ after changing the codec or the example lines in DEVICE_PROTOCOL.md:
 ```
 
 `--check` fails if the committed file is stale (CI runs it). To check that
-Python decodes every line the firmware encoder writes, unchanged:
+Python decodes every line the firmware encoder writes, unchanged (every suite
+appends to the file, so start with an empty one):
 
 ```bash
+rm -f /tmp/replies.txt
 ROBOSIM_REPLIES_FILE=/tmp/replies.txt pio test -e native -d firmware
 ```
 
@@ -222,7 +264,8 @@ flowchart TB
 - **The v4 baselines are sacred.** If a change alters a golden value,
   explain why in the pull request.
 - **No hardware needed for CI:** `FakeDevice` implements the full device
-  protocol in Python, and the firmware's tests run on the PC.
+  protocol in Python, the firmware's tests run on the PC, and the firmware's
+  PC build passes the same conformance suite as FakeDevice.
 
 ## Build a release
 
