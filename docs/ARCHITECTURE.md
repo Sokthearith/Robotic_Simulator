@@ -54,7 +54,7 @@ Robotic_Simulator/
 │   │   ├── kinematics/          fk.py, jacobian.py, ik.py, ik_dls.py, workspace.py, plugins/scara_analytic.py
 │   │   ├── collision/           shapes.py, checker.py (self + floor contacts)
 │   │   ├── joints/              source.py, simulated.py, hardware.py
-│   │   ├── hardware/            transports/, protocol/, devices/, discovery.py, manager.py; mapping.py (📋 Phase 3)
+│   │   ├── hardware/            transports/, protocol/, devices/, discovery.py, manager.py; mapping.py, profiles/ (Phase 3)
 │   │   ├── session/
 │   │   ├── api/                 app.py, ws.py, schemas.py
 │   │   ├── cli.py               `robotic-simulator` command
@@ -70,7 +70,7 @@ Robotic_Simulator/
 │   │   ├── collision/           visual interference highlight (display only)
 │   │   └── selftest/
 │   └── tests/
-├── firmware/                    PlatformIO project(s) (Phase 3)
+├── firmware/                    PlatformIO project: lib/RoboSimDevice, native_device, esp32_placeholder (Phase 3)
 ├── robots/                      robot description files (YAML)
 ├── tools/                       baseline generators, converters (URDF later)
 ├── legacy/v4/                   frozen prototype and regression baselines
@@ -88,19 +88,19 @@ abstraction.
 | `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | ✅ Phase 1.5 Step 2 |
 | `kinematics.fk`, `kinematics.jacobian` | Forward kinematics and the geometric Jacobian | `RobotModel`, joint vector → `FkResult` (transform per link and per end effector, world frame per moving joint); + end-effector name → 6×n Jacobian | `model`, numpy | Equal to the v4 FK on 1,000 random poses; reference tree walk; branched test robot; Jacobian vs finite differences | None | ✅ Phase 1.5 Steps 3–4; used by `WS /ws` (Step 5) |
 | `kinematics.ik` | IK: `solve_ik`, the solver registry, workspace projection, the `dls` solver and the `scara_analytic` plugin | model, target, seed (+ end effector, optional rpy) → `IKResult` | `fk`, `jacobian`, `model`, numpy | v4 path baselines; every v4 SCARA IK step; IK→FK round trip on 1,000 random targets per robot | None | ✅ Phase 1.5 Step 4; used by `WS /ws` (Step 5) |
-| `collision` | Self and floor checks (environment later) | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | ✅ backend check (P2-T7), in every `state` as `state.collision` (P2-T6); 📋 gating hardware targets (Phase 3) |
-| `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | ✅ `JointStateSource`, `SimulatedJoints` (Step 5); 📋 `HardwareJoints` (Phase 3) |
+| `collision` | Self and floor checks (environment later) | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | ✅ backend check (P2-T7), in every `state` as `state.collision` (P2-T6); ✅ colliding hardware targets refused (P3-T8) |
+| `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | ✅ `JointStateSource`, `SimulatedJoints` (Step 5); ✅ `HardwareJoints` (P3-T7) |
 | `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | ✅ `RobotSession` per WebSocket (Step 5); `session/hardware.py` routes `hw.*` to the DeviceManager (P2-T6) |
-| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | ✅ `GET /api/robots[/{name}]` (Step 2) and `WS /ws` (Step 5); the v4 REST endpoints are gone (final integration); `hw.*` ✅ (P2-T6; enable/jog answer `NOT_AVAILABLE` until Phase 3); `path.*` 📋 |
+| `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | ✅ `GET /api/robots[/{name}]` (Step 2) and `WS /ws` (Step 5); the v4 REST endpoints are gone (final integration); `hw.*` ✅ (P2-T6), with motion `hw.enable`/`disable`/`speed`/`jog`/`set_zero` ✅ (P3-T8); `path.*` 📋 |
 | `hardware.transports` | Byte streams: serial, pseudo-terminal, loopback (TCP 📋 Phase 4) | bytes ↔ bytes | pyserial, pyserial-asyncio-fast | Loopback and pty tests | Transport only | ✅ Phase 2 (P2-T2) |
 | `hardware.discovery` | Serial port list + display-only board hint | — → ports | pyserial | Unit tests | None | ✅ Phase 2 (P2-T2) |
 | `hardware.protocol` | Framing, CRC, versioning, codec | bytes ↔ typed messages | — | Codec fuzz tests | **Defines the protocol** | ✅ Phase 2 (P2-T1; multi-line CAPABILITIES, ADR-0009) |
 | `hardware.devices` | `DeviceClient`: handshake, requests, ACKs, telemetry, `FakeDevice` | messages ↔ device state | protocol, transports | Against `FakeDevice` | Uses the protocol | ✅ Phase 2 (FakeDevice P2-T3, incl. `--pty`; DeviceClient P2-T4) |
 | `hardware.manager` | `DeviceManager`: connected devices, one controller per device, STOP from any session, event fan-out | connect specs, session calls ↔ device events | `hardware.devices` | Against `FakeDevice` | None | ✅ Phase 2 (P2-T5) |
-| `hardware.mapping` | Joint ↔ channel conversion (gear ratio, offset, direction) | joint units ↔ actuator units | `model` | Unit tests | **Defines the HAL boundary** | 📋 Phase 3 |
+| `hardware.mapping` | Joint ↔ channel conversion (gear ratio, offset, direction) | joint units ↔ actuator units | `model` | Unit tests | **Defines the HAL boundary** | ✅ `mapping.py`, hardware profiles (P3-T6) |
 | `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | ✅ every robot built from its description (Step 3); Z-up world group for target and trail |
 | `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI on `WS /ws`, generic over joints, units and paths (Phase 1.5); hardware shell ✅ (Phase 2: connect wizard, `Simulate | Hardware` switch, STOP + `Space`, fault banner, status bar; `app/hardware.ts` keeps the state) |
-| `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | 📋 Phase 3 |
+| `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | ✅ library + PC build (P3-T1…T4); 🟡 ESP32 built on a placeholder board, bench tests pending (P3-T5) |
 
 ## 4. Key data flows
 
@@ -120,7 +120,7 @@ drag target ─ui→ ws {type:"ik.solve", ee:"tool", target:{xyz, rpy?}}
   → IKResult{q, error, clamped} → ws ik.result; SimulatedJoints.command(q) → state → viewer
 ```
 
-### 4.3 Hardware, command and feedback (📋 Phase 3)
+### 4.3 Hardware, command and feedback (✅ Phase 3, tested against FakeDevice)
 ```
 ui ─ws→ joints.command(q)
   → session → safety checks (limits, collision, velocity) → HardwareJoints.command(q)
@@ -129,8 +129,8 @@ ui ─ws→ joints.command(q)
   ← TELEMETRY(ch, pos, vel, faults) at 50–200 Hz
   → mapping: channel → joint units → JointState → session → ws state → viewer
 ```
-In hardware mode the viewer shows **measured** positions. The commanded pose
-can be shown as a ghost overlay.
+In hardware mode the viewer shows **measured** positions, and the commanded
+pose (`state.q_cmd`) as a translucent ghost while the motors are enabled.
 
 ## 5. Sessions and state
 

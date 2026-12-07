@@ -8,11 +8,10 @@ _Last updated: 2026-12-07_
 flowchart LR
     P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>✅ done"]
     P15 --> P2["2 · Local hardware comms<br/>✅ done"]
-    P2 --> P3["3 · ESP32 + custom PCB<br/>🚧 in progress"]
+    P2 --> P3["3 · ESP32 + custom PCB<br/>🟡 done in simulation"]
     P3 --> P4["4 · Universal hardware<br/>📋"]
     P4 --> P5["5 · Control & analysis<br/>📋"]
     P5 --> P6["6 · CAD · URDF · ROS 2<br/>🔮"]
-    style P3 fill:#4F46E5,color:#fff
 ```
 
 ---
@@ -47,22 +46,26 @@ hardware work starts.
 
 | Item | Status |
 |---|---|
-| WebSocket hardware messages ([API](WEBSOCKET_API.md#5-hardware--phase-2-motion--phase-3)) | ✅ `hw.*` (P2-T6); `hw.enable` / `hw.jog` answer `NOT_AVAILABLE` until Phase 3 |
+| WebSocket hardware messages ([API](WEBSOCKET_API.md#5-hardware--phase-2-motion--phase-3)) | ✅ `hw.*` (P2-T6); motion (`hw.enable`, `hw.jog`, …) added in Phase 3 (P3-T8) |
 | Serial port discovery and connect/disconnect | ✅ backend: `discovery.py`, serial / pty / loopback transports, `DeviceManager` (P2-T2, P2-T5) |
 | Device protocol v0 codec + `HELLO` / `GET_CAPABILITIES` handshake | ✅ codec (P2-T1), multi-line `CAPABILITIES` ([ADR-0009](adr/0009-capabilities-across-lines.md)), `DeviceClient` (P2-T4) |
 | **FakeDevice** (protocol-complete simulator) for testing without hardware | ✅ in-process and on a pseudo-terminal (`--pty`) (P2-T3) |
 | Connect wizard UI, status bar, STOP button, fault banner | ✅ wizard (P2-T8), hardware shell and the Playwright "Done when" test, in-process and on a pseudo-terminal (P2-T9) |
-| Collision check moved to the backend | ✅ `collision/`, sent as `state.collision` (P2-T7); gating hardware targets 📋 Phase 3 |
+| Collision check moved to the backend | ✅ `collision/`, sent as `state.collision` (P2-T7); hardware targets that collide are refused (P3-T8) |
 
-## Phase 3: Embedded integration · 🚧 in progress ([detailed plan](PLAN-phase-3.md))
+## Phase 3: Embedded integration · 🟡 done in simulation, hardware test pending ([detailed plan](PLAN-phase-3.md))
 
 | Item | Status |
 |---|---|
-| Firmware library skeleton (PlatformIO) + protocol v0 on ESP32 | 📋 |
-| Custom closed-loop stepper PCB integration | 📋 |
-| One motor + encoder: position control, telemetry | 📋 |
-| Real encoder feedback moving the 3D model (+ ghost of the command) | 📋 |
-| Watchdog, limits, fault latch, safe stop ([SAFETY](SAFETY.md)) | 📋 |
+| Firmware library (PlatformIO) + protocol v0 | ✅ `firmware/lib/RoboSimDevice`: protocol, channel (PID, trapezoid, limits, faults), device (P3-T1…T3), 82 native tests |
+| Firmware on the PC, same tests as FakeDevice | ✅ `native_device` on a pseudo-terminal passes the shared conformance suite (P3-T4) |
+| ESP32 port | 🟡 builds with 0 warnings on a **placeholder** board config (P3-T5); bench tests [HT-1…HT-6](HARDWARE_TESTS.md) wait for the PCB facts |
+| Custom closed-loop stepper PCB integration | 🟡 waiting for the PCB facts (`NEEDS_HUMAN`) |
+| Joint ↔ channel mapping, hardware profiles, `HardwareJoints` | ✅ (P3-T6, P3-T7) |
+| Motion in hardware mode: enable, speed cap, jog, zero; limits and collision refused | ✅ backend (P3-T8) |
+| *Enable motors*, speed, ghost robot, wizard step ④ (jog, flip, zero) | ✅ in the app, Playwright-tested against FakeDevice (P3-T9, P3-T10) |
+| Real encoder feedback moving the 3D model | 🟡 works against FakeDevice and the PC firmware; on a real board after HT-6 |
+| Watchdog, limits, fault latch, safe stop ([SAFETY](SAFETY.md)) | ✅ in the firmware and FakeDevice; 🟡 on a real board after HT-3…HT-5 |
 
 ## Phase 4: Universal hardware support · 📋
 

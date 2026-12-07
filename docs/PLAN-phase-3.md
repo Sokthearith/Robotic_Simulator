@@ -23,13 +23,19 @@
 >    [HARDWARE_TESTS.md](HARDWARE_TESTS.md) and wait for the owner. Until they
 >    pass, Phase 3 is 🟡 "done in simulation, hardware test pending".
 
+> **Status: 🟡 done in simulation, hardware test pending** (closed 2026-12-07).
+> Items 1–3 pass on `main`, and item 4 is written. The bench tests wait for
+> the real PCB facts: the 27 `PLACEHOLDER (NEEDS_HUMAN)` values in
+> `firmware/src/esp32_placeholder/board_config.h`. See
+> [What was built](#what-was-built) for the numbers.
+
 | Step | What | Status |
 |---|---|---|
-| 1 | Firmware: protocol v0 and the channel core | 📋 |
-| 2 | Firmware: the device, a PC build, and the ESP32 port | 📋 |
-| 3 | Backend: mapping, hardware profiles, `HardwareJoints` | 📋 |
-| 4 | Backend: motion in hardware mode (enable, jog, limits, collision) | 📋 |
-| 5 | UI: *Enable motors*, wizard step ④, ghost robot | 📋 |
+| 1 | Firmware: protocol v0 and the channel core | ✅ |
+| 2 | Firmware: the device, a PC build, and the ESP32 port | ✅ PC build · 🟡 ESP32 built, bench tests pending |
+| 3 | Backend: mapping, hardware profiles, `HardwareJoints` | ✅ |
+| 4 | Backend: motion in hardware mode (enable, jog, limits, collision) | ✅ |
+| 5 | UI: *Enable motors*, wizard step ④, ghost robot | ✅ |
 
 Each task on the [task board](#task-board) is its own branch and pull request,
 and each one leaves the app working.
@@ -95,8 +101,8 @@ profiles/                        example hardware profiles
 ## Step 1: Firmware, protocol v0 and the channel core
 
 ### Tasks
-- [ ] **P3-T1** `firmware/` PlatformIO project and `lib/RoboSimDevice/src/protocol/`: CRC-16/CCITT-FALSE; a line framer fed one byte at a time (512-byte limit, `\r\n` accepted, `#` debug lines, drop counters by reason as in DEVICE_PROTOCOL §2); decode every host → device message into typed structs with the same receiving rules as the Python codec (unknown fields, duplicate keys, wrong JSON types, NaN are rejected); encode every device → host message. ArduinoJson 7 through `lib_deps`, no heap use after start-up. Test vectors exported from the Python codec by `tools/make_protocol_vectors.py`. All three environments are declared in `platformio.ini`, and CI gets a firmware job that runs `pio test -e native`.
-- [ ] **P3-T2** `lib/RoboSimDevice/src/channel/` and `src/sim/`: the interfaces from HARDWARE_ABSTRACTION §6 (`IMotor`, `IEncoder`, `IController`); `PidController` (anti-windup, derivative on measurement); a trapezoidal setpoint generator (velocity and acceleration limits); `Channel` = motor + encoder + controller + limits: position and velocity modes, stop modes `decel` / `hold` / `disable`, `LIMIT` and `FOLLOWING_ERROR` checks, a latched per-channel fault, `SET_ZERO`; `SimMotor` + `SimEncoder`, the same first-order-lag plant as FakeDevice. Pure C++, no Arduino headers, so it runs in `native`.
+- [x] **P3-T1** `firmware/` PlatformIO project and `lib/RoboSimDevice/src/protocol/`: CRC-16/CCITT-FALSE; a line framer fed one byte at a time (512-byte limit, `\r\n` accepted, `#` debug lines, drop counters by reason as in DEVICE_PROTOCOL §2); decode every host → device message into typed structs with the same receiving rules as the Python codec (unknown fields, duplicate keys, wrong JSON types, NaN are rejected); encode every device → host message. A strict JSON reader and writer of its own (no ArduinoJson: it can't reject duplicate keys and wrong types the way the protocol needs), no heap use after start-up. Test vectors exported from the Python codec by `tools/make_protocol_vectors.py`. All three environments are declared in `platformio.ini`, and CI gets a firmware job that runs `pio test -e native`.
+- [x] **P3-T2** `lib/RoboSimDevice/src/channel/` and `src/sim/`: the interfaces from HARDWARE_ABSTRACTION §6 (`IMotor`, `IEncoder`, `IController`); `PidController` (anti-windup, derivative on measurement); a trapezoidal setpoint generator (velocity and acceleration limits); `Channel` = motor + encoder + controller + limits: position and velocity modes, stop modes `decel` / `hold` / `disable`, `LIMIT` and `FOLLOWING_ERROR` checks, a latched per-channel fault, `SET_ZERO`; `SimMotor` + `SimEncoder`, the same first-order-lag plant as FakeDevice. Pure C++, no Arduino headers, so it runs in `native`.
 
 ### Acceptance
 - CRC of `123456789` is `0x29B1`. Every complete line in DEVICE_PROTOCOL.md decodes.
@@ -109,7 +115,7 @@ profiles/                        example hardware profiles
 ### Module notes
 **Owner:** `firmware.protocol`, `firmware.channel`. **Inputs / outputs:**
 bytes ⇄ typed messages; setpoints + encoder counts → motor output.
-**Depends on:** ArduinoJson; nothing board-specific. **Tests:** Unity in
+**Depends on:** nothing board-specific (the JSON reader is the library's own). **Tests:** Unity in
 `pio test -e native`. **Protocol / HAL impact:** implements protocol v0 on
 the device side, without changing it. Defines the firmware HAL interfaces as
 documented in HARDWARE_ABSTRACTION §6.
@@ -119,9 +125,9 @@ documented in HARDWARE_ABSTRACTION §6.
 ## Step 2: Firmware, the device, a PC build, and the ESP32 port
 
 ### Tasks
-- [ ] **P3-T3** `lib/RoboSimDevice/src/device/` and `RoboSimDevice.h`: `RoboSimDevice(name, board, fw)`, `addChannel`, `begin(stream, baud)`, `poll()`. It handles every message in DEVICE_PROTOCOL §3 with the ACK/NACK codes of §6: `HELLO` (turns telemetry off), `CAPABILITIES` over several lines (ADR-0009), `STATUS`, `CONFIGURE_JOINT` (refused while enabled), the watchdog (armed by the first valid message, `stop_mode` on every enabled channel, `FAULT WATCHDOG` once, telemetry off, latched), **STOP processed before queued messages**, with queued motion answered `NACK STOPPED`, telemetry at the requested rate, `ESTOP` from a board input. Time and the stream are injected, so all of it is tested in `native`.
-- [ ] **P3-T4** `src/native_device/main.cpp`: the library with N sim channels on a pseudo-terminal. It prints the port path, like `fake --pty`, and takes the same stdin test hooks (`fault`, `estop`, `stall`, `status`). `backend/tests/device_conformance.py` holds the Phase 2 device scenarios as one shared suite. `test_fake_device_conformance.py` runs it against FakeDevice, and `test_firmware_native.py` against the `native_device` binary (skipped when it isn't built). A CI workflow builds the binary and runs it.
-- [ ] **P3-T5** `lib/RoboSimDevice/src/boards/esp32/` and `src/esp32_placeholder/`: `Esp32Board` (unique id, E-stop input, a 1 kHz control task on core 1), `StepDirMotor` (step pulses from a hardware timer or RMT, enable pin), `QuadratureEncoder` (PCNT, with overflow handling); `board_config.h` holds the **placeholder** pin map for a generic ESP32 dev board, every value marked `PLACEHOLDER (NEEDS_HUMAN)`. The `HELLO` is answered within 50 ms of the end of boot (HARDWARE_ABSTRACTION §3, DTR/RTS reset). A CI workflow runs `pio run -e esp32_placeholder` (cached toolchain). `docs/HARDWARE_TESTS.md` holds bench tests HT-1…HT-6 from SAFETY.md §3.
+- [x] **P3-T3** `lib/RoboSimDevice/src/device/` and `RoboSimDevice.h`: `RoboSimDevice(name, board, fw)`, `addChannel`, `begin(stream, baud)`, `poll()`. It handles every message in DEVICE_PROTOCOL §3 with the ACK/NACK codes of §6: `HELLO` (turns telemetry off), `CAPABILITIES` over several lines (ADR-0009), `STATUS`, `CONFIGURE_JOINT` (refused while enabled), the watchdog (armed by the first valid message, `stop_mode` on every enabled channel, `FAULT WATCHDOG` once, telemetry off, latched), **STOP processed before queued messages**, with queued motion answered `NACK STOPPED`, telemetry at the requested rate, `ESTOP` from a board input. Time and the stream are injected, so all of it is tested in `native`.
+- [x] **P3-T4** `src/native_device/main.cpp`: the library with N sim channels on a pseudo-terminal. It prints the port path, like `fake --pty`, and takes the same stdin test hooks (`fault`, `estop`, `stall`, `status`). `backend/tests/device_conformance.py` holds the Phase 2 device scenarios as one shared suite. `test_fake_device_conformance.py` runs it against FakeDevice, and `test_firmware_native.py` against the `native_device` binary (skipped when it isn't built). A CI workflow builds the binary and runs it.
+- [x] **P3-T5** `lib/RoboSimDevice/src/boards/esp32/` and `src/esp32_placeholder/`: `Esp32Board` (unique id, E-stop input, a 1 kHz control task on core 1), `StepDirMotor` (step pulses from a hardware timer or RMT, enable pin), `QuadratureEncoder` (PCNT, with overflow handling); `board_config.h` holds the **placeholder** pin map for a generic ESP32 dev board, every value marked `PLACEHOLDER (NEEDS_HUMAN)`. The `HELLO` is answered within 50 ms of the end of boot (HARDWARE_ABSTRACTION §3, DTR/RTS reset). A CI workflow runs `pio run -e esp32_placeholder` (cached toolchain). `docs/HARDWARE_TESTS.md` holds bench tests HT-1…HT-6 from SAFETY.md §3.
 
 ### Acceptance
 - Native device tests: every row of DEVICE_PROTOCOL §5 and every NACK code of §6 has a test. STOP queued behind 50 messages is processed first. With an injected clock, the watchdog fires at `watchdog_ms` ± 1 ms and reports `FAULT WATCHDOG` once.
@@ -143,8 +149,8 @@ disagreement with FakeDevice is fixed on the wrong side, with a test.
 ## Step 3: Backend, mapping, hardware profiles, `HardwareJoints`
 
 ### Tasks
-- [ ] **P3-T6** `hardware/mapping.py`: `JointMapping(gear_ratio, direction, zero_offset)` with `to_actuator` / `to_joint` for positions, velocities and limits (HARDWARE_ABSTRACTION §4; `direction: -1` swaps min and max). `hardware/profiles/`: the `hardware-profile/0.1` loader (YAML, units as strings like the robot loader, errors with file and line), a JSON Schema in `docs/schema/hardware-profile-0.1.json`, and examples in `profiles/`: `two_link_arm_fake.yaml` and `placeholder_esp32.yaml`. A profile overrides the robot file's `hardware:` defaults ([ROBOT_DESCRIPTION.md §7](ROBOT_DESCRIPTION.md)).
-- [ ] **P3-T7** `joints/hardware.py`: **`HardwareJoints(JointStateSource)`** over a `ManagedDevice` and the mapping. `configure()` sends `CONFIGURE_JOINT` for each mapped channel, with the joint limits converted to actuator limits. `command(q, qd_max)` **rejects** (doesn't clamp) out-of-limit vectors, sends `SET_POSITION` with `vel_max` from `qd_max`, and may be called from a worker thread (it hands over to the event loop). `read()` gives the latest telemetry mapped to joints, with `q_cmd` the last accepted command. `stop()` sends `STOP hold`. Telemetry older than 3 frames marks the state stale.
+- [x] **P3-T6** `hardware/mapping.py`: `JointMapping(gear_ratio, direction, zero_offset)` with `to_actuator` / `to_joint` for positions, velocities and limits (HARDWARE_ABSTRACTION §4; `direction: -1` swaps min and max). `hardware/profiles/`: the `hardware-profile/0.1` loader (YAML, units as strings like the robot loader, errors with file and line), a JSON Schema in `docs/schema/hardware-profile-0.1.json`, and examples in `profiles/`: `two_link_arm_fake.yaml` and `placeholder_esp32.yaml`. A profile overrides the robot file's `hardware:` defaults ([ROBOT_DESCRIPTION.md §7](ROBOT_DESCRIPTION.md)).
+- [x] **P3-T7** `joints/hardware.py`: **`HardwareJoints(JointStateSource)`** over a `ManagedDevice` and the mapping. `configure()` sends `CONFIGURE_JOINT` for each mapped channel, with the joint limits converted to actuator limits. `command(q, qd_max)` **rejects** (doesn't clamp) out-of-limit vectors, sends `SET_POSITION` with `vel_max` from `qd_max`, and may be called from a worker thread (it hands over to the event loop). `read()` gives the latest telemetry mapped to joints, with `q_cmd` the last accepted command. `stop()` sends `STOP hold`. Telemetry older than 3 frames marks the state stale.
 
 ### Acceptance
 - `to_joint(to_actuator(x)) == x` within 1e-12 over 10,000 random values, gear ratios and offsets, both directions. Limits map correctly for `direction: -1` and for linear joints.
@@ -165,7 +171,7 @@ never sees robot geometry. No protocol change.
 ## Step 4: Backend, motion in hardware mode
 
 ### Tasks
-- [ ] **P3-T8** `session/`, `api/`: in hardware mode the session's joint source is `HardwareJoints`. `hw.enable` refuses while faults are latched or moving joints are unmapped. Otherwise it sends `CONFIGURE_JOINT`, then `ENABLE`, and sets the **speed cap to 25 %** (SAFETY rule 9). `hw.disable` and `hw.speed {fraction}` (0.05–1) are added. `hw.jog {joint, delta}`: at most ±5° or ±5 mm, enabled only, for wizard step ④. `hw.set_zero {joint, value?}` sends `SET_ZERO` (rule 8). `joints.command` and `ik.solve` move the hardware: targets outside the joint limits are refused with `OUT_OF_LIMITS`, and **targets that collide are refused with `COLLISION`** (rule 7), with the pairs. In hardware mode, `state` streams all the time at 30 Hz with `source: "hardware"`, the measured `q` and the commanded `q_cmd`. Leaving hardware mode, or losing control, sends `STOP disable`. Schemas, `messages.ts`, the contract examples and WEBSOCKET_API §5/§6 cover all of it.
+- [x] **P3-T8** `session/`, `api/`: in hardware mode the session's joint source is `HardwareJoints`. `hw.enable` refuses while faults are latched or moving joints are unmapped. Otherwise it sends `CONFIGURE_JOINT`, then `ENABLE`, and sets the **speed cap to 25 %** (SAFETY rule 9). `hw.disable` and `hw.speed {fraction}` (0.05–1) are added. `hw.jog {joint, delta}`: at most ±5° or ±5 mm, enabled only, for wizard step ④. `hw.set_zero {joint, value?}` sends `SET_ZERO` (rule 8). `joints.command` and `ik.solve` move the hardware: targets outside the joint limits are refused with `OUT_OF_LIMITS`, and **targets that collide are refused with `COLLISION`** (rule 7), with the pairs. In hardware mode, `state` streams all the time at 30 Hz with `source: "hardware"`, the measured `q` and the commanded `q_cmd`. Leaving hardware mode, or losing control, sends `STOP disable`. Schemas, `messages.ts`, the contract examples and WEBSOCKET_API §5/§6 cover all of it.
 
 ### Acceptance
 - Contract test: every new message round-trips through pydantic and the TS types.
@@ -189,12 +195,12 @@ unchanged.
 ## Step 5: UI, *Enable motors*, wizard step ④, ghost robot
 
 ### Tasks
-- [ ] **P3-T9** The hardware shell and viewer: an **Enable motors** button next to STOP (not shown until mapped, disabled with a reason while faults are latched, and needed again after every clear, reconnect or mode change), a speed control (25 % after enable), the joint sliders and IK unlocked in hardware mode once enabled, the **ghost robot** (translucent `--primary` at 25 %, at `q_cmd`, UI_DESIGN.md), and refusals (`OUT_OF_LIMITS`, `COLLISION`) in plain words. Playwright `hardware-motion.spec.ts`, in-process and pty: map → enable → IK move (the measured robot follows, the ghost leads) → FK slider → refused colliding target → speed cap → STOP → re-enable needed.
-- [ ] **P3-T10** Connect wizard step ④ "Test and enable": one row per mapped joint with **jog −5° / +5°** buttons (`hw.jog`). It shows the measured position change and asks "Did it move the right way?", with a quick **flip direction** if not. *Set zero here* (`hw.set_zero`). It ends with *Enable motors*. Unit tests with the fake client, and a Playwright `wizard-jog.spec.ts`.
+- [x] **P3-T9** The hardware shell and viewer: an **Enable motors** button next to STOP (not shown until mapped, disabled with a reason while faults are latched, and needed again after every clear, reconnect or mode change), a speed control (25 % after enable), the joint sliders and IK unlocked in hardware mode once enabled, the **ghost robot** (translucent `--primary` at 25 %, at `q_cmd`, UI_DESIGN.md), and refusals (`OUT_OF_LIMITS`, `COLLISION`) in plain words. Playwright `hardware-motion.spec.ts`, in-process and pty: map → enable → IK move (the measured robot follows, the ghost leads) → FK slider → refused colliding target → speed cap → STOP → re-enable needed.
+- [x] **P3-T10** Connect wizard step ④ "Test and enable": one row per mapped joint with **jog −5° / +5°** buttons (`hw.jog`). It shows the measured position change and asks "Did it move the right way?", with a quick **flip direction** if not. *Set zero here* (`hw.set_zero`). It ends with *Enable motors*. Unit tests with the fake client, and a Playwright `wizard-jog.spec.ts`.
 
 ### Acceptance
 - Both Playwright specs pass in-process and on a pseudo-terminal; axe finds 0 violations on the new parts.
-- STOP and `Space` still work in every new state; *Enable motors* never shows while a fault is latched.
+- STOP and `Space` still work in every new state; *Enable motors* is disabled, with the reason in plain words, while a fault is latched (the backend refuses it too).
 - The ghost is drawn only in hardware mode, and matches `q_cmd` (checked through the viewer's test hook).
 - The simulation-only app is unchanged: the self-test, app, sessions and Phase 2 hardware e2e tests still pass.
 
@@ -225,8 +231,44 @@ Agents never flash a board or move a real motor. `docs/HARDWARE_TESTS.md`
 The owner records each result in the status board as `HW_OK HT-n` or
 `HW_FAIL HT-n <notes>`. An `HW_FAIL` becomes a fix task.
 
+## What was built
+
+Measured on `main` when the phase closed:
+
+| Done-when item | Result |
+|---|---|
+| 1. Firmware native tests and ESP32 build | `pio test -e native`: 82 tests pass (protocol, channel, device). `pio run -e esp32_placeholder` builds with **0 warnings** in library code; CI fails on any new one |
+| 2. Same device tests as FakeDevice | `backend/tests/device_conformance.py` passes against FakeDevice **and** the `native_device` build on a pseudo-terminal (CI job *native_device + device conformance*) |
+| 3. Browser motion against FakeDevice | `hardware-motion.spec.ts` and `wizard-jog.spec.ts` pass in-process and on a pseudo-terminal; axe finds 0 violations |
+| 4. Bench tests written | [HARDWARE_TESTS.md](HARDWARE_TESTS.md) HT-1…HT-6, waiting for the owner |
+
+Decisions made during the phase:
+
+- The firmware has its **own strict JSON reader** instead of ArduinoJson (P3-T1).
+  ADR-0007 named ArduinoJson only as an example.
+- **The first fault code stays** on a channel until `CLEAR_FAULT`; later faults
+  are still reported and still act (DEVICE_PROTOCOL §6, P3-H2).
+- Limits are compared **in double, before narrowing to float**, on the
+  firmware, so a value at the limit is accepted and one just past it is
+  refused, the same as FakeDevice (P3-H2).
+- The placeholder E-stop input is **fail-safe**: a normally closed contact to
+  GND, so a broken wire reads as "E-stop pressed" (P3-T5).
+- *Enable motors* stays visible but disabled, with the reason, while a fault is
+  latched (P3-T9), so a beginner sees why.
+
+Helper tasks, outside the task board: **P3-H1** (#44: `json0.py` fixes,
+queued motion dropped by STOP) and **P3-H2** (#51: the two firmware/FakeDevice
+alignments above, ESP32 warnings, platform pinned to `espressif32@9.0.0`,
+firmware docs).
+
 ## Follow-ups (not in Phase 3)
 
+- The PCB facts, then bench tests HT-1…HT-6 by the owner (`NEEDS_HUMAN`).
+- Check the **path** between two poses for collisions, not only the target.
+- After STOP and re-enable, the joints go limp for a moment before holding.
+  Hold position on enable instead.
+- `hardware.spec.ts` and `hardware-motion.spec.ts` could also run against the
+  `native_device` firmware build, not only FakeDevice.
 - STM32, RP2040 and AVR ports, TCP transport, the conformance tool: Phase 4.
 - Telemetry graphs, PID panel, step response: Phase 5.
 - Homing with an index pulse or a switch (`AbzEncoder`): after the PCB facts are known.
@@ -237,7 +279,7 @@ The owner records each result in the status board as `HW_OK HT-n` or
 |---|---|
 | The PCB facts never arrive | Placeholder board config, clearly marked. Everything else is tested on the PC build and FakeDevice. The phase closes 🟡 |
 | The firmware and FakeDevice drift apart | One shared conformance suite runs against both (P3-T4). The Python codec's vectors drive the firmware's codec tests (P3-T1) |
-| ArduinoJson doesn't reject duplicate keys or wrong types the way the protocol says | T1 adds the checks around it, and the vector set covers every receiving rule |
+| ArduinoJson doesn't reject duplicate keys or wrong types the way the protocol says | Happened: T1 wrote its own strict, zero-heap JSON reader instead, and the vector set covers every receiving rule |
 | ESP32 toolchain download is slow in CI | Separate workflow, cached `~/.platformio`. Only P3-T5's files trigger it |
 | Thread and event-loop mix-ups in `HardwareJoints` (the session handles messages in a worker thread) | One hand-over point (`call_soon_threadsafe`), tested from 4 threads (P3-T7) |
 | Timing tests flake on CI | Injected clocks in native tests; tolerances as in Phase 2 for the pty runs |

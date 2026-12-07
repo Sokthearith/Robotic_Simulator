@@ -55,11 +55,12 @@ flowchart LR
 |---|---|
 | 3D visualizer, themes, animation | ✅ Vite + TypeScript app, works offline |
 | FK, IK, manual joint control | ✅ generic, in the Python backend, for any robot file |
-| Collision checking | ✅ backend check (in every state update) + browser highlight; blocking hardware moves 📋 Phase 3 |
+| Collision checking | ✅ backend check (in every state update) + browser highlight; colliding hardware moves refused |
 | Any robot from a YAML file | ✅ |
 | Python backend (FastAPI) | ✅ REST + WebSocket `/ws` |
 | Serial discovery and device handshake | ✅ backend and WebSocket API, with a simulated device (Phase 2); connect wizard, STOP, fault banner and status bar in the app |
-| ESP32 firmware + custom stepper PCB | 📋 Phase 3 |
+| Motion on hardware: *Enable motors*, jog, speed cap, ghost robot | ✅ tested against a simulated device and the firmware's PC build |
+| ESP32 firmware + custom stepper PCB | 🟡 firmware library ✅; ESP32 builds on a placeholder board, bench tests wait for the PCB facts |
 | STM32 / RP2040 / Arduino | 📋 Phase 4 |
 | Telemetry graphs, PID tuning | 📋 Phase 5 |
 | CAD import, URDF, ROS 2 | 🔮 Phase 6 |
