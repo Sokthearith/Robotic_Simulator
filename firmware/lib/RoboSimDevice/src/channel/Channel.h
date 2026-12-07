@@ -19,8 +19,9 @@
 // - an unhealthy encoder (checked enabled or not) → disable, latch ENCODER.
 #pragma once
 
-#include <cmath>
-#include <cstdint>
+#include <stdint.h>
+
+#include "../compat.h"
 
 #include "IController.h"
 #include "IEncoder.h"

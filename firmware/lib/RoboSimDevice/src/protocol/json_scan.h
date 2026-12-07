@@ -45,8 +45,8 @@ class Validator {
  private:
   bool readKey(const char* p, size_t* i, size_t end, size_t base, size_t* top);
 
-  uint16_t frames_[kMaxDepth];    // per open container: its first key in keys_, or kArray
-  uint16_t keys_[kMaxOpenKeys];   // where the keys of the open objects start
+  uint8_t frames_[kMaxDepth];    // per open container: its first key in keys_, or kArray
+  uint16_t keys_[kMaxOpenKeys];  // where the keys of the open objects start
 };
 
 size_t skipSpace(const char* p, size_t i, size_t end);

@@ -1,0 +1,111 @@
+# Builds the Phase 4 board ports: compile only. Nothing here flashes a
+# board; the bench tests are the owner's (docs/HARDWARE_TESTS.md).
+#
+# One job per env. An env is built only once its source folder exists
+# (src/<env>/; esp32_placeholder_wifi builds src/esp32_placeholder/ until
+# P4-T4 gives it its own); otherwise the job says so and passes. The
+# esp32_placeholder env itself stays in firmware-esp32.yml.
+name: Firmware ports
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware-ports.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware-ports.yml"
+
+jobs:
+  port:
+    name: Build ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - env: esp32_placeholder_wifi
+            src: esp32_placeholder
+          - env: stm32_nucleo_f446re
+            src: stm32_nucleo_f446re
+          - env: rp2040_pico
+            src: rp2040_pico
+          - env: arduino_mega2560
+            src: arduino_mega2560
+            max_ram: 75  # % of the Mega's 8 KB for static data; the rest is stack
+          - env: avr_check
+            src: avr_check
+            max_ram: 75
+    env:
+      # -Wall -Wextra for the whole build; only warnings in our own code (the
+      # library and the env's application) fail the job, not the framework's.
+      # Set for the job, so the size step doesn't rebuild with other flags.
+      PLATFORMIO_BUILD_FLAGS: -Wall -Wextra
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is there anything to build?
+        id: check
+        run: |
+          if [ -d "firmware/src/${{ matrix.src }}" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ matrix.env }}: firmware/src/${{ matrix.src }}/ doesn't exist yet, nothing to build (skipped)"
+            echo "${{ matrix.env }}: skipped, firmware/src/${{ matrix.src }}/ doesn't exist yet" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.build == 'true'
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        if: steps.check.outputs.build == 'true'
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: platformio-${{ matrix.env }}-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+          restore-keys: platformio-${{ matrix.env }}-${{ runner.os }}-
+      - if: steps.check.outputs.build == 'true'
+        run: pip install platformio
+
+      - name: Build (pio run -e ${{ matrix.env }})
+        if: steps.check.outputs.build == 'true'
+        run: |
+          set -o pipefail
+          pio run -e ${{ matrix.env }} -d firmware 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # Our own code, the whole library and the application, must build
+      # without a warning. The framework's own warnings don't count.
+      - name: No warnings in the library or the application
+        if: steps.check.outputs.build == 'true'
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          if grep -E "(lib/RoboSimDevice|src/${{ matrix.src }})/[^:]+:[0-9]+:[0-9]+: warning:" "$log"; then
+            echo "::error::compiler warnings in lib/RoboSimDevice or src/${{ matrix.src }}"
+            exit 1
+          fi
+
+      - name: RAM budget
+        if: steps.check.outputs.build == 'true' && matrix.max_ram
+        run: |
+          used=$(grep -E "^RAM:" "$RUNNER_TEMP/build.log" | grep -oE "[0-9.]+%" | tr -d %)
+          echo "RAM: ${used}% (budget ${{ matrix.max_ram }}%)"
+          if ! awk -v u="$used" -v m="${{ matrix.max_ram }}" 'BEGIN { exit !(u != "" && u <= m) }'; then
+            echo "::error::${{ matrix.env }} uses ${used}% of the RAM, over its ${{ matrix.max_ram }}% budget"
+            exit 1
+          fi
+
+      - name: Size summary
+        if: steps.check.outputs.build == 'true'
+        run: |
+          {
+            echo "### ${{ matrix.env }} size"
+            echo '```'
+            grep -E "^(RAM|Flash):" "$RUNNER_TEMP/build.log"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          pio run -e ${{ matrix.env }} -d firmware -t size

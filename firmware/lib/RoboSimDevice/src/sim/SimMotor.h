@@ -8,7 +8,7 @@
 // first-order lag of LAG_S = 20 ms.
 #pragma once
 
-#include <cmath>
+#include "../compat.h"
 
 #include "../channel/IMotor.h"
 

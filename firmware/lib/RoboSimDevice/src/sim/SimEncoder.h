@@ -1,11 +1,11 @@
 // SimEncoder: reads a SimMotor's shaft, for tests and the PC build.
 #pragma once
 
-#include <cmath>
-#include <cstdint>
+#include <stdint.h>
 
 #include "../channel/IEncoder.h"
 #include "../channel/Types.h"
+#include "../compat.h"
 #include "SimMotor.h"
 
 namespace robosim {
@@ -18,7 +18,7 @@ class SimEncoder : public IEncoder {
 
   bool begin() override { return healthy_; }
   int32_t readCounts() const override {
-    return static_cast<int32_t>(std::lround(motor_.position() * cpr_ / kTwoPi));
+    return static_cast<int32_t>(lround(motor_.position() * cpr_ / kTwoPi));
   }
   float position() const override { return motor_.position(); }
   float velocity() const override { return motor_.velocity(); }

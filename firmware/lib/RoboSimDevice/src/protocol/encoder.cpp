@@ -27,7 +27,12 @@ struct Decimal {
 // The nearest decimal to x with `count` significant digits (printf rounds correctly).
 Decimal nearestDecimal(double x, int count) {
   char text[40];
+#if defined(__AVR__)
+  // avr-libc's printf has no floating point by default: dtostre() instead.
+  dtostre(x, text, static_cast<unsigned char>(count - 1), 0);  // "[-]d.ddde[+-]XX"
+#else
   snprintf(text, sizeof(text), "%.*e", count - 1, x);  // "[-]d.ddde[+-]XX"
+#endif
   Decimal d{};
   const char* q = text;
   d.negative = *q == '-';
@@ -38,6 +43,20 @@ Decimal nearestDecimal(double x, int count) {
   d.exponent = atoi(q + 1);
   return d;
 }
+
+#if defined(__AVR__)
+
+// On AVR a double is a 32-bit float, and avr-libc's strtod() isn't correctly
+// rounded, so the read-back test below can't be trusted there (and each try
+// costs ~100 µs at 16 MHz). Seven significant digits keep a float to within
+// about one unit in its last place, in one dtostre() call (~120 µs); Python
+// reads them as the nearest double. Not repr()'s shortest text, but the same
+// layout. HARDWARE_ABSTRACTION.md §6.
+constexpr int kAvrDigits = 7;
+
+Decimal shortestDecimal(double x) { return nearestDecimal(x, kAvrDigits); }
+
+#else
 
 // The next decimal with as many digits, away from zero (up) or towards it.
 Decimal step(Decimal d, bool up) {
@@ -100,6 +119,8 @@ Decimal shortestDecimal(double x) {
   }
   return nearestDecimal(x, 17);
 }
+
+#endif  // __AVR__
 
 }  // namespace
 
@@ -217,6 +238,12 @@ void JsonWriter::key(const char* name) {
 
 namespace {
 
+// The low `bits` of a byte, as a uint32_t: shifted in 32 bits even where int
+// has 16 (AVR), so `<< 12` and `<< 18` don't lose the high bits.
+uint32_t low(unsigned char byte, unsigned bits) {
+  return static_cast<uint32_t>(byte) & ((uint32_t{1} << bits) - 1u);
+}
+
 // Next code point of a UTF-8 string (lenient: surrogates pass, bad bytes
 // become U+FFFD).
 uint32_t nextCodePoint(const unsigned char** s) {
@@ -227,14 +254,14 @@ uint32_t nextCodePoint(const unsigned char** s) {
   if (c < 0x80) {
     cp = c;
   } else if ((c & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
-    cp = ((c & 0x1Fu) << 6) | (p[1] & 0x3Fu);
+    cp = (low(c, 5) << 6) | low(p[1], 6);
     n = 2;
   } else if ((c & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
-    cp = ((c & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+    cp = (low(c, 4) << 12) | (low(p[1], 6) << 6) | low(p[2], 6);
     n = 3;
   } else if ((c & 0xF8) == 0xF0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 &&
              (p[3] & 0xC0) == 0x80) {
-    cp = ((c & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12) | ((p[2] & 0x3Fu) << 6) | (p[3] & 0x3Fu);
+    cp = (low(c, 3) << 18) | (low(p[1], 6) << 12) | (low(p[2], 6) << 6) | low(p[3], 6);
     n = 4;
   }
   *s = p + n;
