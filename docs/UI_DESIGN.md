@@ -7,12 +7,14 @@
 > Status: 🟡 **partly applied**. Phase 1.5 Step 1 applied the colour tokens,
 > fonts, Lucide icons, focus ring and reduced-motion rule to the ported v4
 > layout. Phase 2 added the hardware parts: the `Simulate | Hardware` mode
-> switch, the connect wizard (step ④ shows "arrives in Phase 3"), the **STOP**
+> switch, the connect wizard, the **STOP**
 > button with `Space`, the fault banner, the status bar and the mode colour.
 > They are checked with axe in `frontend/tests/e2e/hardware.spec.ts`. Phase 3
 > (P3-T9) added ✅ **Enable motors**, the ✅ **speed limit**, the ✅ **ghost
 > robot**, refusals in plain words and the motors and stale-telemetry state in
 > the status bar (axe-checked in `frontend/tests/e2e/hardware-motion.spec.ts`).
+> P3-T10 built ✅ wizard step ④ *Test & enable*: jog ±5°, flip direction,
+> *Set zero here* and *Enable motors* (axe-checked in `wizard-jog.spec.ts`).
 > The rest of the layout in §2 and the other components in §5 come in later
 > phases.
 

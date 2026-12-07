@@ -152,7 +152,11 @@ class JointDisplay(Strict):
 
 
 class HardwareMapping(Strict):
-    """Reserved for Phase 3 (docs/HARDWARE_ABSTRACTION.md). Not used yet."""
+    """A joint's default device channel and conversion (ROBOT_DESCRIPTION §7).
+
+    ``hardware/mapping.py`` turns it into a ``JointMapping``; a hardware
+    profile may override it (docs/HARDWARE_ABSTRACTION.md §5).
+    """
 
     device: Name
     channel: int = Field(ge=0)

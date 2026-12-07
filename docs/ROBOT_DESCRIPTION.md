@@ -194,7 +194,7 @@ and the point it reaches in `target`.
 
 New solvers are plugins: see `kinematics/plugins/__init__.py`.
 
-## 7. Hardware mapping (🟡 parsed and validated now; used for motion in Phase 3)
+## 7. Hardware mapping (✅ used for motion since Phase 3)
 
 ```yaml
   hardware:
@@ -209,7 +209,9 @@ Conversion between joint units and actuator units happens only in the backend
 `hardware.mapping` module. Firmware works in actuator units and never sees
 robot geometry. Encoder and motor *types* are configured per device channel
 in a separate **hardware profile** file, not in the robot file, so the same
-robot can run on different hardware. See [HARDWARE_ABSTRACTION.md](HARDWARE_ABSTRACTION.md).
+robot can run on different hardware. A profile can also override these
+defaults ([HARDWARE_ABSTRACTION.md §5](HARDWARE_ABSTRACTION.md#5-hardware-profile-separate-from-the-robot-file);
+examples in `profiles/`). The conversion is `hardware/mapping.py`.
 
 ## 8. Collision block
 
