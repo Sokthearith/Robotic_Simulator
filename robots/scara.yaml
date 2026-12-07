@@ -65,13 +65,20 @@ links:
       - {name: vacuum stem, shape: cylinder, radius: 0.008, length: 0.03, origin: {xyz: [0, 0, -0.075]}, material: chrome}
       - {name: suction cup, shape: cylinder, radius_top: 0.012, radius_bottom: 0.03, length: 0.03, origin: {xyz: [0, 0, -0.085]}, material: rubber}
 
+# limits.velocity and limits.acceleration are what the motor controller may use
+# (sent to the device in CONFIGURE_JOINT, docs/SAFETY.md rule 2). Hardware
+# mode needs both on every joint. The simulation moves at the velocity limit
+# and doesn't use the acceleration yet.
+# The velocities equal the simulator's former default (180 deg/s, 250 mm/s),
+# so the on-screen motion is unchanged; the accelerations are gentle
+# starting values for a first hardware test.
 joints:
   - name: base_yaw
     type: revolute
     parent: base
     child: link1
     axis: [0, 0, 1]
-    limits: {lower: "-135deg", upper: "135deg"}
+    limits: {lower: "-135deg", upper: "135deg", velocity: "180deg/s", acceleration: "360deg/s^2"}
     display: {label: "Q1 (Base Yaw)", unit: deg}
 
   - name: elbow_yaw
@@ -80,7 +87,7 @@ joints:
     child: link2
     origin: {xyz: [0, -0.35, 0]}      # link 1 length
     axis: [0, 0, 1]
-    limits: {lower: "-140deg", upper: "140deg"}
+    limits: {lower: "-140deg", upper: "140deg", velocity: "180deg/s", acceleration: "540deg/s^2"}
     display: {label: "Q2 (Elbow Yaw)", unit: deg}
 
   - name: z_stroke
@@ -89,7 +96,7 @@ joints:
     child: quill
     origin: {xyz: [0, -0.30, 0.42]}   # link 2 length; tool flange height at 0 stroke
     axis: [0, 0, -1]                  # positive stroke moves the quill down
-    limits: {lower: "0mm", upper: "300mm"}
+    limits: {lower: "0mm", upper: "300mm", velocity: "250mm/s", acceleration: "1000mm/s^2"}
     display: {label: "Q3 (Z Stroke Quill)", unit: mm}
 
   - name: tool_roll
@@ -97,7 +104,7 @@ joints:
     parent: quill
     child: tool
     axis: [0, 0, 1]
-    limits: {lower: "-180deg", upper: "180deg"}
+    limits: {lower: "-180deg", upper: "180deg", velocity: "180deg/s", acceleration: "720deg/s^2"}
     display: {label: "Q4 (Tool Roll)", unit: deg}
 
 end_effectors:

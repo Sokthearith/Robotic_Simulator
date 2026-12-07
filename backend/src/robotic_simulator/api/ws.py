@@ -6,10 +6,13 @@ Per connection, four tasks share the socket:
   at once, in a task of its own, so it never waits behind anything queued
   (SAFETY.md rule 10); every other message goes to the worker;
 - the **worker** handles the messages in order: ``hw.*`` through
-  ``SessionHardware`` (``session/hardware.py``), the rest through
-  ``RobotSession``, and queues the replies;
+  ``SessionHardware`` (``session/hardware.py``), the rest (and ``hw.jog``)
+  through ``RobotSession``, and queues the replies. Leaving hardware mode and
+  loading a robot first release the hardware (``STOP`` ``disable``);
 - the **streamer** sends a ``state`` message at ``STATE_RATE_HZ`` while the
-  joints are moving, then one last one when they stop;
+  joints are moving, then one last one when they stop. In hardware mode it
+  sends one at ``HARDWARE_STATE_RATE_HZ`` all the time: the measured joints
+  move whether or not this session commanded them;
 - the **writer** is the only task that sends, so messages never interleave.
 
 Hardware events (``hw.device``, ``hw.status``, ``hw.telemetry``,
@@ -38,12 +41,14 @@ from robotic_simulator.session import RobotSession
 from robotic_simulator.session.hardware import SessionHardware
 
 STATE_RATE_HZ = 60.0
+HARDWARE_STATE_RATE_HZ = 30.0
 STOP_GRACE_S = 1.0
 """How long a closing socket waits for its ``hw.stop`` requests still in flight."""
 TELEMETRY_BACKLOG = 64
+"""``hw.telemetry`` (and hardware-mode ``state``) is dropped while this many messages
+wait to be sent (a slow client)."""
 _CLOSING: set[asyncio.Task[None]] = set()
 """Closing sessions' hardware work, kept referenced until it finishes."""
-"""``hw.telemetry`` is dropped while this many messages wait to be sent (a slow client)."""
 
 
 def _error(code: s.ErrorCode, message: str, re: str | None = None, **kw: Any) -> s.ErrorMessage:
@@ -91,7 +96,9 @@ class _Connection:
         self.inbox: asyncio.Queue[BaseModel] = asyncio.Queue()
         self.lock = asyncio.Lock()  # one RobotSession call at a time
         self.wake = asyncio.Event()  # set when the joints start moving
-        self.hw = SessionHardware(manager, session, self.push, on_control_lost=self._control_lost)
+        self.hw = SessionHardware(
+            manager, session, self.push, on_control_lost=self._control_lost, lock=self.lock
+        )
         session.hardware_check = self.hw.check_hardware_mode
         self._background: set[asyncio.Task[None]] = set()
         self._stops: set[asyncio.Task[None]] = set()
@@ -164,12 +171,18 @@ class _Connection:
             replies = await self._guarded(msg, self._handle(msg))
             for reply in replies:
                 self.push(reply)
-            if any(isinstance(r, s.State) and any(r.qd) for r in replies):
+            if any(_streams(r) for r in replies):
                 self.wake.set()
 
     async def _handle(self, msg: BaseModel) -> list[BaseModel]:
-        if getattr(msg, "type", "").startswith("hw."):
+        if getattr(msg, "type", "").startswith("hw.") and not isinstance(msg, s.HwJog):
             return await self.hw.handle(msg)
+        leaving = isinstance(msg, s.SessionSetMode) and msg.mode == "simulation"
+        if (leaving and self.session.mode == "hardware") or (
+            isinstance(msg, s.SessionLoadRobot)
+            and (self.session.enabled or self.session.hardware is not None)
+        ):
+            await self.hw.release(stop=True)  # STOP (disable) first
         async with self.lock:
             if isinstance(msg, s.SessionSetMode):
                 # In the loop's thread: hardware mode may take control of a
@@ -194,6 +207,9 @@ class _Connection:
         """The session is in hardware mode but no longer controls a device."""
 
         async def back_to_simulation() -> None:
+            if self.session.mode != "hardware" or self.hw.controls_a_device():
+                return
+            await self.hw.release(stop=True)  # whatever is still connected gets STOP
             async with self.lock:
                 if self.session.mode != "hardware" or self.hw.controls_a_device():
                     return
@@ -203,16 +219,20 @@ class _Connection:
         self._spawn(back_to_simulation())
 
     async def streamer(self) -> None:
-        period = 1.0 / STATE_RATE_HZ
         while True:
             await self.wake.wait()
             self.wake.clear()
             while True:
-                await asyncio.sleep(period)
+                hardware = self.session.mode == "hardware"
+                await asyncio.sleep(1.0 / (HARDWARE_STATE_RATE_HZ if hardware else STATE_RATE_HZ))
                 async with self.lock:
                     state = self.session.state()
                 if state is None:
                     break
+                if state.mode == "hardware":
+                    if self.outbox.qsize() < TELEMETRY_BACKLOG:
+                        self.outbox.put_nowait(state)
+                    continue  # all the time in hardware mode
                 self.outbox.put_nowait(state)
                 if not any(state.qd):
                     break  # that was the final, resting state
@@ -221,6 +241,13 @@ class _Connection:
         while True:
             msg = await self.outbox.get()
             await self.ws.send_json(s.dump(msg))
+
+
+def _streams(reply: BaseModel) -> bool:
+    """Whether ``reply`` starts the state stream: the joints move, or hardware mode."""
+    if isinstance(reply, s.State):
+        return reply.mode == "hardware" or any(reply.qd)
+    return isinstance(reply, s.SessionMode) and reply.mode == "hardware"
 
 
 def create_ws_router(

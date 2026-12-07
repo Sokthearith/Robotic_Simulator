@@ -1135,8 +1135,8 @@
    "limits": {
     "lower": -2.9670597283903604,
     "upper": 2.9670597283903604,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 6.283185307179586
    },
    "label": "Q1 (Base Yaw)",
    "display_unit": "deg",
@@ -1167,8 +1167,8 @@
    "limits": {
     "lower": -1.0471975511965976,
     "upper": 1.9198621771937625,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 6.283185307179586
    },
    "label": "Q2 (Shoulder Pitch)",
    "display_unit": "deg",
@@ -1199,8 +1199,8 @@
    "limits": {
     "lower": -2.443460952792061,
     "upper": 0.5235987755982988,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 6.283185307179586
    },
    "label": "Q3 (Elbow Pitch)",
    "display_unit": "deg",
@@ -1231,8 +1231,8 @@
    "limits": {
     "lower": -2.9670597283903604,
     "upper": 2.9670597283903604,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 12.566370614359172
    },
    "label": "Q4 (Forearm Roll)",
    "display_unit": "deg",
@@ -1263,8 +1263,8 @@
    "limits": {
     "lower": -1.9198621771937625,
     "upper": 1.9198621771937625,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 12.566370614359172
    },
    "label": "Q5 (Wrist Pitch)",
    "display_unit": "deg",
@@ -1295,8 +1295,8 @@
    "limits": {
     "lower": -3.141592653589793,
     "upper": 3.141592653589793,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 12.566370614359172
    },
    "label": "Q6 (Tool Roll)",
    "display_unit": "deg",

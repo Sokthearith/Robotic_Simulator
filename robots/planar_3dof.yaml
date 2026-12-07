@@ -37,6 +37,11 @@ links:
       - {name: link 3 plate, shape: hull, r1: 0.026, r2: 0.02, length: "150mm", thickness: 0.02, material: arm}
       - {name: wrist pin, shape: cylinder, radius: 0.01, length: 0.045, material: pin, collide: false}
 
+# limits.velocity and limits.acceleration are what the motor controller may use
+# (sent to the device in CONFIGURE_JOINT, docs/SAFETY.md rule 2). Hardware
+# mode needs both on every joint. The simulation moves at the velocity limit
+# and doesn't use the acceleration yet.
+# The accelerations reach full speed in about 1/3 s: gentle for a first test.
 joints:
   - name: shoulder
     type: revolute
@@ -44,7 +49,7 @@ joints:
     child: link1
     origin: {xyz: [0, 0, 0.12]}          # on top of the pedestal
     axis: [0, 0, 1]
-    limits: {lower: "-150deg", upper: "150deg", velocity: "120deg/s"}
+    limits: {lower: "-150deg", upper: "150deg", velocity: "120deg/s", acceleration: "360deg/s^2"}
     display: {label: "Shoulder", unit: deg}
 
   - name: elbow
@@ -53,7 +58,7 @@ joints:
     child: link2
     origin: {xyz: ["300mm", 0, 0.03]}    # end of link 1, one plate higher
     axis: [0, 0, 1]
-    limits: {lower: "-150deg", upper: "150deg", velocity: "150deg/s"}
+    limits: {lower: "-150deg", upper: "150deg", velocity: "150deg/s", acceleration: "450deg/s^2"}
     display: {label: "Elbow", unit: deg}
 
   - name: wrist
@@ -62,7 +67,7 @@ joints:
     child: link3
     origin: {xyz: ["250mm", 0, 0.025]}   # end of link 2, one plate higher
     axis: [0, 0, 1]
-    limits: {lower: "-120deg", upper: "120deg", velocity: "180deg/s"}
+    limits: {lower: "-120deg", upper: "120deg", velocity: "180deg/s", acceleration: "540deg/s^2"}
     display: {label: "Wrist", unit: deg}
 
 end_effectors:

@@ -587,8 +587,8 @@
    "limits": {
     "lower": -2.356194490192345,
     "upper": 2.356194490192345,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 6.283185307179586
    },
    "label": "Q1 (Base Yaw)",
    "display_unit": "deg",
@@ -619,8 +619,8 @@
    "limits": {
     "lower": -2.443460952792061,
     "upper": 2.443460952792061,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 9.42477796076938
    },
    "label": "Q2 (Elbow Yaw)",
    "display_unit": "deg",
@@ -651,8 +651,8 @@
    "limits": {
     "lower": 0.0,
     "upper": 0.3,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 0.25,
+    "acceleration": 1.0
    },
    "label": "Q3 (Z Stroke Quill)",
    "display_unit": "mm",
@@ -683,8 +683,8 @@
    "limits": {
     "lower": -3.141592653589793,
     "upper": 3.141592653589793,
-    "velocity": null,
-    "acceleration": null
+    "velocity": 3.141592653589793,
+    "acceleration": 12.566370614359172
    },
    "label": "Q4 (Tool Roll)",
    "display_unit": "deg",

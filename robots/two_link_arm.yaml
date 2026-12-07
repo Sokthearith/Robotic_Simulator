@@ -38,6 +38,11 @@ links:
 
 # Joints connect a parent link to a child link and say how the child moves.
 # The order of the moving joints here is the order of the joint sliders.
+# limits.velocity and limits.acceleration are what the motor controller may use
+# (sent to the device in CONFIGURE_JOINT, docs/SAFETY.md rule 2). Hardware
+# mode needs both on every joint. The simulation moves at the velocity limit
+# and doesn't use the acceleration yet.
+# The accelerations reach full speed in about 1/3 s: gentle for a first test.
 joints:
   - name: shoulder
     type: revolute                 # turns about "axis"
@@ -45,7 +50,7 @@ joints:
     child: upper_link
     origin: {xyz: [0, 0, 0.12]}    # on top of the pedestal
     axis: [0, 0, 1]                # vertical
-    limits: {lower: "-150deg", upper: "150deg", velocity: "120deg/s"}
+    limits: {lower: "-150deg", upper: "150deg", velocity: "120deg/s", acceleration: "360deg/s^2"}
     display: {label: "Shoulder", unit: deg}
 
   - name: elbow
@@ -54,7 +59,7 @@ joints:
     child: fore_link
     origin: {xyz: ["300mm", 0, 0.03]}   # end of the upper link, one plate higher
     axis: [0, 0, 1]
-    limits: {lower: "-150deg", upper: "150deg", velocity: "180deg/s"}
+    limits: {lower: "-150deg", upper: "150deg", velocity: "180deg/s", acceleration: "540deg/s^2"}
     display: {label: "Elbow", unit: deg}
 
 # The point you steer with inverse kinematics (the "tool centre point").

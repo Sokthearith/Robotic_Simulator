@@ -154,7 +154,8 @@ export interface RobotSummary {
 }
 
 // ---------------------------------------------------------------------------
-// WebSocket API (docs/WEBSOCKET_API.md): Phase 1.5 Step 5, hardware in Phase 2 (P2-T6).
+// WebSocket API (docs/WEBSOCKET_API.md): Phase 1.5 Step 5, hardware in Phase 2 (P2-T6),
+// motion on hardware in Phase 3 (P3-T8).
 //
 // Mirrors backend/src/robotic_simulator/api/schemas.py. Both sides are tested
 // against backend/tests/contract/ws_examples.json, so change them together.
@@ -172,12 +173,13 @@ export type ErrorCode =
   | 'ROBOT_NOT_FOUND'
   | 'ROBOT_INVALID'
   | 'IK_UNAVAILABLE'
-  | 'LIMIT_VIOLATION'
+  | 'OUT_OF_LIMITS'
   | 'COLLISION'
   | 'HW_NOT_CONNECTED'
   | 'HW_BUSY'
   | 'HW_FAULT'
   | 'HW_TIMEOUT'
+  | 'HW_NOT_READY'
   | 'NOT_AVAILABLE'
   | 'INTERNAL_ERROR';
 
@@ -211,7 +213,11 @@ export interface SessionSetMode extends WsRequestBase {
   mode: Mode;
 }
 
-/** Move to `q`; clamped to the joint limits in simulation. Answered by `state`. */
+/**
+ * Move to `q`; clamped to the joint limits in simulation. Answered by `state`.
+ * In hardware mode the motors must be enabled, and a target outside the limits
+ * (`OUT_OF_LIMITS`) or that collides (`COLLISION`) is refused: nothing is sent.
+ */
 export interface JointsCommand extends WsRequestBase {
   type: 'joints.command';
   q: number[];
@@ -274,14 +280,31 @@ export interface HwMap extends WsRequestBase {
   zero_offset?: number;
 }
 
-/** 📋 Phase 3: answers `error NOT_AVAILABLE` until then. */
+/**
+ * Configure and enable every mapped channel (hardware mode). Answered by
+ * `hw.motion` with the speed cap at 25 %; refused with `HW_NOT_READY`
+ * (unmapped joints, no position telemetry, ...) or `HW_FAULT` (a latched fault).
+ */
 export interface HwEnable extends WsRequestBase {
   type: 'hw.enable';
 }
 
-/** 📋 Phase 3: answers `error NOT_AVAILABLE` until then. */
+/** Disable every mapped channel. Answered by `hw.motion`. */
 export interface HwDisable extends WsRequestBase {
   type: 'hw.disable';
+}
+
+/** The speed cap, a fraction of each joint's velocity limit: 0.05-1. Enabled only. */
+export interface HwSpeed extends WsRequestBase {
+  type: 'hw.speed';
+  fraction: number;
+}
+
+/** The joint's current position reads `value` from now on (rad or m, default 0). Motors disabled. */
+export interface HwSetZero extends WsRequestBase {
+  type: 'hw.set_zero';
+  joint: string;
+  value?: number;
 }
 
 /** Safe stop: accepted from every tab, handled ahead of anything queued. */
@@ -298,7 +321,11 @@ export interface HwClearFault extends WsRequestBase {
   channel?: number;
 }
 
-/** 📋 Phase 3: answers `error NOT_AVAILABLE` until then. */
+/**
+ * Move one joint by `delta` from its last command: at most 5° (0.0873 rad) or
+ * 5 mm (0.005 m), else `BAD_MESSAGE`. Hardware mode, motors enabled. Answered
+ * by `state` (with `re`).
+ */
 export interface HwJog extends WsRequestBase {
   type: 'hw.jog';
   joint: string;
@@ -321,7 +348,9 @@ export type ClientMessage =
   | HwDisable
   | HwStop
   | HwClearFault
-  | HwJog;
+  | HwJog
+  | HwSpeed
+  | HwSetZero;
 
 // ---- Server -> client -----------------------------------------------------
 
@@ -344,7 +373,7 @@ export interface SessionModeMessage extends WsReplyBase {
   mode: Mode;
 }
 
-/** Sent on every change, and at 60 Hz while the joints move. */
+/** Sent on every change, at 60 Hz while the joints move, and at 30 Hz all the time in hardware mode. */
 export interface StateMessage extends WsReplyBase {
   type: 'state';
   /** Seconds since the session started. */
@@ -360,6 +389,12 @@ export interface StateMessage extends WsReplyBase {
   ee: Record<string, Vec3>;
   /** The backend interference check at `q`: part names, `"floor"` for the floor. */
   collision?: { ok: boolean; pairs: [string, string][] };
+  /** Hardware mode only: the motors are enabled and motion is accepted. */
+  enabled?: boolean;
+  /** Hardware mode only: the speed cap, a fraction of the joint velocity limits. */
+  speed?: number;
+  /** `source: 'hardware'` only: no recent telemetry, so `q` is the last known. */
+  stale?: boolean;
 }
 
 export interface IkResult extends WsReplyBase {
@@ -473,6 +508,30 @@ export interface HwMapping extends WsReplyBase {
   joints: JointMapping[];
 }
 
+/**
+ * Whether this tab may move the hardware, and its speed cap: the reply to
+ * `hw.enable`, `hw.disable` and `hw.speed`, and sent on its own when motion
+ * ends (a fault, leaving hardware mode, the device going away).
+ */
+export interface HwMotion extends WsReplyBase {
+  type: 'hw.motion';
+  enabled: boolean;
+  /** Fraction of each joint's velocity limit, 0.05-1. */
+  speed: number;
+}
+
+/** The reply to `hw.set_zero`: the channel now reads `actuator` (the joint reads `value`). */
+export interface HwZeroed extends WsReplyBase {
+  type: 'hw.zeroed';
+  joint: string;
+  device: string;
+  channel: number;
+  /** rad or m. */
+  value: number;
+  /** The `SET_ZERO` position sent to the channel, actuator units. */
+  actuator: number;
+}
+
 /** The reply to `hw.stop`: the devices that acknowledged it. */
 export interface HwStopped extends WsReplyBase {
   type: 'hw.stopped';
@@ -527,6 +586,8 @@ export type ServerMessage =
   | HwPorts
   | HwDevice
   | HwMapping
+  | HwMotion
+  | HwZeroed
   | HwStopped
   | HwStatus
   | HwFault
@@ -545,6 +606,11 @@ export interface ReplyMap {
   'hw.clear_fault': HwDevice;
   'hw.map': HwMapping;
   'hw.stop': HwStopped;
+  'hw.enable': HwMotion;
+  'hw.disable': HwMotion;
+  'hw.speed': HwMotion;
+  'hw.jog': StateMessage;
+  'hw.set_zero': HwZeroed;
 }
 export type RequestType = keyof ReplyMap;
 
@@ -567,6 +633,8 @@ const CLIENT_TYPES: Record<ClientMessage['type'], true> = {
   'hw.stop': true,
   'hw.clear_fault': true,
   'hw.jog': true,
+  'hw.speed': true,
+  'hw.set_zero': true,
 };
 const SERVER_TYPES: Record<ServerMessage['type'], true> = {
   'session.welcome': true,
@@ -579,6 +647,8 @@ const SERVER_TYPES: Record<ServerMessage['type'], true> = {
   'hw.ports': true,
   'hw.device': true,
   'hw.mapping': true,
+  'hw.motion': true,
+  'hw.zeroed': true,
   'hw.stopped': true,
   'hw.status': true,
   'hw.fault': true,

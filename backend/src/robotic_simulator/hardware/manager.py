@@ -23,11 +23,12 @@ Every hardware action from the WebSocket API goes through here
   ``STOP`` with ``mode: disable`` before the link is closed. The device
   watchdog covers a link that is already gone.
 - **Events** go to every attached session's listener: ``DeviceChanged``,
-  ``LinkChanged``, ``TelemetryFrame`` and ``FaultRaised``. A failing
-  listener is logged and doesn't affect the others.
+  ``LinkChanged``, ``TelemetryFrame``, ``FaultRaised`` and ``Stopped`` (after
+  ``stop``). A failing listener is logged and doesn't affect the others.
 
-The manager makes no motion decisions. In Phase 2 it never sends motion at
-all; ``HardwareJoints`` (Phase 3) will use ``control`` to get the client.
+The manager makes no motion decisions and sends no motion itself: in hardware
+mode the session's ``HardwareJoints`` (Phase 3) drive the clients of the devices
+the session controls (``control``), and ``set_zero`` is sent for the session.
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ from robotic_simulator.hardware.protocol.messages import (
     ClearFault,
     Fault,
     SetTelemetry,
+    SetZero,
     Status,
     StopMode,
     Telemetry,
@@ -153,7 +155,17 @@ class FaultRaised:
     message: str
 
 
-HwEvent = DeviceChanged | LinkChanged | TelemetryFrame | FaultRaised
+@dataclass(frozen=True)
+class Stopped:
+    """``stop`` sent ``STOP`` to a device, from ``session`` (any session may). Sessions
+    that were moving the device must enable again (no ``hw.*`` message of its own)."""
+
+    device: str
+    mode: StopMode
+    session: str
+
+
+HwEvent = DeviceChanged | LinkChanged | TelemetryFrame | FaultRaised | Stopped
 Listener = Callable[[HwEvent], None]
 
 
@@ -366,6 +378,8 @@ class DeviceManager:
         results = await asyncio.gather(
             *(self._stop(dev, mode) for dev in devices), return_exceptions=True
         )
+        for dev in devices:  # acknowledged or not, it was sent
+            self._emit(Stopped(dev.id, mode, session))
         failed = [dev.id for dev, r in zip(devices, results, strict=True) if r is not None]
         if failed:
             raise HardwareError(
@@ -398,6 +412,19 @@ class DeviceManager:
             else:
                 dev.faults.pop(channel, None)
         self._emit(dev.snapshot())
+
+    async def set_zero(self, session: str, device_id: str, channel: int, pos: float) -> None:
+        """``SET_ZERO`` (controller only): channel ``channel`` now reads ``pos``
+        (actuator units). The caller decides when zeroing is allowed (SAFETY.md rule 8)."""
+        dev = self.control(session, device_id)
+        try:
+            await dev.client.request(SetZero, ch=channel, pos=pos)
+        except Nacked as exc:
+            raise HardwareError("HW_FAULT", f"{device_id}: {exc}") from exc
+        except RequestTimeout as exc:
+            raise HardwareError("HW_TIMEOUT", f"{device_id}: {exc}") from exc
+        except DeviceError as exc:
+            raise HardwareError("HW_NOT_CONNECTED", f"{device_id}: {exc}") from exc
 
     # -- internals ------------------------------------------------------------
     async def _open(self, spec: ConnectSpec) -> tuple[Transport, FakeDevice | None]:

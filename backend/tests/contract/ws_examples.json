@@ -20,7 +20,10 @@
     {"v": 1, "type": "hw.stop", "id": "c-18"},
     {"v": 1, "type": "hw.stop", "device": "dev1"},
     {"v": 1, "type": "hw.clear_fault", "id": "c-20", "device": "dev1", "channel": 0},
-    {"v": 1, "type": "hw.jog", "id": "c-21", "joint": "shoulder", "delta": 0.0872665}
+    {"v": 1, "type": "hw.jog", "id": "c-21", "joint": "shoulder", "delta": 0.0872665},
+    {"v": 1, "type": "hw.speed", "id": "c-22", "fraction": 0.5},
+    {"v": 1, "type": "hw.set_zero", "id": "c-23", "joint": "shoulder", "value": 0.0},
+    {"v": 1, "type": "hw.set_zero", "joint": "elbow"}
   ],
   "server": [
     {"v": 1, "type": "session.welcome", "re": "c-1", "session_id": "5f0c9a3e2b7d4e1fa6c8b0d2e4f6a8c0", "api_versions": [1]},
@@ -42,7 +45,14 @@
     {"v": 1, "type": "hw.fault", "device": "dev1", "channel": 0, "code": "FOLLOWING_ERROR", "message": "the motor isn't following its target (stall or collision?)"},
     {"v": 1, "type": "hw.fault", "device": "dev1", "code": "ESTOP", "message": "E-stop input active"},
     {"v": 1, "type": "hw.telemetry", "device": "dev1", "t": 12.5, "channels": [{"pos": 0.41, "vel": 0.0, "err": 0.0012, "out": 0.03}, {"pos": -1.02, "vel": 0.12}]},
-    {"v": 1, "type": "error", "re": "c-16", "code": "NOT_AVAILABLE", "message": "Motion on real hardware arrives in Phase 3: motors can't be enabled or disabled yet", "hint": "Connecting, mapping and STOP work now"},
-    {"v": 1, "type": "error", "re": "c-13", "code": "HW_BUSY", "message": "device 'dev1' is controlled from another window or tab. You can watch it and press STOP here."}
+    {"v": 1, "type": "error", "re": "c-11", "code": "NOT_AVAILABLE", "message": "Wi-Fi (TCP) devices come in Phase 4"},
+    {"v": 1, "type": "error", "re": "c-13", "code": "HW_BUSY", "message": "device 'dev1' is controlled from another window or tab. You can watch it and press STOP here."},
+    {"v": 1, "type": "hw.motion", "re": "c-16", "enabled": true, "speed": 0.25},
+    {"v": 1, "type": "hw.motion", "enabled": false, "speed": 0.5},
+    {"v": 1, "type": "hw.zeroed", "re": "c-23", "joint": "shoulder", "device": "dev1", "channel": 0, "value": 0.0, "actuator": -1.1301},
+    {"v": 1, "type": "state", "re": "c-21", "t": 20.5, "mode": "hardware", "source": "hardware", "q": [0.0869, 0.785398], "qd": [0.21, 0.0], "q_cmd": [0.0872665, 0.785398], "ee": {"tip": [0.4251, 0.2104, 0.15]}, "collision": {"ok": true, "pairs": []}, "enabled": true, "speed": 0.25, "stale": false},
+    {"v": 1, "type": "error", "re": "c-24", "code": "OUT_OF_LIMITS", "message": "refused: the target is outside the joint limits, so nothing was sent", "hint": "Choose a target inside the limits", "details": ["shoulder: 3 is outside [-2.61799, 2.61799] rad"]},
+    {"v": 1, "type": "error", "re": "c-25", "code": "COLLISION", "message": "refused: the robot would collide at the target, so nothing was sent", "hint": "Choose a target where the robot clears itself and the floor", "details": ["upper_arm and floor"]},
+    {"v": 1, "type": "error", "re": "c-16", "code": "HW_NOT_READY", "message": "every moving joint must be mapped to a channel before enabling; unmapped: elbow", "hint": "Map them in the connect wizard (hw.map)", "details": ["elbow"]}
   ]
 }
