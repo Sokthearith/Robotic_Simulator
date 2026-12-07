@@ -4,7 +4,8 @@
 > `backend/src/robotic_simulator/hardware/protocol/` (P2-T1) encodes and
 > decodes every message below and checks the examples on this page.
 > `DeviceClient` (P2-T4) is the host side and FakeDevice (P2-T3) the
-> reference device side. 📋 Firmware: Phase 3. The framing is
+> reference device side. ✅ Firmware: Phase 3. ✅ Over TCP too (Phase 4,
+> P4-T1: the backend and FakeDevice; the firmware's TCP transport is 📋 P4-T4). The framing is
 > [ADR-0007](adr/0007-device-protocol-v0-framing.md) (Accepted). Message
 > semantics are independent of the encoding, so a binary v1 can be added
 > without changing them.
@@ -21,6 +22,28 @@ flowchart LR
 The transport moves bytes; the codec turns bytes into messages; the client
 implements behaviour. Each layer can be swapped without touching the others.
 
+### Transports
+
+The **same bytes** go over every transport: protocol v0 lines with their CRC,
+unchanged ([ADR-0010](adr/0010-tcp-transport.md)). Only how the bytes travel
+differs.
+
+| | USB serial ✅ | TCP over Wi-Fi ✅ backend (Phase 4) |
+|---|---|---|
+| Who opens the link | The backend opens the port (`/dev/ttyUSB0`, `COM3`) | The **device listens** on TCP port **5757** (set in its board config); the backend connects to its address. The backend still listens on `127.0.0.1` only |
+| How you find the device | `hw.ports.list` lists the serial ports | You type its name or IP address (and the port, if not 5757). mDNS discovery is a follow-up |
+| ACK timeout (§5) | 100 ms | 300 ms |
+| How many hosts | One: the port is opened exclusively | **One client at a time.** A second connection gets one line, `# busy`, and is closed. The backend shows "another computer is connected to this device" (`HW_BUSY`) |
+| The link goes away | Cable pulled | Connection closed or lost. Either way the device just stops hearing the host: the **watchdog** stops every enabled channel and latches `WATCHDOG` (§5), exactly as over serial. The device then closes that connection and accepts the next client |
+| Who can connect | Whoever holds the cable | **Anyone on the network**: there is no password in v0. Use it only on a network you trust ([SAFETY.md](SAFETY.md#4-network-devices-wi-fi)) |
+
+TCP already checks its data, but the CRC stays: it also catches bugs in the
+firmware's buffers. `# busy` is a debug line (§2), so a host that doesn't
+know the convention still ignores it and just sees the connection close.
+Try it without a board:
+`python -m robotic_simulator.hardware.devices.fake --tcp 5757` (FakeDevice,
+listening on `127.0.0.1:5757`).
+
 ## 2. v0 framing: JSON line + CRC
 
 ```
@@ -34,7 +57,9 @@ implements behaviour. Each layer can be swapped without touching the others.
 - A line with a bad CRC is dropped and counted. The sender relies on its
   timeout and retries.
 - Lines starting with `#` are **debug logs** from the device. They are shown
-  in the backend log and never parsed as messages.
+  in the backend log and never parsed as messages. One has a meaning for
+  the host: `# busy`, sent by a network device to a second client just
+  before it closes the connection (§1, Transports).
 - **Receiving:** a `\r`
   before the `\n` is accepted (Arduino `println`). CRC digits must be
   uppercase, so even a flipped case bit is caught. Unknown fields,

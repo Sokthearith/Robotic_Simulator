@@ -16,6 +16,8 @@
 > and the **25 % speed cap** after every enable (rule 9).
 > 📋 Phase 3: the UI for them (P3-T9, P3-T10), the firmware on a real board,
 > rule 6 on real hardware. Simulation mode has no physical risk.
+> ✅ Phase 4 (P4-T1): network devices in the backend and FakeDevice, with the
+> rules of §4; 📋 the firmware side (P4-T4) and the UI notice (P4-T9).
 
 ## 1. Layers of protection
 
@@ -97,3 +99,39 @@ emergency stopping needs the physical switch.
 5. Block the motor by hand at low current: a following-error fault must appear.
 6. Press the physical E-stop: power is cut and `ESTOP` is reported.
 7. Only then attach the mechanism and set the real limits.
+
+## 4. Network devices (Wi-Fi)
+
+A board can also be connected over the network instead of a USB cable
+(Phase 4, [ADR-0010](adr/0010-tcp-transport.md)). A cable is private: only
+the computer at the other end can talk to the board. A network is not, so
+these rules apply on top of §2:
+
+- **Only on a network you trust**, such as your home or your own lab
+  network. There is **no password** in protocol v0: anyone on the same
+  network who finds the device could connect and move it while no one else
+  is connected. The data isn't encrypted either. Before the first network
+  connect the UI will say so (📋 P4-T9): *"Anyone on this network could connect to this
+  device. Use it only on a network you trust, and keep the E-stop within
+  reach."* A school or office network needs a pairing code or TLS first
+  (ADR-0010, options 2 and 3).
+- **A lost link is the watchdog.** Wi-Fi drops, a router reboots, a laptop
+  sleeps: to the device that is just a host that went silent. Within
+  `watchdog_ms` it stops every enabled channel and latches `WATCHDOG`
+  (rule 3), exactly as when a USB cable is pulled, and motion needs
+  *Clear fault* and *Enable motors* again (rule 4). A network adds delay, so
+  the ACK timeout is 300 ms instead of 100 ms; the watchdog does not change.
+- **The E-stop is the last layer.** A software STOP has to travel over the
+  network, and the network may be the thing that failed. Keep the physical
+  E-stop (§1) within reach whenever a network device is enabled.
+- **One computer at a time.** While one client is connected, the device
+  answers any other connection with `# busy` and closes it; the backend
+  shows "another computer is connected to this device" (`HW_BUSY`). Rule 10
+  (one controller, STOP from any tab) holds inside that one backend.
+- **The backend doesn't open a port.** It connects out to the device and
+  still listens on `127.0.0.1` only.
+- **Wi-Fi passwords stay out of the repository.** They live in a
+  git-ignored `wifi_secrets.h` on the board (P4-T4).
+
+Bench test HT-7 (owner only): over Wi-Fi, jog ±5°, then switch the router
+off; motion must stop within `watchdog_ms` with `WATCHDOG` latched.

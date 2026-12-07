@@ -3,12 +3,15 @@
 Every hardware action from the WebSocket API goes through here
 (docs/HARDWARE_ABSTRACTION.md §3, docs/SAFETY.md §2):
 
-- **Connect** (``connect``): opens the transport (``serial``, or ``fake`` for
-  an in-process FakeDevice), runs the ``DeviceClient`` handshake, then sends
-  ``STOP`` with ``mode: disable`` so the motors start disabled whatever state
-  the board was left in (rule 1), reads the faults it has latched
-  (``GET_STATUS``), and starts telemetry with every field all
-  channels support. ``tcp`` is Phase 4.
+- **Connect** (``connect``): opens the transport (``serial``, ``tcp`` for a
+  device on the network (ADR-0010), or ``fake`` for an in-process
+  FakeDevice), runs the ``DeviceClient`` handshake, then sends ``STOP`` with
+  ``mode: disable`` so the motors start disabled whatever state the board was
+  left in (rule 1), reads the faults it has latched (``GET_STATUS``), and
+  starts telemetry with every field all channels support. The ACK timeout is
+  100 ms over serial and 300 ms over TCP (DEVICE_PROTOCOL.md §5). A network
+  device that already has a client answers ``# busy`` and closes:
+  ``HW_BUSY``.
 - **One controller per device** (rule 10): the session that connects controls
   the device. Every other attached session observes: it receives all events
   and gets ``HW_BUSY`` for control actions (``disconnect``, ``clear_fault``).
@@ -42,6 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from robotic_simulator.hardware.devices.client import (
+    ClientClosed,
     DeviceClient,
     DeviceError,
     DeviceInfo,
@@ -63,12 +67,16 @@ from robotic_simulator.hardware.protocol.messages import (
 )
 from robotic_simulator.hardware.transports.base import Transport, TransportError
 from robotic_simulator.hardware.transports.serial import DEFAULT_BAUD, SerialTransport
+from robotic_simulator.hardware.transports.tcp import (
+    DEFAULT_TCP_PORT,
+    ConnectTimeout,
+    TcpTransport,
+    format_address,
+)
 
 log = logging.getLogger(__name__)
 
-HwErrorCode = Literal[
-    "BAD_MESSAGE", "NOT_AVAILABLE", "HW_NOT_CONNECTED", "HW_BUSY", "HW_FAULT", "HW_TIMEOUT"
-]
+HwErrorCode = Literal["BAD_MESSAGE", "HW_NOT_CONNECTED", "HW_BUSY", "HW_FAULT", "HW_TIMEOUT"]
 """The WebSocket error codes (docs/WEBSOCKET_API.md §6) the manager raises."""
 
 TELEMETRY_FIELDS: tuple[TelemetryField, ...] = ("pos", "vel", "cur", "err", "out")
@@ -79,6 +87,9 @@ STOP_TIMEOUT_S = 0.5
 """How long ``STOP`` may take, retries included, before it's reported as ``HW_TIMEOUT``."""
 STATUS_PERIOD_S = 1.0
 """How often each device's ``LinkChanged`` (link state and round trip) is repeated."""
+ACK_TIMEOUT_S = {"serial": 0.1, "tcp": 0.3, "fake": 0.1}
+"""``DeviceClient`` ACK timeout per transport (DEVICE_PROTOCOL.md §5); ``client_options`` wins."""
+BUSY_REASON = "another computer is connected to this device"
 
 
 class HardwareError(Exception):
@@ -95,11 +106,12 @@ class ConnectSpec:
     """What ``hw.connect`` asks for."""
 
     transport: Literal["serial", "tcp", "fake"]
-    port: str | None = None
-    """Serial port, e.g. ``/dev/ttyUSB0``, ``COM3`` or a pseudo-terminal."""
+    port: str | int | None = None
+    """``serial``: the port, e.g. ``/dev/ttyUSB0``, ``COM3`` or a pseudo-terminal.
+    ``tcp``: the TCP port, default ``DEFAULT_TCP_PORT`` (5757)."""
     baud: int = DEFAULT_BAUD
     host: str | None = None
-    """``tcp`` only (Phase 4)."""
+    """``tcp`` only: the device's name or IP address."""
     channels: int = 2
     """``fake`` only: how many simulated channels."""
 
@@ -189,7 +201,12 @@ class ManagedDevice:
 
     @property
     def port(self) -> str | None:
-        return self.spec.port if self.spec.transport == "serial" else None
+        """The serial port, or ``host:port`` of a network device: one connection each."""
+        if self.spec.transport == "serial":
+            return str(self.spec.port)
+        if self.spec.transport == "tcp":
+            return _tcp_address(self.spec)
+        return None
 
     def snapshot(
         self, status: Literal["connected", "disconnected"] = "connected", reason: str | None = None
@@ -224,6 +241,7 @@ class DeviceManager:
         status_period: float | None = STATUS_PERIOD_S,
         client_options: Mapping[str, Any] | None = None,
         open_serial: Callable[[str, int], Awaitable[Transport]] = SerialTransport.open,
+        open_tcp: Callable[[str, int], Awaitable[Transport]] = TcpTransport.open,
     ) -> None:
         self.telemetry_hz = telemetry_hz
         self.stop_timeout = stop_timeout
@@ -231,6 +249,7 @@ class DeviceManager:
         self.client_options = dict(client_options or {})
         """Passed to every ``DeviceClient`` (e.g. ``ack_timeout``)."""
         self._open_serial = open_serial
+        self._open_tcp_link = open_tcp
         self._devices: dict[str, ManagedDevice] = {}
         self._listeners: dict[str, Listener] = {}
         self._ids = itertools.count(1)
@@ -311,10 +330,12 @@ class DeviceManager:
             if self._closed:
                 raise HardwareError("HW_NOT_CONNECTED", "the backend is shutting down")
             transport, fake = await self._open(spec)
+            debug: list[str] = []
+            options = {"ack_timeout": ACK_TIMEOUT_S[spec.transport], **self.client_options}
             dev = ManagedDevice(
                 id=f"dev{next(self._ids)}",
                 spec=spec,
-                client=DeviceClient(transport, **self.client_options),
+                client=DeviceClient(transport, on_debug=debug.append, **options),
                 transport=transport.describe(),
                 fake=fake,
                 controller=session,
@@ -333,7 +354,11 @@ class DeviceManager:
                 await dev.client.close()
                 if fake is not None:
                     await fake.close()
+                if any(line.strip().lower() == "busy" for line in debug):  # ADR-0010
+                    raise HardwareError("HW_BUSY", f"{dev.port}: {BUSY_REASON}") from exc
                 raise _connect_error(spec, exc) from exc
+            finally:
+                dev.client.on_debug = None
             self._devices[dev.id] = dev
             if self.status_period is not None:
                 dev.status_task = asyncio.create_task(
@@ -429,7 +454,7 @@ class DeviceManager:
     # -- internals ------------------------------------------------------------
     async def _open(self, spec: ConnectSpec) -> tuple[Transport, FakeDevice | None]:
         if spec.transport == "tcp":
-            raise HardwareError("NOT_AVAILABLE", "Wi-Fi (TCP) devices come in Phase 4")
+            return await self._open_tcp(spec), None
         if spec.transport == "fake":
             try:
                 transport, fake = await start_fake_device(channels=spec.channels)
@@ -438,7 +463,7 @@ class DeviceManager:
             return transport, fake
         if spec.transport != "serial":
             raise HardwareError("BAD_MESSAGE", f"unknown transport '{spec.transport}'")
-        if not spec.port:
+        if not spec.port or not isinstance(spec.port, str):
             raise HardwareError("BAD_MESSAGE", "a serial connection needs a port")
         for dev in self._devices.values():
             if dev.port == spec.port:
@@ -447,6 +472,23 @@ class DeviceManager:
                 )
         try:
             return await self._open_serial(spec.port, spec.baud), None
+        except TransportError as exc:
+            raise HardwareError("HW_NOT_CONNECTED", str(exc)) from exc
+
+    async def _open_tcp(self, spec: ConnectSpec) -> Transport:
+        if not spec.host:
+            raise HardwareError("BAD_MESSAGE", "a tcp connection needs a host")
+        port = DEFAULT_TCP_PORT if spec.port is None else spec.port
+        if isinstance(port, str) or not 1 <= port <= 65535:
+            raise HardwareError("BAD_MESSAGE", "a tcp port is a number from 1 to 65535")
+        where = _tcp_address(spec)
+        for dev in self._devices.values():
+            if dev.port == where:
+                raise HardwareError("HW_BUSY", f"{where} is already connected as device '{dev.id}'")
+        try:
+            return await self._open_tcp_link(spec.host, port)
+        except ConnectTimeout as exc:
+            raise HardwareError("HW_TIMEOUT", str(exc)) from exc
         except TransportError as exc:
             raise HardwareError("HW_NOT_CONNECTED", str(exc)) from exc
 
@@ -522,8 +564,13 @@ class DeviceManager:
         self._emit(LinkChanged(dev.id, state, rtt))
         if dev.client.closed:
             # The link died under us (unplugged, device gone): no STOP is possible.
+            reason = (
+                "the network connection was lost (device off, or out of Wi-Fi range?)"
+                if dev.spec.transport == "tcp"
+                else "the link was lost (unplugged?)"
+            )
             task = asyncio.get_running_loop().create_task(
-                self._forget(dev, "the link was lost (unplugged?)"), name=f"hw-lost {dev.id}"
+                self._forget(dev, reason), name=f"hw-lost {dev.id}"
             )
             self._background.add(task)
             task.add_done_callback(self._background.discard)
@@ -546,14 +593,27 @@ def _faults_of(status: Status) -> dict[int | None, str]:
     return faults
 
 
+def _tcp_address(spec: ConnectSpec) -> str:
+    """``host:port`` of a ``tcp`` connection, the default port filled in."""
+    return format_address(str(spec.host), DEFAULT_TCP_PORT if spec.port is None else int(spec.port))
+
+
 def _connect_error(spec: ConnectSpec, exc: Exception) -> HardwareError:
-    where = spec.port or spec.transport
+    if spec.transport == "tcp":
+        where = _tcp_address(spec)
+        speaks = "Is it running Robotic Simulator firmware?"
+    else:
+        where = str(spec.port or spec.transport)
+        speaks = f"Is it running Robotic Simulator firmware at {spec.baud} baud?"
     if isinstance(exc, ProtocolMismatch):
         return HardwareError("HW_NOT_CONNECTED", f"{where}: {exc}")
     if isinstance(exc, RequestTimeout):
+        return HardwareError("HW_TIMEOUT", f"{where} didn't answer the handshake. {speaks} ({exc})")
+    if spec.transport == "tcp" and isinstance(exc, ClientClosed):
+        # A device that resets a second client may lose its "# busy" line on the way.
         return HardwareError(
-            "HW_TIMEOUT",
-            f"{where} didn't answer the handshake. Is it running Robotic Simulator "
-            f"firmware at {spec.baud} baud? ({exc})",
+            "HW_NOT_CONNECTED",
+            f"{where} closed the connection before the handshake finished. Is another "
+            f"computer connected to it? {speaks}",
         )
     return HardwareError("HW_NOT_CONNECTED", f"{where}: {exc}")
