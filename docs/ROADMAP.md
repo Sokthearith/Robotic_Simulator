@@ -72,7 +72,7 @@ hardware work starts.
 
 | Item | Status |
 |---|---|
-| Wi-Fi / TCP transport ([ADR-0010](adr/0010-tcp-transport.md), proposed) | 📋 |
+| Wi-Fi / TCP transport ([ADR-0010](adr/0010-tcp-transport.md)) | 📋 |
 | Firmware ports: STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 📋 |
 | The app follows the device's capabilities (`NOT_SUPPORTED`, network connect) | 📋 |
 | Protocol conformance tool (`robotic-simulator conformance`) | 📋 |
@@ -102,4 +102,4 @@ ROS 2 bridge · robot editor UI · more robots and boards.
 | 5 | A UI framework for the robot editor, or stay framework-free | Phase 6 | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
 | 7 | `CAPABILITIES` larger than one protocol line ([ADR-0009](adr/0009-capabilities-across-lines.md)) | Phase 2 | ✅ Accepted: continuation with `more` |
-| 8 | Wi-Fi / TCP transport: plain TCP, one client, no authentication in v0 ([ADR-0010](adr/0010-tcp-transport.md)) | Phase 4 Step 1 | Proposed |
+| 8 | Wi-Fi / TCP transport: plain TCP, one client, no authentication in v0 ([ADR-0010](adr/0010-tcp-transport.md)) | Phase 4 Step 1 | ✅ Accepted: option 1, for a trusted network |

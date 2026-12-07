@@ -1,6 +1,6 @@
 # ADR-0010: Wi-Fi / TCP transport for protocol v0
 
-- **Status:** Proposed
+- **Status:** Accepted (option 1; project owner, 2026-12-07)
 - **Date:** 2026-12-07
 - **Deciders:** project owner
 

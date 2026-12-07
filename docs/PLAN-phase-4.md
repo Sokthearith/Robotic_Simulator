@@ -40,9 +40,9 @@ and each one leaves the app working.
 
 **Decisions already made:** everything in Phase 3's list
 ([PLAN-phase-3.md](PLAN-phase-3.md)); protocol v0 is unchanged in this phase.
-**Needs the owner's OK before Step 1 starts:**
-[ADR-0010](adr/0010-tcp-transport.md) (plain TCP, the device listens on port
-5757, one client at a time, no authentication in v0, for a network you trust).
+[ADR-0010](adr/0010-tcp-transport.md), accepted by the owner on 2026-12-07:
+plain TCP, the device listens on port 5757, one client at a time, no
+authentication in v0, for a network you trust.
 
 **Board choices** (no ADR: each one only touches its own port folder):
 
@@ -227,7 +227,6 @@ The owner records each result in the status board as `HW_OK HT-n <board>` or
 
 | Risk | Mitigation |
 |---|---|
-| The owner doesn't accept ADR-0010 | Step 1 waits; Steps 2, 4 (serial only) and 5 go ahead, and P4-T9 builds only the capability part |
 | A board's PlatformIO platform download is slow or flaky in CI | One cached workflow for the ports; the RP2040 platform pinned to a commit |
 | The library doesn't fit or doesn't compile on AVR | P4-T2 proves it first with the compile-only `avr_check` env, before P4-T7 starts |
 | A port's ISR or second core races the protocol code | The one-lock rule of HARDWARE_ABSTRACTION §6; `lock()` masks the control interrupt on single-core boards; reviewed against that rule |
@@ -271,5 +270,6 @@ Paths under `api/`, `session/` and `hardware/` are in
 `CLAUDE.md`, `docs/HARDWARE_TESTS.md` and the ADRs.
 
 **Waves:** T1, T2 and T3 start at once → T4, T5, T6, T7 and T8 → T9 and T10.
-If ADR-0010 is still open when wave 1 starts, T1 waits and T2 and T3 go
-ahead.
+
+**Merging:** the coordinator merges each PR once CI is green, it is reviewed
+and its tests are run (the owner's instruction for Phase 4, 2026-12-07).
