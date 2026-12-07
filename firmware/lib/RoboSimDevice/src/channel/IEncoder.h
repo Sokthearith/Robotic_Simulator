@@ -4,7 +4,7 @@
 // CONFIGURE_JOINT; after that a caller only reads position() and velocity().
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 namespace robosim {
 

@@ -20,6 +20,8 @@ namespace protocol {
 // Writes `x` the way Python's repr(float) does ("1.0", "0.1", "1e-05",
 // "1.5e+16", "-0.0") into `out` (at least kMaxNumberText bytes) and returns
 // the length. Returns 0 for NaN and infinity, which JSON can't carry.
+// On AVR, where a double is a 32-bit float, it writes 7 significant digits
+// (trailing zeros dropped) in the same layout: "0.1", "1.5708", "3.141593".
 constexpr size_t kMaxNumberText = 32;
 size_t formatDouble(double x, char* out);
 

@@ -1,6 +1,6 @@
 #include "Channel.h"
 
-#include <cfloat>
+#include <float.h>
 
 namespace robosim {
 
@@ -61,12 +61,13 @@ Result Channel::setPosition(double pos, double vel_max) {
   if (!canMove()) {
     return Result::NotEnabled;
   }
-  if (!std::isfinite(pos) || std::isnan(vel_max) || !(vel_max > 0.0)) {
+  if (!isfinite(pos) || isnan(vel_max) || !(vel_max > 0.0)) {
     return Result::Invalid;
   }
   // In double, before narrowing: pos is within limits as the host sent them
   // (FakeDevice compares the same way). Rounding to float is monotonic, so
-  // the float target stays within the float limits.
+  // the float target stays within the float limits. (On AVR, double is
+  // float: this is a float compare there. See Limits in Types.h.)
   if (pos < limits_.min || pos > limits_.max) {
     return Result::Limit;
   }
@@ -86,10 +87,10 @@ Result Channel::setVelocity(double vel) {
   if (!canMove()) {
     return Result::NotEnabled;
   }
-  if (!std::isfinite(vel)) {
+  if (!isfinite(vel)) {
     return Result::Invalid;
   }
-  if (std::fabs(vel) > limits_.vel) {  // in double, before narrowing (as above)
+  if (fabs(vel) > limits_.vel) {  // in double, before narrowing (as above)
     return Result::Limit;
   }
   traj_.runAt(static_cast<float>(vel));
@@ -118,7 +119,7 @@ void Channel::stop(StopMode mode) {
 }
 
 Result Channel::setZero(float pos) {
-  if (!std::isfinite(pos)) {
+  if (!isfinite(pos)) {
     return Result::Invalid;
   }
   measure();
@@ -178,10 +179,10 @@ void Channel::update(float dt) {
   const float sp_vel = traj_.velocity();
   const bool outside =
       (pos_ > loop_.max && sp_vel > 0.0f) || (pos_ < loop_.min && sp_vel < 0.0f);
-  const bool overspeed = std::fabs(vel_) > kOverspeedFactor * loop_.vel;
+  const bool overspeed = fabs(vel_) > kOverspeedFactor * loop_.vel;
   if (outside || overspeed) {
     raiseFault(Fault::Limit);
-  } else if (std::fabs(traj_.position() - pos_) > following_limit_) {
+  } else if (fabs(traj_.position() - pos_) > following_limit_) {
     raiseFault(Fault::FollowingError);
   }
   if (!enabled_) {
@@ -194,7 +195,7 @@ void Channel::update(float dt) {
 
 float Channel::output() const {
   const float max = motor_.capabilities().max_output;
-  if (!enabled_ || !(max > 0.0f) || !std::isfinite(max)) {
+  if (!enabled_ || !(max > 0.0f) || !isfinite(max)) {
     return 0.0f;
   }
   const float out = u_ / max;

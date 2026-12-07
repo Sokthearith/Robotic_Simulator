@@ -1,7 +1,7 @@
 // PidController: PID with anti-windup and derivative on measurement.
 #pragma once
 
-#include <cmath>
+#include "../compat.h"
 
 #include "IController.h"
 #include "Types.h"

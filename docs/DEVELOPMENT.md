@@ -185,11 +185,24 @@ environments:
 | `native`: Unity unit tests on the PC | `pio test -e native -d firmware` | ✅ |
 | `native_device`: the device as a PC program on a pseudo-terminal | `pio run -e native_device -d firmware` | ✅ |
 | `esp32_placeholder`: a generic ESP32 dev board, placeholder pins | `pio run -e esp32_placeholder -d firmware` | 🟡 compile only |
+| `avr_check`: the library + two simulated channels on the Arduino Mega's settings | `pio run -e avr_check -d firmware` | ✅ compile only |
+| `esp32_placeholder_wifi`: the ESP32 app over Wi-Fi (P4-T4; builds `src/esp32_placeholder/` with `ROBOSIM_WIFI=1` until then) | `pio run -e esp32_placeholder_wifi -d firmware` | 🚧 compile only |
+| `stm32_nucleo_f446re`: STM32 Nucleo-F446RE (P4-T5) | `pio run -e stm32_nucleo_f446re -d firmware` | 📋 declared, no `src/` yet |
+| `rp2040_pico`: Raspberry Pi Pico (P4-T6) | `pio run -e rp2040_pico -d firmware` | 📋 declared, no `src/` yet |
+| `arduino_mega2560`: Arduino Mega 2560 (P4-T7) | `pio run -e arduino_mega2560 -d firmware` | 📋 declared, no `src/` yet |
+
+Each board env builds only its own folder, `firmware/src/<env>/`
+(`build_src_filter`); `pio test -e native` builds none of them. An env whose
+folder doesn't exist yet has nothing to build and `pio run` fails for it. Every
+platform is pinned in `platformio.ini` (`espressif32@9.0.0`, `ststm32@20.1.0`,
+`atmelavr@5.3.0`, and the RP2040 platform at a git commit), so local builds
+and CI's are the same. The first build of each downloads its toolchain.
 
 > **🚫 Agents never flash a board.** No `pio run -t upload`, no
 > `pio device monitor`, no real serial port: compile only, pseudo-terminals
 > only ([SAFETY.md](SAFETY.md)). Flashing is the project owner's step, at the
-> bench ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+> bench ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)). That holds for every board
+> env, `avr_check` included: it is never flashed by anyone.
 
 **Run the firmware on your PC.** `native_device` is the real device code with
 simulated motors. Build it and start it on a pseudo-terminal:
@@ -226,6 +239,31 @@ The platform is pinned (`espressif32@9.0.0` in `platformio.ini`), so this
 build, CI's (`.github/workflows/firmware-esp32.yml`) and the owner's flash are
 the same. CI fails on any compiler warning in `lib/RoboSimDevice` or the
 application.
+
+**Build for the other boards** (compile only), the same way:
+
+```bash
+pio run -e avr_check -d firmware             # the library on AVR: must stay ≤ 75 % RAM
+pio run -e esp32_placeholder_wifi -d firmware
+pio run -e stm32_nucleo_f446re -d firmware   # once src/stm32_nucleo_f446re/ exists
+pio run -e rp2040_pico -d firmware           # once src/rp2040_pico/ exists
+pio run -e arduino_mega2560 -d firmware      # once src/arduino_mega2560/ exists
+```
+
+Each build ends with the RAM and flash it uses. CI
+(`.github/workflows/firmware-ports.yml`) builds every one of these envs whose
+folder exists, skips the others with a note, prints RAM and flash, fails on
+any compiler warning in `lib/RoboSimDevice` or the env's `src/`, and fails
+the Mega envs over 75 % RAM. To see the warnings CI sees, build with
+`PLATFORMIO_BUILD_FLAGS="-Wall -Wextra"`.
+
+The library's memory sizes (receive queue, channels, telemetry buffer) are
+compile-time settings in `firmware/lib/RoboSimDevice/src/config.h`, set per
+env with `-D` (the Mega's: `-D ROBOSIM_RX_QUEUE_DEPTH=4 -D ROBOSIM_MAX_CHANNELS=2`);
+see [HARDWARE_ABSTRACTION.md §6](HARDWARE_ABSTRACTION.md#6-firmware-library--phase-3).
+The library only includes C headers (`<math.h>`, `<stdint.h>`…) and calls
+`robosim::isfinite`, `fabs`… from `compat.h`, never `std::`: avr-gcc has no
+C++ standard library, and `avr_check` fails to build if one slips in.
 
 **The Python codec is the reference for the firmware's protocol code.**
 `firmware/test/vectors/protocol_vectors.h` is generated from it: about 2,500

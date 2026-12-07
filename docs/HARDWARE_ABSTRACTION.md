@@ -298,7 +298,10 @@ must then name a device and a channel the profile defines.
 > `native_device`, passes the shared device conformance suite
 > (`backend/tests/device_conformance.py`) like FakeDevice does. The ESP32 port
 > builds for a placeholder board; nobody has flashed it yet
-> ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+> ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)). 🚧 Phase 4: the library also
+> builds for 8-bit AVR (the compile-only `avr_check` env), with its memory
+> sizes as settings in `config.h` (below); the STM32, RP2040 and Arduino Mega
+> ports are in progress ([PLAN-phase-4.md](PLAN-phase-4.md)).
 
 The library is generic: it knows about **channels**, never about a robot.
 A board port plugs in the parts that are specific to the board (the motor
@@ -377,15 +380,42 @@ FreeRTOS mutex with priority inheritance. Never call either from an interrupt.
 **Memory.** No heap at all: everything lives in the `RoboSimDevice` object,
 about **38 KB** of static storage with the defaults. Most of it is the receive
 queue, **64 messages × 520 B** (about 33 KB); the rest is the decoder
-(~1.9 KB), the encoder (~0.5 KB) and the telemetry buffer (1 KB). A device
+(~1.7 KB), the encoder (~0.5 KB) and the telemetry buffer (~0.9 KB). A device
 has **at most 7 channels**, because `STATUS` and `TELEMETRY` must each fit
-one 512-byte line (`addChannel()` refuses an eighth). The sizes are
-compile-time settings (`ROBOSIM_RX_QUEUE_DEPTH`, `ROBOSIM_MAX_CHANNELS`).
+one 512-byte line (`addChannel()` refuses an eighth).
+
+**Memory settings.** The sizes are compile-time settings in
+[`firmware/lib/RoboSimDevice/src/config.h`](../firmware/lib/RoboSimDevice/src/config.h).
+A board's PlatformIO env overrides them with `-D` flags, and each is checked
+by a `static_assert`, so a value out of range stops the build with the reason:
+
+| Setting | Meaning | Default (ESP32, STM32, RP2040, PC) | Arduino Mega 2560 |
+|---|---|---|---|
+| `ROBOSIM_RX_QUEUE_DEPTH` | Messages waiting between two `poll()` calls (STOP never waits); 1–255 | 64 | 4 |
+| `ROBOSIM_MAX_CHANNELS` | Channel table size; 1–7 | 7 | 2 |
+| `ROBOSIM_MAX_TELEMETRY_FIELDS` | `SET_TELEMETRY` fields kept (more → `NACK CONFIG`); the telemetry buffer holds channels × fields values; 5–96 | 16 | 16 |
+| `ROBOSIM_TEXTS_IN_FLASH` | `NACK` / `FAULT` texts kept in flash, not RAM (AVR only) | off | on |
+| **Device object** | | **~38 KB** | **~4.2 KB** (the whole `avr_check` program: 73 % of 8 KB) |
+
+A smaller queue still keeps STOP ahead of the messages queued with it; only a
+burst of more than `ROBOSIM_RX_QUEUE_DEPTH` messages in one `poll()` gets its
+oldest handled before a STOP that comes after them. The settings change sizes,
+never the protocol: the same lines are accepted, refused and answered.
 
 **Limits are checked as the host sent them.** The control loop works in
 32-bit floats, but a `SET_POSITION` target or `SET_VELOCITY` speed is
 compared with the limits in double first, so the device refuses exactly what
 FakeDevice refuses (DEVICE_PROTOCOL.md §6).
+
+**On AVR, `double` is 32 bits.** avr-gcc makes `double` the same size as
+`float`, so on an Arduino Mega the "double first" compare above is a float
+compare: a value within a float's rounding of a limit isn't told apart from
+it. Nothing tries to emulate a 64-bit double there. The numbers the device
+sends are written with 7 significant digits (`3.141593`, `0.1`), because
+avr-libc's `printf` has no floating point and its `strtod` isn't correctly
+rounded; the 32-bit boards write Python's shortest `repr()` form. avr-gcc also
+has no C++ standard library, so the library uses only the C headers and a few
+helpers in `compat.h` (`robosim::isfinite`, `fabs`, `sqrt`, `lround`…).
 
 ### Board support
 
@@ -393,13 +423,13 @@ FakeDevice refuses (DEVICE_PROTOCOL.md §6).
 |---|---|---|---|
 | PC (`native_device`) | 3 | ✅ | Simulated channels on a pseudo-terminal; passes the device conformance suite |
 | ESP32 (custom stepper PCB) | 3 | 🟡 built on a placeholder board, bench tests pending | Reference port: PCNT for quadrature, a hardware timer for steps, a FreeRTOS control task. Pins and parts are `PLACEHOLDER (NEEDS_HUMAN)` until the PCB's facts are known |
-| STM32 (e.g. Nucleo-F446) | 4 | 📋 | Reference port, hardware encoder timers |
-| RP2040 | 4 | 📋 | PIO for step generation and encoders |
-| Arduino Uno / AVR | 4 | 📋 | Example with reduced features; may need the binary protocol |
+| STM32 (Nucleo-F446RE) | 4 | 🚧 Phase 4 (in progress): env `stm32_nucleo_f446re` declared | Reference port with example wiring: hardware encoder timers, a timer for step pulses, Arduino core stm32duino |
+| RP2040 (Raspberry Pi Pico) | 4 | 🚧 Phase 4 (in progress): env `rp2040_pico` declared | PIO for step generation and encoders, control loop on core 1, Arduino core arduino-pico (platform pinned to a commit) |
+| Arduino Mega 2560 (AVR) | 4 | 🚧 Phase 4 (in progress): the library builds and fits (`avr_check`, 73 % RAM) | Example with reduced settings (queue 4, 2 channels). **Uno: not with protocol v0**, which needs a 512-byte line plus the decoder in 2 KB of RAM; it needs the binary protocol v1 (Phase 5) |
 
 Firmware build system: **PlatformIO** (one project, one environment per
-board). How to build and run each environment is in
-[DEVELOPMENT.md](DEVELOPMENT.md#firmware).
+board, each building only its own `src/<env>/`). How to build and run each
+environment is in [DEVELOPMENT.md](DEVELOPMENT.md#firmware).
 
 ## 7. Adding new hardware: checklist
 

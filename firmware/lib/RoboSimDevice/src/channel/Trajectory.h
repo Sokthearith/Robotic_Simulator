@@ -1,8 +1,9 @@
 // Trajectory: the trapezoidal setpoint generator of one channel.
 #pragma once
 
-#include <cmath>
-#include <cstdint>
+#include <stdint.h>
+
+#include "../compat.h"
 
 namespace robosim {
 

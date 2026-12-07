@@ -6,6 +6,11 @@
 > **placeholder** board; nobody has flashed it yet, and the bench tests
 > ([HARDWARE_TESTS.md](../docs/HARDWARE_TESTS.md)) are pending
 > ([the plan](../docs/PLAN-phase-3.md)).
+>
+> 🚧 **Phase 4** (in progress): the library also builds for 8-bit AVR
+> (`avr_check`, compile only), its memory sizes are settings in
+> [`config.h`](lib/RoboSimDevice/src/config.h), and the STM32, RP2040 and
+> Arduino Mega environments are declared; their ports come next.
 
 This folder holds the code that runs **on the microcontroller** of a robot:
 the other end of the USB cable from the Robotic_Simulator app. It reads the
@@ -28,6 +33,8 @@ firmware/
   lib/RoboSimDevice/              the library a board uses
     library.json
     src/RoboSimDevice.h           ✅ the one include for a board port
+    src/config.h                  ✅ memory settings: queue depth, channels, telemetry buffer
+    src/compat.h                  ✅ the few math helpers, so it builds without a C++ library (AVR)
     src/protocol/                 ✅ protocol v0: CRC, line framing, JSON messages
     src/channel/                  ✅ one motor + encoder + controller + limits + faults
     src/device/                   ✅ the device: answers the host, watchdog, faults, telemetry
@@ -36,6 +43,7 @@ firmware/
   src/
     native_device/                ✅ the device as a PC program on a pseudo-terminal
     esp32_placeholder/            🟡 the device on a generic ESP32 board (placeholder pins)
+    avr_check/                    ✅ compile-only check: the library fits an Arduino Mega
   test/
     test_protocol/                ✅ Unity tests for protocol/
     test_channel/                 ✅ Unity tests for channel/ and sim/
@@ -52,22 +60,40 @@ firmware/
 | `src/boards/esp32/` | `Esp32Board` (clock, uid, E-stop, the lock, a 1 kHz control task), `StepDirMotor`, `QuadratureEncoder` (PCNT), `ClosedLoopStepperSettings`, `StreamTransport` (Serial) | Arduino-ESP32 and ESP-IDF |
 | `src/native_device/` | A `main()` for Linux and macOS: the library with simulated channels on a pseudo-terminal, with FakeDevice's command line and stdin test hooks | your PC |
 | `src/esp32_placeholder/` | `setup()` and `loop()` for one closed-loop stepper. `board_config.h` holds every pin and part, each marked `PLACEHOLDER (NEEDS_HUMAN)` | an ESP32 dev board |
+| `src/avr_check/` | A sketch that is only compiled, never flashed: two simulated channels on the Mega's settings, to prove the library builds and fits in 8 KB of RAM | nothing |
 
 The board-independent parts (`protocol/`, `channel/`, `device/`, `sim/`) are
-**pure C++17**: no Arduino headers, no heap. That is why everything except the
-ESP32 port is built and tested on a PC.
+**pure C++17**: no Arduino headers, no heap, and not even the C++ standard
+library (only the C headers, `<math.h>`, `<stdint.h>`…), because the Arduino
+Mega's compiler doesn't have one. That is why everything except the board
+ports is built and tested on a PC, and why the same code builds for an 8-bit
+AVR.
 
-## 🏗️ The three environments
+## 🏗️ The environments
+
+An *environment* is one build target in `platformio.ini`. Each board env
+builds only its own folder, `src/<env>/`.
 
 | Environment | What it is | Command | Status |
 |---|---|---|---|
 | `native` | The unit tests, compiled and run on your PC | `pio test -e native -d firmware` | ✅ |
 | `native_device` | The device as a PC program on a pseudo-terminal: the app talks to it as to a real board | `pio run -e native_device -d firmware` | ✅ |
 | `esp32_placeholder` | A generic ESP32 dev board, with **placeholder** pins until the real PCB's are known | `pio run -e esp32_placeholder -d firmware` | 🟡 builds, not flashed |
+| `avr_check` | The library and two simulated channels on an Arduino Mega's settings: proves it compiles and fits on AVR | `pio run -e avr_check -d firmware` | ✅ compile only, never flashed |
+| `esp32_placeholder_wifi` | The ESP32 app over Wi-Fi. Until its own code lands (P4-T4) it builds `src/esp32_placeholder/` with `ROBOSIM_WIFI=1` | `pio run -e esp32_placeholder_wifi -d firmware` | 🚧 Phase 4 |
+| `stm32_nucleo_f446re` | STM32 Nucleo-F446RE, example wiring (P4-T5) | `pio run -e stm32_nucleo_f446re -d firmware` | 📋 declared, no code yet |
+| `rp2040_pico` | Raspberry Pi Pico, example wiring (P4-T6) | `pio run -e rp2040_pico -d firmware` | 📋 declared, no code yet |
+| `arduino_mega2560` | Arduino Mega 2560, example wiring, reduced settings (P4-T7) | `pio run -e arduino_mega2560 -d firmware` | 📋 declared, no code yet |
+
+An env whose `src/<env>/` folder doesn't exist yet has nothing to build:
+`pio run` fails for it, and CI skips it. Every platform is **pinned** (a
+version, or a git commit for the RP2040 one), so your build and CI's are the
+same.
 
 You need [PlatformIO](https://platformio.org/install/cli) (`pip install platformio`
 works) and a C++ compiler (`g++` or `clang++`). No board is needed for any of
-the three. Run the commands from the repository root.
+them. Run the commands from the repository root. The first build of a board
+env downloads its toolchain (tens to hundreds of MB).
 
 ### 1. `native`: the unit tests
 
@@ -133,6 +159,63 @@ the application.
 > `PLACEHOLDER (NEEDS_HUMAN)` value in `src/esp32_placeholder/board_config.h`
 > and following [HARDWARE_TESTS.md](../docs/HARDWARE_TESTS.md) and
 > [SAFETY.md](../docs/SAFETY.md).
+
+### 4. `avr_check` and the other board envs
+
+```bash
+pio run -e avr_check -d firmware
+```
+
+This only compiles, like the ESP32 build. The last lines print how much
+memory the program uses, for example:
+
+```
+RAM:   [=======   ]  72.8% (used 5963 bytes from 8192 bytes)
+Flash: [==        ]  17.2% (used 43686 bytes from 253952 bytes)
+```
+
+*RAM* here is everything with a fixed place in memory; what is left over is
+for the stack. On the Mega the budget is **75 %**, and CI checks it. The
+other board envs (`stm32_nucleo_f446re`, `rp2040_pico`, `arduino_mega2560`,
+`esp32_placeholder_wifi`) build the same way once their folder exists.
+`.github/workflows/firmware-ports.yml` builds each of them, prints RAM and
+flash, and fails on any compiler warning in `lib/RoboSimDevice` or the env's
+own code.
+
+## 📏 Memory settings (`config.h`)
+
+The library never allocates memory while it runs: every buffer is a fixed
+size, chosen when it is compiled. The sizes are in
+[`lib/RoboSimDevice/src/config.h`](lib/RoboSimDevice/src/config.h), and a
+board's env can change them with `-D` flags:
+
+```ini
+[env:arduino_mega2560]
+build_flags =
+    ${env.build_flags}
+    -D ROBOSIM_RX_QUEUE_DEPTH=4
+    -D ROBOSIM_MAX_CHANNELS=2
+```
+
+| Setting | What it is | Default | Arduino Mega | Costs |
+|---|---|---|---|---|
+| `ROBOSIM_RX_QUEUE_DEPTH` | Messages waiting between two `poll()` calls (STOP never waits) | 64 | 4 | about 520 B each (470 B on AVR) |
+| `ROBOSIM_MAX_CHANNELS` | Channels the device can hold (at most 7: `STATUS` must fit one line) | 7 | 2 | about 100 B each |
+| `ROBOSIM_MAX_TELEMETRY_FIELDS` | `SET_TELEMETRY` fields kept; sets the telemetry buffer (channels × fields values) | 16 | 16 | 8 B per value (4 B on AVR) |
+| `ROBOSIM_TEXTS_IN_FLASH` | Keep the `NACK` and `FAULT` texts in flash instead of RAM | off | on (AVR only) | saves about 1 KB of RAM |
+
+Each one is checked when you compile (`static_assert`): a value out of range
+stops the build with a message that says why. With the defaults the device
+object is about 38 KB (most of it the 64-message queue); with the Mega's
+settings, about 4.2 KB.
+
+**On AVR, `double` is a 32-bit float.** The library keeps the values from the
+host (limits, targets) in `double`, and checks a target against the limits
+*before* rounding it to `float`, so it refuses exactly what FakeDevice
+refuses. On AVR that check is a float check, because the chip has nothing
+wider; and numbers the device sends carry 7 significant digits (`3.141593`)
+instead of Python's shortest form. Both are fine for a motor, and the wire
+format doesn't change.
 
 ## 🔌 Using the library on a board
 
@@ -200,8 +283,8 @@ void onByte(uint8_t byte) {
   queue and it stays valid. The one exception is the C library: `strtod` and
   `snprintf` may use a little memory of their own the first time they meet a
   long number.
-- **Pure C++17.** No Arduino headers, so the protocol code builds and is
-  tested on a PC.
+- **Pure C++17.** No Arduino headers and no C++ standard library, so the
+  protocol code builds and is tested on a PC, and builds for AVR.
 - **Units on the wire are SI at the actuator:** rad, rad/s, A, s. The
   firmware never knows the robot's shape; the app converts joint values for
   it.

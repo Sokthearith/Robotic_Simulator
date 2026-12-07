@@ -22,30 +22,26 @@
 //
 // Memory: no heap at all. Everything lives in the object, about 38 KB with
 // the defaults: the receive queue, kQueueDepth × sizeof(protocol::HostMessage)
-// = 64 × 520 B ≈ 33 KB, the decoder (~1.9 KB), the encoder (~0.5 KB) and the
-// telemetry buffer (1 KB). Give it static storage on a microcontroller.
-// poll() itself uses under 1 KB of stack. The sizes are compile-time settings
-// (ROBOSIM_RX_QUEUE_DEPTH, ROBOSIM_MAX_CHANNELS); stats() counts anything
-// that hit a limit. A smaller queue still keeps STOP ahead of the messages
-// queued with it; only a burst of more than kQueueDepth messages in one poll()
-// gets its oldest handled before a STOP that comes after them.
+// = 64 × 520 B ≈ 33 KB, the decoder (~1.7 KB), the encoder (~0.5 KB) and the
+// telemetry buffer (7 channels × 16 fields × 8 B ≈ 0.9 KB). Give it static
+// storage on a microcontroller. poll() itself uses under 1 KB of stack. The
+// sizes are compile-time settings in config.h (ROBOSIM_RX_QUEUE_DEPTH,
+// ROBOSIM_MAX_CHANNELS, ROBOSIM_MAX_TELEMETRY_FIELDS): about 4.5 KB with the
+// Arduino Mega's 4 messages and 2 channels. stats() counts anything that hit
+// a limit. A smaller queue still keeps STOP ahead of the messages queued with
+// it; only a burst of more than kQueueDepth messages in one poll() gets its
+// oldest handled before a STOP that comes after them.
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
 
 #include "channel/Channel.h"
+#include "config.h"
 #include "device/ChannelInfo.h"
 #include "device/IBoard.h"
 #include "device/ITransport.h"
 #include "protocol/protocol.h"
-
-#ifndef ROBOSIM_RX_QUEUE_DEPTH
-#define ROBOSIM_RX_QUEUE_DEPTH 64
-#endif
-#ifndef ROBOSIM_MAX_CHANNELS
-#define ROBOSIM_MAX_CHANNELS 8
-#endif
 
 namespace robosim {
 
@@ -64,15 +60,18 @@ struct DeviceStats {
 /// test hooks like the PC build's `fault <CODE> <ch>`. false for an unknown code.
 bool faultFromCode(const char* code, Fault* out);
 
+static_assert(config::kMaxTelemetryFields <= protocol::kMaxTelemetryFieldsInMessage,
+              "more telemetry fields than one SET_TELEMETRY line can list");
+
 class RoboSimDevice {
  public:
   /// Messages waiting to be handled. STOP never waits (§5).
-  static constexpr size_t kQueueDepth = ROBOSIM_RX_QUEUE_DEPTH;
+  static constexpr size_t kQueueDepth = config::kRxQueueDepth;
   /// Array bound. The real limit is the line size: STATUS and TELEMETRY must
   /// fit one line (§5), checked by addChannel() (7 channels fit).
-  static constexpr size_t kMaxChannels = ROBOSIM_MAX_CHANNELS;
+  static constexpr size_t kMaxChannels = config::kMaxChannels;
   /// SET_TELEMETRY `fields` entries kept (repeats allowed); more → NACK CONFIG.
-  static constexpr size_t kMaxTelemetryFields = 16;
+  static constexpr size_t kMaxTelemetryFields = config::kMaxTelemetryFields;
   /// poll() reads at most this many bytes, so it always returns.
   static constexpr size_t kMaxBytesPerPoll = 8192;
   static constexpr uint32_t kDefaultWatchdogMs = 250;
@@ -228,7 +227,7 @@ class RoboSimDevice {
   protocol::TelemetryField telemetry_fields_[kMaxTelemetryFields] = {};
   uint64_t telemetry_start_ = 0;
   uint64_t telemetry_n_ = 0;  // frames since telemetry_start_
-  double telemetry_values_[kMaxChannels * kMaxTelemetryFields] = {};
+  double telemetry_values_[config::kTelemetryBufferValues] = {};
 
   DeviceStats stats_ = {};
 };

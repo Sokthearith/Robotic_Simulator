@@ -1,7 +1,7 @@
 // IMotor: one actuator driver (HARDWARE_ABSTRACTION.md §6).
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
 namespace robosim {
 

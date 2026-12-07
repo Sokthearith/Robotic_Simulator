@@ -9,7 +9,11 @@ namespace json {
 
 namespace {
 
-constexpr uint16_t kArray = 0xFFFF;
+// frames_ entry of an open array (an object's is its first key in keys_).
+constexpr uint8_t kArray = 0xFF;
+static_assert(kMaxOpenKeys < kArray, "a frame must hold any key index");
+// keys_ holds positions in the line, in 16 bits.
+constexpr size_t kMaxText = 0xFFFF;
 
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
@@ -196,7 +200,7 @@ bool Validator::readKey(const char* p, size_t* i, size_t end, size_t base, size_
 }
 
 bool Validator::validate(const char* p, size_t n) {
-  if (n >= kArray) return false;
+  if (n >= kMaxText) return false;
   size_t depth = 0;
   size_t key_top = 0;
   size_t i = skipSpace(p, 0, n);
@@ -207,7 +211,7 @@ bool Validator::validate(const char* p, size_t n) {
     if (c == '{' || c == '[') {
       if (depth == kMaxDepth) return false;
       const bool object = c == '{';
-      frames_[depth++] = object ? static_cast<uint16_t>(key_top) : kArray;
+      frames_[depth++] = object ? static_cast<uint8_t>(key_top) : kArray;
       i = skipSpace(p, i + 1, n);
       if (i < n && p[i] == (object ? '}' : ']')) {
         --depth;  // empty
