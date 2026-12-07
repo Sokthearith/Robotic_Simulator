@@ -10,7 +10,7 @@ Pick the path that fits you.
 ## 🧑‍💻 I want to contribute
 1. [Project Specification](PROJECT_SPEC.md): goals and requirements
 2. [Architecture](ARCHITECTURE.md): how the pieces fit
-3. [Roadmap](ROADMAP.md) → [last plan: Phase 3](PLAN-phase-3.md) (🟡 done in simulation; Phase 4 starts when the owner says so)
+3. [Roadmap](ROADMAP.md) → [current plan: Phase 4](PLAN-phase-4.md)
 4. [Development Guide](DEVELOPMENT.md): setup, tests, conventions
 5. [Decision Records](adr/): why things are the way they are
 
@@ -35,6 +35,7 @@ Pick the path that fits you.
 | [PROJECT_SPEC](PROJECT_SPEC.md) | Stable | Goals, scope, requirements |
 | [ARCHITECTURE](ARCHITECTURE.md) | Design | Layers, modules, data flow, extension points |
 | [ROADMAP](ROADMAP.md) | Living | Phases, feature status, open decisions |
+| [PLAN-phase-4](PLAN-phase-4.md) | Active | Other boards, Wi-Fi/TCP, capability-driven app, conformance tool: steps, acceptance tests, task board |
 | [PLAN-phase-3](PLAN-phase-3.md) | 🟡 Done in simulation | Firmware and motion on hardware: steps, acceptance tests, task board |
 | [PLAN-phase-2](PLAN-phase-2.md) | ✅ Done | Hardware communication: steps, acceptance tests, task board |
 | [PLAN-phase-1.5](PLAN-phase-1.5.md) | ✅ Done | Foundation: steps, tasks, acceptance tests |
@@ -49,4 +50,4 @@ Pick the path that fits you.
 | [HARDWARE_TESTS](HARDWARE_TESTS.md) | 📋 Waiting for the owner | Bench tests HT-1…HT-6 for a real board |
 | [GLOSSARY](GLOSSARY.md) | Living | Terms |
 | [V4_AUDIT](V4_AUDIT.md) | Snapshot | Prototype review |
-| [adr/](adr/) | — | Decision records 0001–0009 |
+| [adr/](adr/) | — | Decision records 0001–0010 |

@@ -9,9 +9,10 @@ flowchart LR
     P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>✅ done"]
     P15 --> P2["2 · Local hardware comms<br/>✅ done"]
     P2 --> P3["3 · ESP32 + custom PCB<br/>🟡 done in simulation"]
-    P3 --> P4["4 · Universal hardware<br/>📋"]
+    P3 --> P4["4 · Universal hardware<br/>🚧 in progress"]
     P4 --> P5["5 · Control & analysis<br/>📋"]
     P5 --> P6["6 · CAD · URDF · ROS 2<br/>🔮"]
+    style P4 fill:#4F46E5,color:#fff
 ```
 
 ---
@@ -67,10 +68,15 @@ hardware work starts.
 | Real encoder feedback moving the 3D model | 🟡 works against FakeDevice and the PC firmware; on a real board after HT-6 |
 | Watchdog, limits, fault latch, safe stop ([SAFETY](SAFETY.md)) | ✅ in the firmware and FakeDevice; 🟡 on a real board after HT-3…HT-5 |
 
-## Phase 4: Universal hardware support · 📋
+## Phase 4: Universal hardware support · 🚧 in progress ([detailed plan](PLAN-phase-4.md))
 
-STM32 reference port · Arduino example · RP2040 · TCP/Wi-Fi transport ·
-capability-driven UI · protocol conformance test tool.
+| Item | Status |
+|---|---|
+| Wi-Fi / TCP transport ([ADR-0010](adr/0010-tcp-transport.md)) | 📋 |
+| Firmware ports: STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 📋 |
+| The app follows the device's capabilities (`NOT_SUPPORTED`, network connect) | 📋 |
+| Protocol conformance tool (`robotic-simulator conformance`) | 📋 |
+| Path collision check (Phase 3 follow-up) | 📋 |
 
 ## Phase 5: Control and analysis · 📋
 
@@ -96,3 +102,4 @@ ROS 2 bridge · robot editor UI · more robots and boards.
 | 5 | A UI framework for the robot editor, or stay framework-free | Phase 6 | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
 | 7 | `CAPABILITIES` larger than one protocol line ([ADR-0009](adr/0009-capabilities-across-lines.md)) | Phase 2 | ✅ Accepted: continuation with `more` |
+| 8 | Wi-Fi / TCP transport: plain TCP, one client, no authentication in v0 ([ADR-0010](adr/0010-tcp-transport.md)) | Phase 4 Step 1 | ✅ Accepted: option 1, for a trusted network |
