@@ -3,7 +3,7 @@
 Read [`docs/README.md`](docs/README.md) first. Parallel autonomous sessions follow
 [`docs/agents/autopilot-prompt.md`](docs/agents/autopilot-prompt.md). The project goals are in
 [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and the current work is in
-[`docs/PLAN-phase-2.md`](docs/PLAN-phase-2.md).
+[`docs/PLAN-phase-3.md`](docs/PLAN-phase-3.md).
 
 ## Ground rules
 
