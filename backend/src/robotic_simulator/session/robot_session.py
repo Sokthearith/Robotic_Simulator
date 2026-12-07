@@ -24,7 +24,10 @@ command (``q_cmd``) to the target (``COLLISION`` with ``"at <fraction>"`` as
 the last detail; ``collision.first_collision``). Contacts the arm is already
 in at ``q_cmd`` don't refuse a move out of them. Each joint's speed is capped
 at ``speed`` × its velocity limit (``speed`` is 25 % after every enable,
-rule 9). Before enable, and after ``hw.disable`` or a
+rule 9), and the moves are **synchronized** (``synchronized_speeds``): the
+slowest joint runs at its cap and every other joint gets the lower
+``vel_max`` that makes it arrive at the same time, so the arm follows the
+checked line closely. Before enable, and after ``hw.disable`` or a
 fault, motion answers ``HW_NOT_READY``.
 """
 
@@ -78,6 +81,54 @@ def velocity_limit(joint: Joint) -> float:
 def jog_limit(joint: Joint) -> float:
     """The largest ``hw.jog`` step of a joint: 5° (rad) or 5 mm (m)."""
     return JOG_MAX_LENGTH if joint.type == "prismatic" else JOG_MAX_ANGLE
+
+
+def move_time(distance: float, speed: float, acceleration: float | None) -> float:
+    """Seconds a trapezoidal move of ``distance`` takes, cruising at most at ``speed``.
+
+    The profile of DEVICE_PROTOCOL ``SET_POSITION``: speed up at
+    ``acceleration``, cruise, slow down at ``acceleration``; a short move never
+    reaches ``speed`` (a triangle). ``acceleration=None`` means instant changes
+    of speed (``distance / speed``).
+    """
+    d = abs(distance)
+    if acceleration is None:
+        return d / speed
+    if speed * speed >= acceleration * d:  # never reaches speed
+        return 2.0 * math.sqrt(d / acceleration)
+    return d / speed + speed / acceleration
+
+
+def synchronized_speeds(
+    delta: Sequence[float], caps: Sequence[float], accelerations: Sequence[float | None]
+) -> list[float]:
+    """Per-joint cruise speeds (``qd_max``) so that every joint arrives at the same time.
+
+    ``delta`` is each joint's move, ``caps`` its speed cap (positive) and
+    ``accelerations`` the acceleration its device ramps with (the robot
+    file's ``limits.acceleration``; ``None``: instant). The slowest joint
+    sets the move time ``T`` (``move_time`` at its cap) and keeps its cap;
+    every other joint gets the speed whose trapezoid also takes ``T``: the
+    smaller root of ``d/v + v/a = T``, ``v = 2d / (T + sqrt(T² - 4d/a))``,
+    which is ``|Δq| / T`` without acceleration. No joint goes above its cap. A
+    joint that doesn't move keeps its cap (``vel_max`` must be > 0 on the
+    wire; it doesn't matter for a joint already at its target).
+    """
+    n = len(delta)
+    if len(caps) != n or len(accelerations) != n:
+        raise ValueError(f"expected {n} caps and accelerations")
+    moving = [i for i, d in enumerate(delta) if d != 0.0]
+    if not moving:
+        return [float(c) for c in caps]
+    t = max(move_time(delta[i], caps[i], accelerations[i]) for i in moving)
+    speeds = [float(c) for c in caps]
+    for i in moving:
+        d, a = abs(delta[i]), accelerations[i]
+        root = math.sqrt(max(0.0, t * t - (4.0 * d / a if a is not None else 0.0)))
+        v = 2.0 * d / (t + root)
+        if v > 0.0:  # an underflow keeps the cap: such a joint has nowhere to go
+            speeds[i] = min(speeds[i], v)
+    return speeds
 
 
 class SessionError(Exception):
@@ -342,7 +393,21 @@ class RobotSession:
     # ---- motion ----------------------------------------------------------------
 
     def _move(self, q: Sequence[float]) -> None:
-        """Command ``q``: simulated (clamped), or on hardware once every check passed."""
+        """Command ``q``: simulated (clamped), or on hardware once every check passed.
+
+        Hardware, in order: motors enabled, the joint limits, the interference
+        check at the target, then along the straight joint-space line from
+        ``q_cmd`` (rule 7). Then the speeds: each joint's cap is ``speed`` × its
+        velocity limit (rule 9), and ``synchronized_speeds`` lowers every joint
+        but the slowest so that all of them take the same time with the
+        device's trapezoid (``limits.acceleration``). The device still ramps
+        each joint at its own configured acceleration, which ``SET_POSITION``
+        can't change, so the path bends off the line a little while speeding
+        up and slowing down: in FakeDevice's model at most ~1.5° (joint space)
+        at the 25 % first-motion cap, but up to ~16° at full speed on the
+        articulated arm (``test_sync_moves.py``). A new command during a move
+        starts from wherever the device is, not from ``q_cmd``.
+        """
         model, source = self._robot()
         if self.mode != "hardware":
             source.command(q)
@@ -370,7 +435,8 @@ class RobotSession:
                 details=[f"{p.a} and {p.b}" for p in report.pairs],
             )
         # The way there (rule 7), from the last accepted command.
-        hit = first_collision(model, hardware.read().q_cmd, target, ignore_start=True)
+        start = hardware.read().q_cmd
+        hit = first_collision(model, start, target, ignore_start=True)
         if hit is not None:
             raise SessionError(
                 "COLLISION",
@@ -379,9 +445,15 @@ class RobotSession:
                 hint="Go around in smaller moves, or choose another target",
                 details=[*(f"{p.a} and {p.b}" for p in hit.pairs), f"at {hit.at:.4g}"],
             )
-        caps = [self.speed * velocity_limit(j) for j in model.moving_joints]  # rule 9
+        joints = model.moving_joints
+        caps = [self.speed * velocity_limit(j) for j in joints]  # rule 9
+        qd_max = synchronized_speeds(
+            [b - a for a, b in zip(start, target, strict=True)],
+            caps,
+            [j.limits.acceleration for j in joints],
+        )
         try:
-            hardware.command(target, caps)
+            hardware.command(target, qd_max)
         except HardwareJointsClosed as exc:
             raise SessionError("HW_NOT_CONNECTED", f"the hardware is gone: {exc}") from None
 
