@@ -163,7 +163,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       const stopButton = page.locator('#btn-stop');
       await expect(stopButton).toBeVisible();
       await expect(stopButton).toBeEnabled();
-      expect((await stopButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await stopButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await axe(page, 'header');
       await axe(page, '#status-bar');
 

@@ -207,7 +207,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       // ---- hardware mode, motors off: locked, no ghost -------------------
       const enableButton = page.locator('#btn-enable');
       await expect(enableButton).toBeVisible();
-      expect((await enableButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await enableButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await expect(page.locator('#sb-motors')).toHaveText('Motors off');
       await expect(page.locator('#hw-note-off')).toBeVisible();
       await expect(page.locator('#joint-sliders-container')).toHaveAttribute('inert', '');

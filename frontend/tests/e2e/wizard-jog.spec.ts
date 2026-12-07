@@ -149,7 +149,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
 
       // ---- 2. turn the motors on (hardware mode first) ----------------------
       const motors = page.locator('#cw-motors');
-      expect((await motors.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await motors.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await motors.click();
       await expect(motors).toHaveText('Turn motors off');
       expect(frames.sent.map((m) => m.type).filter((t) => t === 'session.set_mode' || t === 'hw.enable')).toEqual([
@@ -161,7 +161,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
 
       // ---- 3. jog the shoulder +5°: measured change ≈ +5° ------------------
       await jogPlus(page, frames, 'shoulder');
-      expect((await page.locator('#cw-jog-plus-shoulder').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await page.locator('#cw-jog-plus-shoulder').boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await axe(page, 'dialog.cw'); // with the question showing
 
       // ---- 4. "No, flip it": disable, then hw.map with direction −1 --------
@@ -227,7 +227,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       // ---- 7. Enable motors: the wizard closes, motors on -------------------
       const next = page.locator('#cw-next');
       await expect(next).toHaveText('Enable motors');
-      expect((await next.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await next.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await axe(page, 'dialog.cw'); // every row checked
       const motions = ofType(frames.received, 'hw.motion').length;
       await next.click();
