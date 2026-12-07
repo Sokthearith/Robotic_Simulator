@@ -581,7 +581,7 @@
     },
     "HardwareMapping": {
       "additionalProperties": false,
-      "description": "Reserved for Phase 3 (docs/HARDWARE_ABSTRACTION.md). Not used yet.",
+      "description": "A joint's default device channel and conversion (ROBOT_DESCRIPTION \u00a77).\n\n``hardware/mapping.py`` turns it into a ``JointMapping``; a hardware\nprofile may override it (docs/HARDWARE_ABSTRACTION.md \u00a75).",
       "properties": {
         "device": {
           "description": "snake_case identifier",
