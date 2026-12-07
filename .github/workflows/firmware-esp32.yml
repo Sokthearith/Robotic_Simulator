@@ -43,18 +43,13 @@ jobs:
           set -o pipefail
           pio run -e esp32_placeholder -d firmware 2>&1 | tee "$RUNNER_TEMP/build.log"
 
-      # The board port and the application must build without a warning.
-      # Other library warnings are shown as annotations (protocol/encoder.cpp
-      # has three -Wformat ones on Xtensa, where uint32_t is unsigned long;
-      # once fixed, widen the failing pattern to all of lib/RoboSimDevice).
-      - name: No warnings in the board port or the application
+      # Our own code, the whole library and the application, must build
+      # without a warning. The framework's own warnings don't count.
+      - name: No warnings in the library or the application
         run: |
           log="$RUNNER_TEMP/build.log"
-          grep -E "lib/RoboSimDevice/[^:]+:[0-9]+:[0-9]+: warning:" "$log" \
-            | grep -v "lib/RoboSimDevice/src/boards/esp32/" \
-            | sed 's/^/::warning::/' || true
-          if grep -E "(lib/RoboSimDevice/src/boards/esp32|src/esp32_placeholder)/[^:]+:[0-9]+:[0-9]+: warning:" "$log"; then
-            echo "::error::compiler warnings in the ESP32 board port or application"
+          if grep -E "(lib/RoboSimDevice|src/esp32_placeholder)/[^:]+:[0-9]+:[0-9]+: warning:" "$log"; then
+            echo "::error::compiler warnings in lib/RoboSimDevice or the ESP32 application"
             exit 1
           fi
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import math
 import queue
 import signal
 import subprocess
@@ -659,6 +660,34 @@ class DeviceConformance:
         await client.request(m.Disable, ch=0)
         await configure(client, 0)
 
+    async def test_a_value_at_the_limit_is_accepted_and_just_past_it_refused(self, link) -> None:
+        # §6: compared exactly as sent. A float device must not round first:
+        # 6.0000001 is the float 6.0, and the float 2π is above the double 2π.
+        client, _ = link
+        two_pi = 2 * math.pi
+        past = math.nextafter(two_pi, math.inf)
+        await client.request(m.Enable, ch=0)
+        for vel in (6.0000001, -6.0000001):
+            await nacked("LIMIT", client.request(m.SetVelocity, ch=0, vel=vel))
+        for pos in (past, -past):
+            await nacked("LIMIT", client.request(m.SetPosition, ch=0, pos=pos))
+        await client.request(m.SetVelocity, ch=0, vel=6.0)
+        await client.request(m.SetVelocity, ch=0, vel=-6.0)
+        await client.request(m.SetPosition, ch=0, pos=two_pi)
+        await client.request(m.SetPosition, ch=0, pos=-two_pi)
+        await client.request(m.Stop, ch=0, mode="hold")
+        # Limits a float can't hold exactly: 0.1 is 0.100000001… as a float.
+        tight = m.JointLimits(min=-0.1, max=0.1, vel=0.3, acc=20.0)
+        await configure(client, 1, tight)
+        await client.request(m.Enable, ch=1)
+        await nacked("LIMIT", client.request(m.SetPosition, ch=1, pos=0.1000000001))
+        await nacked("LIMIT", client.request(m.SetPosition, ch=1, pos=-0.1000000001))
+        await nacked("LIMIT", client.request(m.SetVelocity, ch=1, vel=0.3000000001))
+        await client.request(m.SetPosition, ch=1, pos=0.1)
+        await client.request(m.SetPosition, ch=1, pos=-0.1)
+        await client.request(m.SetVelocity, ch=1, vel=0.3)
+        await client.request(m.Disable)
+
     async def test_driving_past_a_limit_faults_with_a_decel_stop_and_latches(self, link) -> None:
         client, events = link
         await configure(client, 0)
@@ -713,6 +742,29 @@ class DeviceConformance:
         assert (fault.ch, fault.code) == (1, code)
         assert [c.enabled for c in (await client.status()).channels] == [True, False]
         await nacked(code, client.request(m.SetPosition, ch=1, pos=0.5))
+
+    async def test_the_first_fault_code_stays_until_clear_fault(
+        self, device: DeviceProcess, link
+    ) -> None:
+        # §6: a later fault is reported and acts, but the first code stays.
+        client, events = link
+        await client.request(m.Enable)
+        assert await device.hook("fault LIMIT 1") == "ok fault LIMIT ch 1"
+        assert await device.hook("fault ENCODER 1") == "ok fault ENCODER ch 1"
+        first = await events.fault()
+        second = await events.fault(start=1)
+        assert [(f.ch, f.code) for f in (first, second)] == [(1, "LIMIT"), (1, "ENCODER")]
+        status = await client.status()
+        # LIMIT alone decelerates and stays enabled; ENCODER's action still disabled it.
+        assert [(c.enabled, c.fault) for c in status.channels] == [(True, None), (False, "LIMIT")]
+        await nacked("LIMIT", client.request(m.SetPosition, ch=1, pos=0.5))
+        await nacked("LIMIT", client.request(m.SetVelocity, ch=1, vel=1.0))
+        await nacked("LIMIT", client.request(m.Enable, ch=1))
+        await client.request(m.ClearFault, ch=1)
+        assert (await client.status()).channels[1].fault is None
+        await client.request(m.Enable, ch=1)
+        await client.request(m.SetPosition, ch=1, pos=0.5)
+        assert len(events.faults) == 2
 
     async def test_a_fault_on_every_channel_is_one_fault_message(
         self, device: DeviceProcess, link

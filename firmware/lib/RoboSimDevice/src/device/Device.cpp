@@ -410,11 +410,11 @@ void RoboSimDevice::onConfigureJoint(const HostMessage& m) {
   char msg[kMsgSize];
   const Slot& slot = channels_[cj.ch];
 
-  Limits limits;
-  limits.min = static_cast<float>(cj.limits.min);
-  limits.max = static_cast<float>(cj.limits.max);
-  limits.vel = static_cast<float>(cj.limits.vel);
-  limits.acc = static_cast<float>(cj.limits.acc);
+  Limits limits;  // kept in double: motion is checked against them before narrowing
+  limits.min = cj.limits.min;
+  limits.max = cj.limits.max;
+  limits.vel = cj.limits.vel;
+  limits.acc = cj.limits.acc;
   PidGains gains;
   if (cj.has_pid) {
     gains.kp = static_cast<float>(cj.pid.kp);
@@ -512,8 +512,8 @@ void RoboSimDevice::onSetPosition(const HostMessage& m) {
   {
     BoardLock lock(*board_);
     Channel& c = *channels_[sp.ch].channel;
-    r = c.setPosition(static_cast<float>(sp.pos),
-                      sp.has_vel_max ? static_cast<float>(sp.vel_max) : INFINITY);
+    // Doubles, as decoded: the channel checks the limits before it narrows.
+    r = c.setPosition(sp.pos, sp.has_vel_max ? sp.vel_max : static_cast<double>(INFINITY));
     fault = c.fault();
   }
   if (reply) sendResult(m.s, r, sp.ch, fault, "the target is outside the channel's limits");
@@ -531,7 +531,7 @@ void RoboSimDevice::onSetVelocity(const HostMessage& m) {
   {
     BoardLock lock(*board_);
     Channel& c = *channels_[sv.ch].channel;
-    r = c.setVelocity(static_cast<float>(sv.vel));
+    r = c.setVelocity(sv.vel);
     fault = c.fault();
   }
   if (reply) sendResult(m.s, r, sv.ch, fault, "the speed is over the channel's limit");

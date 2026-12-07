@@ -51,7 +51,9 @@ Behaviour (DEVICE_PROTOCOL.md §3-6):
   - ``ESTOP`` disables every channel.
   - ``WATCHDOG``: see above.
   All of these latch. While a fault is latched, motion is refused with the
-  fault's code. After ``CLEAR_FAULT``, motion needs ``ENABLE`` again.
+  fault's code. A channel keeps its first latched code: a later fault is
+  still reported and still acts, but the code stays until ``CLEAR_FAULT``.
+  After ``CLEAR_FAULT``, motion needs ``ENABLE`` again.
   ``ESTOP`` can be cleared only once the input is released.
 - **NACK codes**:
   - the fault codes of §6;
@@ -801,10 +803,15 @@ class FakeDevice:
                     self._fault(code, c, _FAULT_TEXT[code])
 
     def _fault(self, code: str, target: SimChannel | None, msg: str) -> None:
+        """Latch ``code``, do its action and report it (§6).
+
+        A channel keeps the first latched code until ``CLEAR_FAULT``: a later
+        fault is still reported and still acts, but doesn't overwrite it.
+        """
         action = _FAULT_ACTION.get(code, "disable")
         for c in [target] if target is not None else self.channels:
             c.stop(action)
-            c.fault = code
+            c.fault = c.fault or code
         ch = target.ch if target is not None else None
         self._send(m.Fault(s=self._seq.next(), ch=ch, code=code, msg=msg))
 

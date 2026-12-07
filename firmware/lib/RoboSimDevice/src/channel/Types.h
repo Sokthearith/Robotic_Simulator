@@ -42,16 +42,29 @@ enum class Result : uint8_t {
 };
 
 /// limits {min, max, vel, acc} from CONFIGURE_JOINT. The defaults are FakeDevice's.
+///
+/// Kept in double, as the host sent them: a SET_POSITION target or a
+/// SET_VELOCITY speed is compared with them before it is narrowed to float, so
+/// `vel 6.0000001` against a 6 rad/s limit is refused, as FakeDevice refuses
+/// it (DEVICE_PROTOCOL.md §6). The control loop works on float copies.
 struct Limits {
-  float min = -kTwoPi;  ///< rad (or m)
-  float max = kTwoPi;   ///< rad (or m)
-  float vel = 6.0f;     ///< rad/s, > 0
-  float acc = 30.0f;    ///< rad/s², > 0
+  double min = -2.0 * 3.14159265358979323846;  ///< rad (or m)
+  double max = 2.0 * 3.14159265358979323846;   ///< rad (or m)
+  double vel = 6.0;                            ///< rad/s, > 0
+  double acc = 30.0;                           ///< rad/s², > 0
 
-  /// The protocol's rule: finite, min < max, vel > 0, acc > 0.
+  /// The protocol's rule: finite, min < max, vel > 0, acc > 0. It must also
+  /// hold for the float copies the control loop uses (no overflow to infinity,
+  /// no speed that rounds to 0).
   bool valid() const {
+    const float fmin = static_cast<float>(min);
+    const float fmax = static_cast<float>(max);
+    const float fvel = static_cast<float>(vel);
+    const float facc = static_cast<float>(acc);
     return std::isfinite(min) && std::isfinite(max) && std::isfinite(vel) &&
-           std::isfinite(acc) && min < max && vel > 0.0f && acc > 0.0f;
+           std::isfinite(acc) && min < max && vel > 0.0 && acc > 0.0 && std::isfinite(fmin) &&
+           std::isfinite(fmax) && std::isfinite(fvel) && std::isfinite(facc) && fmin < fmax &&
+           fvel > 0.0f && facc > 0.0f;
   }
 };
 

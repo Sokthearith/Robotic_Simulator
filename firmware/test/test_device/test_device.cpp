@@ -294,6 +294,44 @@ void test_set_velocity() {
   assertNack(rig->ask("SET_VELOCITY", ",\"ch\":1,\"vel\":1.0"), "CONFIG");
 }
 
+// DEVICE_PROTOCOL.md §6: a target or speed over the limit is refused, as
+// FakeDevice refuses it. The wire value is compared in double, before it is
+// narrowed to float: 6.0000001 rounds to the float 6.0f, but it is over 6.
+void test_limits_are_compared_in_double_before_narrowing() {
+  auto rig = makeRig(2);
+  rig->enableAll();
+  // The defaults: ±2π rad, 6 rad/s. 2π as Python writes it is accepted, the
+  // next value up is refused (the float 2π, 6.2831855, is above both).
+  assertNack(rig->ask("SET_VELOCITY", ",\"ch\":0,\"vel\":6.0000001"), "LIMIT");
+  assertNack(rig->ask("SET_VELOCITY", ",\"ch\":0,\"vel\":-6.0000001"), "LIMIT");
+  assertAck(rig->ask("SET_VELOCITY", ",\"ch\":0,\"vel\":6.0"));
+  assertAck(rig->ask("SET_VELOCITY", ",\"ch\":0,\"vel\":-6.0"));
+  assertNack(rig->ask("SET_POSITION", ",\"ch\":0,\"pos\":6.283185307179587"), "LIMIT");
+  assertNack(rig->ask("SET_POSITION", ",\"ch\":0,\"pos\":-6.283185307179587"), "LIMIT");
+  assertAck(rig->ask("SET_POSITION", ",\"ch\":0,\"pos\":6.283185307179586"));
+  assertAck(rig->ask("SET_POSITION", ",\"ch\":0,\"pos\":-6.283185307179586"));
+
+  // Configured limits that a float can't hold exactly (0.1 rounds up to
+  // 0.100000001…): the limit as sent is the one that counts.
+  assertAck(rig->ask("DISABLE", ",\"ch\":1"));
+  assertAck(rig->ask("CONFIGURE_JOINT",
+                     ",\"ch\":1,\"motor\":{\"type\":\"stepper_closed_loop\"},"
+                     "\"encoder\":{\"type\":\"quadrature\",\"cpr\":4000},"
+                     "\"limits\":{\"min\":-0.1,\"max\":0.1,\"vel\":0.3,\"acc\":20.0}"));
+  assertAck(rig->ask("ENABLE", ",\"ch\":1"));
+  assertNack(rig->ask("SET_POSITION", ",\"ch\":1,\"pos\":0.1000000001"), "LIMIT");
+  assertNack(rig->ask("SET_POSITION", ",\"ch\":1,\"pos\":-0.1000000001"), "LIMIT");
+  assertNack(rig->ask("SET_VELOCITY", ",\"ch\":1,\"vel\":0.3000000001"), "LIMIT");
+  assertAck(rig->ask("SET_POSITION", ",\"ch\":1,\"pos\":0.1"));
+  assertAck(rig->ask("SET_POSITION", ",\"ch\":1,\"pos\":-0.1"));
+  assertAck(rig->ask("SET_VELOCITY", ",\"ch\":1,\"vel\":-0.3"));
+  // "ack": false: refused the same way, without a reply; the target stays.
+  TEST_ASSERT_EQUAL(0, rig->request("SET_POSITION",
+                                    ",\"ch\":0,\"pos\":6.283185307179587,\"ack\":false")
+                           .size());
+  TEST_ASSERT_EQUAL_FLOAT(-6.2831855f, rig->axes[0].channel.target());
+}
+
 // §5 "Streaming setpoints" and "No reply": "ack": false gets neither ACK nor NACK.
 void test_ack_false_gets_no_reply() {
   auto rig = makeRig(1);
@@ -834,6 +872,7 @@ int main() {
   RUN_TEST(test_enable_disable_with_and_without_ch);
   RUN_TEST(test_set_position_moves_and_is_checked);
   RUN_TEST(test_set_velocity);
+  RUN_TEST(test_limits_are_compared_in_double_before_narrowing);
   RUN_TEST(test_ack_false_gets_no_reply);
   RUN_TEST(test_get_feedback);
   RUN_TEST(test_set_telemetry_config_and_field_order);

@@ -191,6 +191,10 @@ DecodeEvent Json0Decoder::decodeLine(const char* line, size_t length) {
   dropped_.has_t = false;
   dropped_.t[0] = '\0';
 
+  // Over kMaxLine is too long whatever the line is, "#" debug lines too, as in
+  // Python's decode_line(): a line is dropped the same whether the framer cut
+  // it off (Overflow) or it is handed here whole.
+  if (length > kMaxLine) return drop(DropReason::TooLong);
   if (length > 0 && line[length - 1] == '\r') --length;  // Arduino println
   if (length == 0) return DecodeEvent::None;
   if (line[0] == '#') {

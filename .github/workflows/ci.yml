@@ -62,11 +62,15 @@ jobs:
       - run: pip install -e backend
       - name: Protocol vectors match the Python codec
         run: python tools/make_protocol_vectors.py --check
+      # Every suite appends the lines it encoded to the replies file
+      # (test_protocol and test_device), so it starts empty here.
       - name: Unit tests (pio test -e native)
-        run: pio test -e native -d firmware
+        run: |
+          rm -f "$ROBOSIM_REPLIES_FILE"
+          pio test -e native -d firmware
         env:
           ROBOSIM_REPLIES_FILE: ${{ runner.temp }}/firmware-replies.txt
-      - name: Python decodes every line the firmware encoder wrote
+      - name: Python decodes every line the firmware encoder wrote (all suites)
         run: python tools/make_protocol_vectors.py --verify "$RUNNER_TEMP/firmware-replies.txt"
 
   e2e:
