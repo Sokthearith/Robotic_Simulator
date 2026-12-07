@@ -8,7 +8,7 @@
 > (STOP `disable` right after the handshake), rules 3–5 (watchdog latch,
 > fault latch, STOP on close, disconnect and exit), rule 7 (the check;
 > rejecting targets is Phase 3) and rule 10 (one controller, STOP from any
-> tab). The STOP button and fault banner are 📋 P2-T9. 📋 Phase 3: firmware,
+> tab), with the STOP button (`Space`) and fault banner in the UI. 📋 Phase 3: firmware,
 > rules 2, 6, 8, 9, and anything that moves a real motor. Simulation mode has
 > no physical risk.
 
