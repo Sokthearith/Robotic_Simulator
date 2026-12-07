@@ -223,8 +223,10 @@ def test_speed_is_capped_at_25_percent_until_hw_speed(app: Any, client: TestClie
         send(ws, type="joints.command", q=[0.3, -0.2])
         until(lambda: len(sent(device, "SET_POSITION", start)) == 2)
         shoulder, elbow = sent(device, "SET_POSITION", start)
+        # The shoulder sets the move time and runs at its cap; the elbow, synchronized
+        # to arrive with it, is slower (test_sync_moves.py checks the value).
         assert shoulder.vel_max == pytest.approx(0.25 * DEG(120) * 5)
-        assert elbow.vel_max == pytest.approx(0.25 * DEG(180) * 2)
+        assert 0 < elbow.vel_max < 0.25 * DEG(180) * 2
         assert shoulder.pos == pytest.approx(to_actuator(0.3, **SHOULDER))
         assert elbow.pos == pytest.approx(to_actuator(-0.2, **ELBOW))
 
@@ -236,7 +238,7 @@ def test_speed_is_capped_at_25_percent_until_hw_speed(app: Any, client: TestClie
         until(lambda: len(sent(device, "SET_POSITION", start)) == 2)
         shoulder, elbow = sent(device, "SET_POSITION", start)
         assert shoulder.vel_max == pytest.approx(0.5 * DEG(120) * 5)
-        assert elbow.vel_max == pytest.approx(0.5 * DEG(180) * 2)
+        assert 0 < elbow.vel_max < 0.5 * DEG(180) * 2
 
         # Every enable starts at 25 % again (rule 9).
         ask(ws, type="hw.disable")
