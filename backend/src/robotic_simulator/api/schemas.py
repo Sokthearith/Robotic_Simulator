@@ -29,12 +29,13 @@ ErrorCode = Literal[
     "ROBOT_NOT_FOUND",
     "ROBOT_INVALID",
     "IK_UNAVAILABLE",
-    "LIMIT_VIOLATION",
+    "OUT_OF_LIMITS",
     "COLLISION",
     "HW_NOT_CONNECTED",
     "HW_BUSY",
     "HW_FAULT",
     "HW_TIMEOUT",
+    "HW_NOT_READY",
     "NOT_AVAILABLE",
     "INTERNAL_ERROR",
 ]
@@ -148,11 +149,25 @@ class HwMap(_Request):
 
 
 class HwEnable(_Request):
+    """Configure and enable every mapped channel; the speed cap starts at 25 %."""
+
     type: Literal["hw.enable"] = "hw.enable"
 
 
 class HwDisable(_Request):
     type: Literal["hw.disable"] = "hw.disable"
+
+
+SPEED_MIN = 0.05
+SPEED_FIRST_MOTION = 0.25
+"""The speed cap after every ``hw.enable`` (docs/SAFETY.md rule 9)."""
+
+
+class HwSpeed(_Request):
+    """Set the speed cap: a fraction of every joint's velocity limit (enabled only)."""
+
+    type: Literal["hw.speed"] = "hw.speed"
+    fraction: Annotated[float, Field(ge=SPEED_MIN, le=1.0)]
 
 
 class HwStop(_Request):
@@ -171,9 +186,19 @@ class HwClearFault(_Request):
 
 
 class HwJog(_Request):
+    """Move one joint by ``delta`` from its command: at most 5 deg (rad) or 5 mm (m)."""
+
     type: Literal["hw.jog"] = "hw.jog"
     joint: str
     delta: float
+
+
+class HwSetZero(_Request):
+    """Make the joint's current position read ``value`` (rad or m; motors disabled)."""
+
+    type: Literal["hw.set_zero"] = "hw.set_zero"
+    joint: str
+    value: float = 0.0
 
 
 ClientMessage = Annotated[
@@ -192,7 +217,9 @@ ClientMessage = Annotated[
     | HwDisable
     | HwStop
     | HwClearFault
-    | HwJog,
+    | HwJog
+    | HwSpeed
+    | HwSetZero,
     Field(discriminator="type"),
 ]
 
@@ -239,6 +266,12 @@ class State(_Reply):
     """World position of every end effector at ``q``."""
     collision: CollisionState | None = None
     """The backend interference check at ``q`` (``collision/``)."""
+    enabled: bool | None = None
+    """Hardware mode only: the motors are enabled and motion is accepted."""
+    speed: float | None = None
+    """Hardware mode only: the speed cap, a fraction of the joint velocity limits."""
+    stale: bool | None = None
+    """``source: "hardware"`` only: no recent telemetry, so ``q`` is the last known."""
 
 
 class IkResultMessage(_Reply):
@@ -367,6 +400,32 @@ class HwMapping(_Reply):
     joints: list[JointMapping]
 
 
+class HwMotion(_Reply):
+    """Whether this session may move the hardware, and its speed cap.
+
+    The reply to ``hw.enable``, ``hw.disable`` and ``hw.speed``; also sent on its
+    own when motion stops being enabled (a fault, leaving hardware mode, the
+    device going away)."""
+
+    type: Literal["hw.motion"] = "hw.motion"
+    enabled: bool
+    speed: float
+    """Fraction of each joint's velocity limit, 0.05 to 1."""
+
+
+class HwZeroed(_Reply):
+    """The reply to ``hw.set_zero``: the channel now reads ``actuator`` (joint ``value``)."""
+
+    type: Literal["hw.zeroed"] = "hw.zeroed"
+    joint: str
+    device: str
+    channel: int
+    value: float
+    """Joint position, rad or m."""
+    actuator: float
+    """The ``SET_ZERO`` position sent to the channel (actuator units)."""
+
+
 class HwStopped(_Reply):
     """The reply to ``hw.stop``: the devices that acknowledged it."""
 
@@ -419,6 +478,8 @@ ServerMessage = Annotated[
     | HwPorts
     | HwDevice
     | HwMapping
+    | HwMotion
+    | HwZeroed
     | HwStopped
     | HwStatus
     | HwFault

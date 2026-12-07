@@ -3,9 +3,10 @@
 > Status: ✅ `GET /api/robots` (Phase 1.5 Step 2) and ✅ `WS /ws` with the
 > session, simulation, kinematics and state messages of §1–4 (Phase 1.5
 > Step 5), except `path.*` (📋: the browser plays the robot file's
-> `display.paths` with `ik.solve`). Hardware (§5): 🟡 Phase 2 has ports,
-> connect, mapping, STOP, faults, link status and telemetry; enabling and
-> motion are 📋 Phase 3 and answer `NOT_AVAILABLE`.
+> `display.paths` with `ik.solve`). Hardware (§5): ✅ Phase 2 has ports,
+> connect, mapping, STOP, faults, link status and telemetry; ✅ Phase 3
+> (P3-T8) adds enabling, speed, jog, zero and motion on hardware, checked
+> against the limits and for collisions. The UI for them is 📋 P3-T9/T10.
 > The app uses only these. The v4 REST endpoints (`GET /api/config`,
 > `POST /api/ik`, `POST /api/fk`) were removed in the Phase 1.5 final
 > integration; `POST /api/report` stays for the browser self-test. Types:
@@ -77,15 +78,15 @@ commands sent before the drop are not replayed (`frontend/src/api/ws.ts`).
 |---|---|---|
 | `session.hello` | `{client, version}` | `session.welcome {session_id, api_versions}`. Optional: other messages work without it |
 | `session.load_robot` | `{name}` | `session.robot_loaded {name, joint_order, home, end_effectors}`, then a `state` at home. The file is re-read on every load |
-| `session.set_mode` | `{mode: "simulation" \| "hardware"}` | `session.mode {mode}`. `hardware` needs a connected device this session controls (it takes a free one): else `HW_NOT_CONNECTED` or `HW_BUSY`. In Phase 2 hardware mode moves nothing: `joints.command`, `joints.home` and `ik.solve` with `apply` answer `NOT_AVAILABLE` (§5) |
+| `session.set_mode` | `{mode: "simulation" \| "hardware"}` | `session.mode {mode}`, then a `state` (with a robot loaded). `hardware` needs a connected device this session controls (it takes a free one): else `HW_NOT_CONNECTED` or `HW_BUSY`. In hardware mode nothing moves until `hw.enable` (§5): motion answers `HW_NOT_READY`. Leaving hardware mode sends `STOP` (`disable`) to the devices this session controls and goes back to simulated joints at the last measured pose |
 
 ## 3. Simulation and kinematics
 
 | Type | Payload | Reply / effect |
 |---|---|---|
-| `joints.command` | `{q: [..]}` | Clamped to limits, then the joints move there (see below); `state` messages |
-| `joints.home` | `{}` | Moves to the home pose; `state` messages |
-| `ik.solve` | `{ee?: "tool", target: {xyz: [x,y,z], rpy?: [r,p,y]}, apply?: true}` | `ik.result`; then, if `apply` (the default), the robot moves to `q` and `state` messages follow. `ee` defaults to the robot's first end effector. The seed is the last commanded pose |
+| `joints.command` | `{q: [..]}` | Clamped to limits, then the joints move there (see below); `state` messages. In hardware mode: see §5, *Motion on hardware* (refused, not clamped) |
+| `joints.home` | `{}` | Moves to the home pose; `state` messages. In hardware mode like `joints.command` |
+| `ik.solve` | `{ee?: "tool", target: {xyz: [x,y,z], rpy?: [r,p,y]}, apply?: true}` | `ik.result`; then, if `apply` (the default), the robot moves to `q` and `state` messages follow. `ee` defaults to the robot's first end effector. The seed is the last commanded pose. In hardware mode, `apply: false` stays read-only; with `apply` the move is checked like `joints.command`, and a refusal replaces the `ik.result` |
 | `fk.compute` | `{q: [..]}` | `fk.result {links: {name: [16 floats]}, ee: {name: [16 floats]}}`: row-major 4×4 world transforms. Doesn't move the robot |
 | `path.play` | 📋 `{kind: "circle" \| "box" \| "lissajous", ee, speed}` | Streams `state`; `path.done`. Until paths come from the robot description, the browser plays them by sending `ik.solve` |
 | `path.stop` | 📋 `{}` | — |
@@ -117,8 +118,9 @@ command while moving starts from where the joints are
 ## 4. State stream (server → client)
 
 Sent after every command, then at 60 Hz while the joints move, and once
-more when they stop (`qd` all zero). In hardware mode it will be sent at the
-telemetry rate, throttled to 60 Hz for the UI.
+more when they stop (`qd` all zero). In **hardware mode** it is sent at
+**30 Hz all the time** (the measured joints can move without a command), and
+dropped for a client that falls behind.
 
 ```json
 { "v":1, "type":"state", "t": 12.345,
@@ -134,12 +136,29 @@ end effector at `q`. `collision` is the backend interference check at `q`
 (`collision/`, [SAFETY.md](SAFETY.md) rule 7): `pairs` lists the parts that
 touch, by name, with `"floor"` for the floor.
 
-The viewer applies `q` to its scene graph. From Phase 3 (`HardwareJoints`),
-in hardware mode `q` is **measured** and `q_cmd` is **commanded** (drawn as
-the ghost robot). In Phase 2, hardware mode moves nothing and `state` keeps
-the last simulated pose (`source: "simulated"`).
+The viewer applies `q` to its scene graph. In hardware mode the state has
+three more fields:
 
-## 5. Hardware (🟡 Phase 2, motion 📋 Phase 3)
+| Field | Meaning |
+|---|---|
+| `enabled` | The motors are enabled and motion is accepted (`hw.enable`) |
+| `speed` | The speed cap, a fraction (0.05–1) of each joint's `limits.velocity` |
+| `stale` | Only with `source: "hardware"`: no telemetry for 3 frame periods, so `q` is the last known value |
+
+```json
+{ "v":1, "type":"state", "t": 20.5, "mode": "hardware", "source": "hardware",
+  "q": [0.0869, 0.785398], "qd": [0.21, 0], "q_cmd": [0.0872665, 0.785398],
+  "ee": { "tip": [0.4251, 0.2104, 0.15] }, "collision": { "ok": true, "pairs": [] },
+  "enabled": true, "speed": 0.25, "stale": false }
+```
+
+`source` is `"hardware"` from the first `hw.enable` on (`HardwareJoints`):
+`q` and `qd` are **measured** (telemetry through the mapping) and `q_cmd` is
+the last accepted target (the ghost robot). It stays so after `hw.disable` or
+a fault, showing the measured pose. Before the first enable, and after leaving
+hardware mode, a new robot or a new mapping, `source` is `"simulated"`.
+
+## 5. Hardware (✅ Phase 2, motion ✅ Phase 3)
 
 One `DeviceManager` serves the whole backend
 ([HARDWARE_ABSTRACTION.md §3](HARDWARE_ABSTRACTION.md)); each WebSocket
@@ -159,6 +178,15 @@ sequenceDiagram
     BE-->>UI: hw.telemetry, hw.status (every second)
     UI->>BE: hw.map {joint:"q1", device:"dev1", channel:0, gear_ratio, direction, zero_offset}
     BE-->>UI: hw.mapping {joints:[...]}
+    UI->>BE: session.set_mode {mode:"hardware"}
+    BE-->>UI: session.mode, then state (30 Hz from now on)
+    UI->>BE: hw.enable
+    BE->>D: CONFIGURE_JOINT (each mapped channel), ENABLE
+    BE-->>UI: hw.motion {enabled:true, speed:0.25}
+    UI->>BE: ik.solve {target} (or joints.command, hw.jog)
+    Note over BE: limits, collision at the target, speed cap
+    BE->>D: SET_POSITION {pos, vel_max} per channel
+    BE-->>UI: ik.result, state {source:"hardware", q measured, q_cmd}
     UI->>BE: hw.stop {}
     BE->>D: STOP (ahead of everything queued)
     BE-->>UI: hw.stopped {devices:["dev1"]}
@@ -171,11 +199,14 @@ sequenceDiagram
 | `hw.ports.list` | `{}` | `hw.ports` |
 | `hw.connect` | `{transport: "serial" \| "tcp" \| "fake", port?, baud?, host?, channels?}` | `hw.device`. `serial` needs `port` (`baud` default 921600); `fake` is an in-process simulated device with `channels` 1–7 (default 2); `tcp` answers `NOT_AVAILABLE` until Phase 4. The connecting session controls the device |
 | `hw.disconnect` | `{device}` | `hw.device` with `status: "disconnected"`. The device gets `STOP` (`disable`) first. Controller only |
-| `hw.map` | `{joint, device, channel, gear_ratio?, direction?, zero_offset?}` | `hw.mapping`. Stored in this session, no motion. Checked against the robot's moving joints and the device's channels; a channel maps to one joint. Without `device` and `channel` the joint is unmapped. Defaults: `gear_ratio` 1, `direction` 1, `zero_offset` 0 (rad or m): `actuator = (joint + zero_offset) × direction × gear_ratio`. A new robot or the device going away drops the affected entries (a new `hw.mapping` follows) |
+| `hw.map` | `{joint, device, channel, gear_ratio?, direction?, zero_offset?}` | `hw.mapping`. Stored in this session, no motion. Checked against the robot's moving joints and the device's channels; a channel maps to one joint. Without `device` and `channel` the joint is unmapped. Defaults: `gear_ratio` 1, `direction` 1, `zero_offset` 0 (rad or m): `actuator = (joint + zero_offset) × direction × gear_ratio`. A new robot or the device going away drops the affected entries (a new `hw.mapping` follows). Refused with `HW_NOT_READY` while the motors are enabled (`hw.disable` first); a change while disabled goes back to simulated joints until the next `hw.enable` |
 | `hw.stop` | `{device?}` | `hw.stopped {devices}`. **Safe stop**, every device by default. Accepted from **every** session, controller or not, and handled the moment it arrives, ahead of anything queued ([SAFETY.md](SAFETY.md) rule 10). `HW_TIMEOUT` names a device that didn't acknowledge |
-| `hw.clear_fault` | `{device, channel?}` | `hw.device` with the faults still latched. Controller only. Motion then needs a new enable (Phase 3) |
-| `hw.enable` / `hw.disable` | `{}` | 📋 Phase 3: `NOT_AVAILABLE`. Enable will refuse while faults or unmapped joints exist |
-| `hw.jog` | `{joint, delta}` | 📋 Phase 3: `NOT_AVAILABLE`. Small test moves in the connect wizard |
+| `hw.clear_fault` | `{device, channel?}` | `hw.device` with the faults still latched. Controller only. Motion then needs a new `hw.enable` ([SAFETY.md](SAFETY.md) rule 4) |
+| `hw.enable` | `{}` | `hw.motion {enabled: true, speed: 0.25}`. Checks, in order: hardware mode, a robot, **every moving joint mapped** (`HW_NOT_READY`, `details`: the unmapped joints), every mapped device connected and controlled by this session (`HW_NOT_CONNECTED`, `HW_BUSY`), **no fault latched** on a mapped channel or device-wide (`HW_FAULT`, `details`: `"dev1 channel 1: ENCODER"`), a position in the telemetry of every mapped channel (waits up to 0.5 s, else `HW_NOT_READY`), that position inside the joint limits (`HW_NOT_READY`). Then `CONFIGURE_JOINT` per mapped channel (limits from the robot file: `lower`, `upper`, `velocity` and `acceleration` are all needed, else `HW_NOT_READY` naming them) and `ENABLE`. A mapped channel the device reports still enabled (holding after a `STOP`, or after a fault on another channel) gets `DISABLE` first, because `CONFIGURE_JOINT` needs it off. The command starts at the measured pose and the **speed cap at 25 %** (rule 9), after every enable. Already enabled: the same reply, nothing sent |
+| `hw.disable` | `{}` | `hw.motion {enabled: false}`. `DISABLE` to every mapped channel (`STOP disable` if that fails). The joint source stays `"hardware"`, so `state` keeps the measured pose. Without motors enabled: the same reply, nothing sent |
+| `hw.speed` | `{fraction}` | `hw.motion {enabled, speed}`. The speed cap, 0.05–1 of each joint's `limits.velocity` (outside: `BAD_MESSAGE`). Enabled only (`HW_NOT_READY`); every `hw.enable` resets it to 0.25 |
+| `hw.jog` | `{joint, delta}` | `state` with `re`. Moves one joint by `delta` (rad or m) from its last command, the others hold: at most **5° (0.0873 rad)** for revolute joints, **5 mm (0.005 m)** for prismatic ones; more is `BAD_MESSAGE`. Hardware mode and motors enabled (`HW_NOT_READY`), then checked like any move (below). For the connect wizard's test step |
+| `hw.set_zero` | `{joint, value?}` | `hw.zeroed {joint, device, channel, value, actuator}`. The joint's channel gets `SET_ZERO` with the actuator position of joint position `value` (rad or m, default 0) through the mapping: the joint reads `value` from now on. Only with the **motors disabled** (`HW_NOT_READY`, rule 8); the joint must be mapped (`HW_NOT_READY`), `value` inside its limits (`OUT_OF_LIMITS`), the device controlled by this session (`HW_BUSY`) |
 
 **Server messages**
 
@@ -183,6 +214,8 @@ sequenceDiagram
 |---|---|---|
 | `hw.device` | `{device, status: "connected" \| "disconnected", transport, info?, capabilities?, control: "you" \| "other" \| "none", faults: [{channel?, code}], telemetry: [field], reason?}` | After `session.hello` (one per connected device), and on connect, disconnect (with `reason`, e.g. unplugged), control changes and fault clears. `info` is the `HELLO_ACK` (`device`, `board`, `fw`, `protocol`, `uid`, `channels`), `capabilities` the `CAPABILITIES` (`watchdog_ms`, `max_telemetry_hz`, `features`, `channels`). A fault without `channel` is device-wide |
 | `hw.mapping` | `{joints: [{joint, device, channel, gear_ratio, direction, zero_offset}]}` | After `hw.map`, and when entries are dropped |
+| `hw.motion` | `{enabled, speed}` | Reply to `hw.enable`, `hw.disable` and `hw.speed`. Also sent on its own when motion ends without being asked: a fault on a mapped device, leaving hardware mode, a new robot, the device going away |
+| `hw.zeroed` | `{joint, device, channel, value, actuator}` | Reply to `hw.set_zero` |
 | `hw.stopped` | `{devices}` | Reply to `hw.stop` |
 | `hw.status` | `{device, link: "ok" \| "degraded" \| "lost", rtt_ms?}` | On every change and every second (status bar) |
 | `hw.fault` | `{device, channel?, code, message}` | When the device reports a fault (fault banner). It stays latched until `hw.clear_fault` |
@@ -197,9 +230,42 @@ hardware mode takes a free device. When the last session closes, and when the
 backend shuts down, every device gets `STOP` (`disable`) and is disconnected
 ([SAFETY.md](SAFETY.md) rule 5).
 
-**Reconnecting** starts a new session: simulation mode, no mapping, no control.
+**Reconnecting** starts a new session: simulation mode, no mapping, no control,
+motors disabled (rule 1: every enable is explicit).
 A session in hardware mode that loses its device (unplugged, disconnected)
 goes back to simulation mode with an unsolicited `session.mode`.
+
+**Motion on hardware** (Phase 3, [SAFETY.md](SAFETY.md)). Once enabled,
+`joints.command`, `joints.home`, `ik.solve` with `apply` and `hw.jog` move
+the hardware through `HardwareJoints`. Every target is checked first, and a
+refused one sends **nothing** to the device:
+
+1. **Joint limits:** a target outside them is refused with `OUT_OF_LIMITS`
+   (`details`: `"shoulder: 3 is outside [-2.61799, 2.61799] rad"`). Unlike
+   simulation, nothing is clamped.
+2. **Collisions:** the interference check at the target (rule 7); a target
+   that collides with the robot itself or the floor is refused with
+   `COLLISION` (`details`: the pairs, `"upper_arm and floor"`). The path to
+   the target isn't checked yet.
+3. **Speed:** every joint's `SET_POSITION` carries `vel_max` = `speed` ×
+   its `limits.velocity` (through the gear ratio). The device enforces the
+   acceleration and limits sent in `CONFIGURE_JOINT` (rule 2).
+
+Before `hw.enable`, after `hw.disable` and after a fault, motion answers
+`HW_NOT_READY`. A setpoint the device refuses later (other than one a `STOP`
+discarded) comes as an unsolicited `error` (`HW_FAULT`, or `HW_TIMEOUT`).
+
+**What ends motion.** A **fault** on a mapped device (rule 4), or a
+**`hw.stop`** from any session (rule 10), while enabled: the session forgets
+*enabled* (`hw.motion {enabled: false}`, after the `hw.fault`), and setpoints
+sent earlier are never retried. The device decides what its channels do (the
+fault's action; `STOP` decelerates and holds). Motion needs `hw.enable` again,
+after `hw.clear_fault` for a fault; it starts from the measured pose, so it
+never resumes the interrupted move. **Leaving hardware mode**, **loading a
+robot**, **losing control** or the **device going away**: `STOP` (`disable`)
+to every device the session still controls, then simulated joints at the last
+measured pose (`hw.motion {enabled: false}` if it was enabled). **Closing the
+socket**: the manager sends `STOP` (`disable`) (rule 5).
 
 ## 6. Error codes
 
@@ -211,12 +277,13 @@ goes back to simulation mode with an unsolicited `session.mode`.
 | `ROBOT_NOT_FOUND` / `ROBOT_INVALID` | Missing or invalid file (`details` lists the robots, or the file's problems) |
 | `IK_UNAVAILABLE` | The robot's IK solver can't be used (unknown solver, or the robot doesn't fit it) |
 | — | An unreachable IK target is not an error: `ik.result` has `ok: false` and the closest pose |
-| `LIMIT_VIOLATION` | A command is outside the joint limits (clamped in sim, rejected in hw) |
-| `COLLISION` | A hardware command would collide; rejected |
+| `OUT_OF_LIMITS` | Hardware mode: a target outside the joint limits; nothing was sent (`details`: each joint). Simulation clamps instead. Also `hw.set_zero` with a `value` outside the limits |
+| `COLLISION` | Hardware mode: the robot would collide at the target (itself or the floor); nothing was sent (`details`: the pairs) |
 | `HW_NOT_CONNECTED` / `HW_BUSY` | No device (or the port can't be opened, or another protocol version), or another session controls it (or the port is already connected) |
-| `HW_FAULT` | The device reported a fault; clear it first |
+| `HW_FAULT` | A fault is latched (`hw.enable`: clear it first), or the device refused a request |
 | `HW_TIMEOUT` | The device didn't acknowledge in time |
-| `NOT_AVAILABLE` | Not in this phase yet: enabling, jogging and motion on hardware (Phase 3), `tcp` devices (Phase 4) |
+| `HW_NOT_READY` | Hardware motion isn't possible yet: not in hardware mode, motors not enabled (motion, `hw.jog`, `hw.speed`), unmapped joints, no position telemetry, the robot file lacks limits, a position outside the limits, a mapping change or `hw.set_zero` while enabled |
+| `NOT_AVAILABLE` | Not in this phase yet: `tcp` devices (Phase 4) |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
 ## 7. Types in code

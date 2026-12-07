@@ -11,12 +11,22 @@ without a server; ``api/ws.py`` does the transport and the state stream.
 Every ``state`` carries the backend interference check at ``q``
 (``collision.check``, SAFETY.md rule 7). Hardware mode needs a connected
 device the session controls (``hardware_check``, set by ``api/ws.py`` from
-``session/hardware.py``). In Phase 2 nothing moves in hardware mode: motion
-requests answer ``NOT_AVAILABLE`` until Phase 3.
+``session/hardware.py``).
+
+**Motion in hardware mode** (Phase 3). ``session/hardware.py`` builds the
+``HardwareJoints`` at ``hw.enable`` and hands them over with
+``use_hardware``; from then on ``joints.command``, ``joints.home``,
+``ik.solve`` (with ``apply``) and ``hw.jog`` move the hardware. Every target
+is checked here before anything is sent: the joint limits (``OUT_OF_LIMITS``)
+and the interference check at the target (``COLLISION``, SAFETY.md rule 7).
+Each joint's speed is capped at ``speed`` × its velocity limit (``speed`` is
+25 % after every enable, rule 9). Before enable, and after ``hw.disable`` or a
+fault, motion answers ``HW_NOT_READY``.
 """
 
 from __future__ import annotations
 
+import math
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -26,15 +36,44 @@ from pydantic import BaseModel
 from robotic_simulator.api import schemas as s
 from robotic_simulator.collision import CollisionReport
 from robotic_simulator.collision import check as check_collision
-from robotic_simulator.joints import JointStateSource, SimulatedJoints
+from robotic_simulator.joints import (
+    DEFAULT_VELOCITY,
+    HardwareJoints,
+    HardwareJointsClosed,
+    JointStateSource,
+    LimitViolation,
+    OutOfLimits,
+    SimulatedJoints,
+)
+from robotic_simulator.joints.hardware import check_command
 from robotic_simulator.kinematics.fk import forward_kinematics
 from robotic_simulator.model import RobotCatalog, RobotDescriptionError, RobotModel
 from robotic_simulator.model.loader import did_you_mean
+from robotic_simulator.model.robot import Joint
 from robotic_simulator.session.kinematics import (
     DefaultKinematics,
     Kinematics,
     KinematicsUnavailable,
 )
+
+JOG_MAX_ANGLE = math.radians(5.0)
+"""``hw.jog`` bound for revolute joints, rad."""
+JOG_MAX_LENGTH = 0.005
+"""``hw.jog`` bound for prismatic joints, m."""
+_JOG_SLACK = 1e-6
+"""Relative slack on the jog bound, so 5° written with a few decimals passes."""
+
+
+def velocity_limit(joint: Joint) -> float:
+    """The joint's velocity limit (rad/s or m/s), or the simulator's default without one."""
+    if joint.limits.velocity is not None and joint.limits.velocity > 0:
+        return joint.limits.velocity
+    return DEFAULT_VELOCITY["linear" if joint.type == "prismatic" else "angular"]
+
+
+def jog_limit(joint: Joint) -> float:
+    """The largest ``hw.jog`` step of a joint: 5° (rad) or 5 mm (m)."""
+    return JOG_MAX_LENGTH if joint.type == "prismatic" else JOG_MAX_ANGLE
 
 
 class SessionError(Exception):
@@ -76,7 +115,40 @@ class RobotSession:
         self._t0 = clock()
         self.hardware_check: Callable[[], None] | None = None
         """Raises ``SessionError`` unless hardware mode may be used; None: never."""
+        self.enabled = False
+        """Hardware mode: the motors are enabled and motion goes to ``HardwareJoints``."""
+        self.speed = s.SPEED_FIRST_MOTION
+        """Hardware mode: the speed cap, a fraction of each joint's velocity limit."""
         self._collision: tuple[RobotModel, tuple[float, ...], CollisionReport] | None = None
+
+    @property
+    def clock(self) -> Callable[[], float]:
+        return self._clock
+
+    # ---- the joint source in hardware mode -------------------------------------
+
+    @property
+    def hardware(self) -> HardwareJoints | None:
+        """The hardware joint source, if the session has one (after ``hw.enable``)."""
+        return self.source if isinstance(self.source, HardwareJoints) else None
+
+    def use_hardware(self, joints: HardwareJoints) -> None:
+        """Move the hardware from now on: its motors were just enabled (``hw.enable``)."""
+        self.source = joints
+        self.enabled = True
+        self.speed = s.SPEED_FIRST_MOTION  # SAFETY.md rule 9, after every enable
+
+    def use_simulation(self) -> HardwareJoints | None:
+        """Back to simulated joints at the last measured pose.
+
+        Returns the hardware joints that were in use, if any: the caller
+        closes them (``aclose``)."""
+        hardware = self.hardware
+        self.enabled = False
+        if hardware is not None and self.model is not None:
+            q = hardware.read().q
+            self.source = SimulatedJoints(self.model, clock=self._clock, q0=q)
+        return hardware
 
     # ---- state ----------------------------------------------------
 
@@ -88,17 +160,22 @@ class RobotSession:
         """The current state message, or ``None`` before a robot is loaded."""
         if self.model is None or self.source is None:
             return None
-        js = self.source.read()
+        source = self.source
+        js = source.read()
         ee = self._kin.poses(self.model, js.q).ee_positions()
+        hardware_mode = self.mode == "hardware"
         return s.State(
             t=js.t - self._t0,
             mode=self.mode,
-            source=self.source.kind,
+            source=source.kind,
             q=list(js.q),
             qd=list(js.qd),
             q_cmd=list(js.q_cmd),
             ee=ee,
             collision=self._collision_at(self.model, tuple(js.q)),
+            enabled=self.enabled if hardware_mode else None,
+            speed=self.speed if hardware_mode else None,
+            stale=source.stale if isinstance(source, HardwareJoints) else None,
         )
 
     def _collision_at(self, model: RobotModel, q: tuple[float, ...]) -> s.CollisionState:
@@ -140,17 +217,18 @@ class RobotSession:
                         )
                     self.hardware_check()
                 self.mode = mode
-                return [s.SessionMode(re=re, mode=self.mode)]
+                # A state follows (with a robot): its mode, source and fields changed.
+                return self._with_state([s.SessionMode(re=re, mode=self.mode)])
             case s.JointsCommand(q=q):
-                self._simulation_only("joints.command")
-                model, source = self._robot()
-                source.command(self._joint_vector(model, q))
+                model, _ = self._robot()
+                self._move(self._joint_vector(model, q))
                 return self._with_state([])
             case s.JointsHome():
-                self._simulation_only("joints.home")
-                model, source = self._robot()
-                source.command(model.home)
+                model, _ = self._robot()
+                self._move(model.home)
                 return self._with_state([])
+            case s.HwJog(joint=joint, delta=delta):
+                return self._jog(joint, delta, re)
             case s.IkSolve():
                 return self._solve_ik(msg, re)
             case s.FkCompute(q=q):
@@ -179,6 +257,7 @@ class RobotSession:
             ) from None
         self.model = model
         self.source = SimulatedJoints(model, clock=self._clock)
+        self.enabled = False
         loaded = s.SessionRobotLoaded(
             re=re,
             name=model.name,
@@ -189,9 +268,9 @@ class RobotSession:
         return self._with_state([loaded])
 
     def _solve_ik(self, msg: s.IkSolve, re: str | None) -> list[BaseModel]:
-        if msg.apply:
-            self._simulation_only("ik.solve with apply")
         model, source = self._robot()
+        if msg.apply:
+            self._motion_allowed("ik.solve with apply")
         if msg.target.rpy is not None and model.ik.orientation != "full":
             raise SessionError(
                 "BAD_MESSAGE",
@@ -218,19 +297,89 @@ class RobotSession:
         )
         if not msg.apply:
             return [reply]
-        # Like v4, an unreachable target still moves the robot to the closest pose.
-        source.command(res.q)
+        # Like v4, an unreachable target still moves the robot to the closest pose
+        # (on hardware too, once the limit and collision checks pass).
+        self._move(res.q)
         return self._with_state([reply])
 
-    # ---- helpers ---------------------------------------------------------------
-
-    def _simulation_only(self, what: str) -> None:
-        if self.mode == "hardware":
+    def _jog(self, joint: str, delta: float, re: str | None) -> list[BaseModel]:
+        """``hw.jog``: hardware mode, motors enabled, one joint by at most 5° or 5 mm."""
+        model, source = self._robot()
+        if self.mode != "hardware":
             raise SessionError(
-                "NOT_AVAILABLE",
-                f"{what} doesn't move real hardware yet: that arrives in Phase 3",
-                hint="Switch to simulation mode to move the robot on screen",
+                "HW_NOT_READY",
+                "hw.jog moves real hardware: switch to hardware mode first",
+                hint="Use joints.command to move the robot on screen",
             )
+        self._motion_allowed("hw.jog")
+        names = list(model.joint_order)
+        if joint not in names:
+            raise SessionError(
+                "BAD_MESSAGE",
+                f"'{model.name}' has no moving joint '{joint}'{did_you_mean(joint, names)}",
+                details=names,
+            )
+        j = model.joint(joint)
+        if not abs(delta) <= jog_limit(j) * (1 + _JOG_SLACK):
+            bound = "5 mm (0.005 m)" if j.type == "prismatic" else "5° (0.0873 rad)"
+            raise SessionError(
+                "BAD_MESSAGE",
+                f"a jog moves a joint by at most {bound}; got {delta:.6g}",
+                hint="Use joints.command for larger moves",
+            )
+        target = list(source.read().q_cmd)
+        target[names.index(joint)] += delta
+        self._move(target)
+        state = self.state()
+        assert state is not None
+        state.re = re
+        return [state]
+
+    # ---- motion ----------------------------------------------------------------
+
+    def _move(self, q: Sequence[float]) -> None:
+        """Command ``q``: simulated (clamped), or on hardware once every check passed."""
+        model, source = self._robot()
+        if self.mode != "hardware":
+            source.command(q)
+            return
+        self._motion_allowed("motion")
+        hardware = self.hardware
+        assert hardware is not None
+        try:
+            target, _ = check_command(model, q)
+        except OutOfLimits as exc:
+            raise SessionError(
+                "OUT_OF_LIMITS",
+                "refused: the target is outside the joint limits, so nothing was sent",
+                hint="Choose a target inside the limits",
+                details=[_violation(model, v) for v in exc.violations],
+            ) from None
+        except ValueError as exc:
+            raise SessionError("BAD_MESSAGE", str(exc)) from None
+        report = check_collision(model, forward_kinematics(model, target))  # rule 7
+        if not report.ok:
+            raise SessionError(
+                "COLLISION",
+                "refused: the robot would collide at the target, so nothing was sent",
+                hint="Choose a target where the robot clears itself and the floor",
+                details=[f"{p.a} and {p.b}" for p in report.pairs],
+            )
+        caps = [self.speed * velocity_limit(j) for j in model.moving_joints]  # rule 9
+        try:
+            hardware.command(target, caps)
+        except HardwareJointsClosed as exc:
+            raise SessionError("HW_NOT_CONNECTED", f"the hardware is gone: {exc}") from None
+
+    def _motion_allowed(self, what: str) -> None:
+        if self.mode == "hardware" and not (self.enabled and self.hardware is not None):
+            raise SessionError(
+                "HW_NOT_READY",
+                f"{what} needs the motors enabled, so nothing was sent",
+                hint="Enable the motors first (hw.enable), or switch to simulation mode",
+            )
+
+    # ---- helpers ---------------------------------------------------------------
 
     def _robot(self) -> tuple[RobotModel, JointStateSource]:
         if self.model is None or self.source is None:
@@ -268,3 +417,11 @@ class RobotSession:
     def _with_state(self, replies: list[BaseModel]) -> list[BaseModel]:
         state = self.state()
         return [*replies, state] if state is not None else replies
+
+
+def _violation(model: RobotModel, v: LimitViolation) -> str:
+    """One limit violation, SI: ``"shoulder: 3.1 is outside [-2.61799, 2.61799] rad"``."""
+    unit = "m" if model.joint(v.joint).type == "prismatic" else "rad"
+    lower = "-inf" if v.lower is None else f"{v.lower:.6g}"
+    upper = "inf" if v.upper is None else f"{v.upper:.6g}"
+    return f"{v.joint}: {v.value:.6g} is outside [{lower}, {upper}] {unit}"

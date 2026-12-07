@@ -7,7 +7,8 @@ through ``app.state.hardware`` (the ``DeviceManager``).
 Acceptance (docs/PLAN-phase-2.md, Step 3): two clients (controller and
 observer), the observer's STOP, STOP on socket close, ``hw.disconnect`` and
 shutdown, STOP latency under streaming telemetry, ``state.collision`` for
-every robot, and ``NOT_AVAILABLE`` for motion.
+every robot, and no motion in hardware mode before the motors are enabled
+(``HW_NOT_READY`` since Phase 3; motion itself is tested in test_ws_motion.py).
 """
 
 from __future__ import annotations
@@ -442,21 +443,23 @@ def test_hardware_mode_needs_a_device_and_moves_nothing_yet(client: TestClient) 
         assert ask(ws, type="session.set_mode", mode="hardware")["code"] == "HW_NOT_CONNECTED"
         dev = connect_fake(ws)["device"]
         assert ask(ws, type="session.set_mode", mode="hardware")["mode"] == "hardware"
+        # Phase 3: nothing moves until the motors are enabled, and enabling
+        # needs every joint mapped (HW_NOT_READY, was NOT_AVAILABLE in Phase 2).
         for msg in (
             {"type": "joints.command", "q": [0.1, 0.2]},
             {"type": "joints.home"},
             {"type": "ik.solve", "target": {"xyz": [0.3, 0.2, 0.15]}},
             {"type": "hw.enable"},
-            {"type": "hw.disable"},
-            {"type": "hw.jog", "joint": "shoulder", "delta": 0.1},
+            {"type": "hw.jog", "joint": "shoulder", "delta": 0.05},
         ):
             refused = ask(ws, **msg)
-            assert (refused["type"], refused["code"]) == ("error", "NOT_AVAILABLE"), msg
+            assert (refused["type"], refused["code"]) == ("error", "HW_NOT_READY"), msg
         # Solving without moving still works in hardware mode.
         assert ask(ws, type="ik.solve", target={"xyz": [0.3, 0.2, 0.15]}, apply=False)["ok"]
         # Losing the device puts the session back in simulation mode.
         gone, after = exchange(ws, type="hw.disconnect", device=dev)
         assert gone["status"] == "disconnected"
+        after = [m for m in after if m["type"] != "state"]  # streamed in hardware mode
         assert [(m["type"], m.get("mode")) for m in after] == [("session.mode", "simulation")]
         send(ws, type="joints.home")  # answered by a state, which has no re
         assert wait_for(ws, "state")["mode"] == "simulation"
@@ -464,9 +467,10 @@ def test_hardware_mode_needs_a_device_and_moves_nothing_yet(client: TestClient) 
 
 def test_not_available_without_a_device(client: TestClient) -> None:
     with client.websocket_connect("/ws") as ws:
-        for t in ("hw.enable", "hw.disable"):
-            assert ask(ws, type=t)["code"] == "NOT_AVAILABLE"
-        assert ask(ws, type="hw.jog", joint="q1", delta=0.1)["code"] == "NOT_AVAILABLE"
+        # Phase 3: HW_NOT_READY outside hardware mode (was NOT_AVAILABLE in Phase 2).
+        assert ask(ws, type="hw.enable")["code"] == "HW_NOT_READY"
+        assert ask(ws, type="hw.disable")["enabled"] is False
+        assert ask(ws, type="hw.jog", joint="q1", delta=0.05)["code"] == "NO_ROBOT"
         stopped = ask(ws, type="hw.stop")
         assert (stopped["type"], stopped["devices"]) == ("hw.stopped", [])
 

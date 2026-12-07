@@ -6,12 +6,38 @@
 - it turns ``hw.*`` requests into manager calls, and manager events into
   ``hw.device``, ``hw.status``, ``hw.telemetry`` and ``hw.fault`` messages for
   this session (``push``);
-- it keeps the session's joint-to-channel mapping (``hw.map``). In Phase 2
-  the mapping is validated and stored, nothing more: enabling, jogging and
-  every other motion answer ``NOT_AVAILABLE`` until Phase 3;
+- it keeps the session's joint-to-channel mapping (``hw.map``);
 - it decides whether the session may switch to hardware mode (it must
   control a connected device), and tells the connection when that stops
   being true (``on_control_lost``).
+
+**Motion** (Phase 3, docs/SAFETY.md). ``hw.enable`` checks that the session
+is in hardware mode, every moving joint is mapped to a device it controls, no
+fault is latched on a mapped channel and every mapped channel reports its
+position. It then builds ``HardwareJoints`` from the mapping, starting at the
+measured pose, sends ``CONFIGURE_JOINT`` (the robot file's limits, rule 2) and
+``ENABLE``, and hands the joints to the session (``RobotSession.use_hardware``)
+with the speed cap at 25 % (rule 9). The session checks and sends every move.
+
+- ``hw.disable`` sends ``DISABLE``. The joints stay the session's source, so
+  ``state`` keeps showing the measured pose; motion needs ``hw.enable`` again.
+- A fault on a mapped device while enabled (rule 4), or a ``STOP`` to one
+  from any session: the session forgets "enabled" (``hw.motion {enabled:
+  false}`` follows). The device decides what its channels do (the fault's
+  action, or the STOP mode). Motion needs ``hw.enable`` again, after
+  ``hw.clear_fault`` for a fault. Channels still enabled then (a ``STOP``
+  holds them) get ``DISABLE`` just before ``CONFIGURE_JOINT``, which needs
+  them disabled.
+- Leaving hardware mode, a new robot, losing control and the device going
+  away (``release``): ``STOP`` (``disable``) to every device the session
+  controls, the hardware joints closed, simulated joints at the last measured
+  pose. A new mapping while disabled also goes back to simulated joints;
+  while enabled ``hw.map`` is refused.
+- ``hw.set_zero`` only with the motors disabled (rule 8).
+
+Telemetry frames go to the session's ``HardwareJoints`` (``on_telemetry``) on
+the event loop's thread, as they arrive. The source is swapped under the
+connection's ``lock``, the one that guards every ``RobotSession`` call.
 
 ``hw.stop`` is never refused, whoever controls the device (SAFETY.md rule
 10); the connection calls ``stop`` as soon as the message arrives, ahead of
@@ -20,13 +46,18 @@ everything queued.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from pydantic import BaseModel
 
 from robotic_simulator.api import schemas as s
+from robotic_simulator.hardware import mapping as hwmap
+from robotic_simulator.hardware.devices.client import DeviceError, Nacked, RequestTimeout
 from robotic_simulator.hardware.discovery import PortInfo, list_ports_async
 from robotic_simulator.hardware.manager import (
     ConnectSpec,
@@ -36,9 +67,15 @@ from robotic_simulator.hardware.manager import (
     HardwareError,
     HwEvent,
     LinkChanged,
+    ManagedDevice,
+    Stopped,
     TelemetryFrame,
 )
+from robotic_simulator.hardware.protocol.messages import Disable
 from robotic_simulator.hardware.transports.serial import DEFAULT_BAUD
+from robotic_simulator.joints import CommandFailure, HardwareConfigError, HardwareJoints
+from robotic_simulator.joints.hardware import check_command
+from robotic_simulator.model import RobotModel
 from robotic_simulator.model.loader import did_you_mean
 from robotic_simulator.session.robot_session import RobotSession, SessionError
 
@@ -46,8 +83,10 @@ log = logging.getLogger(__name__)
 
 FAKE_CHANNELS = 2
 """Channels of a ``fake`` device when ``hw.connect`` doesn't say."""
-
-PHASE_3 = "Motion on real hardware arrives in Phase 3"
+TELEMETRY_WAIT_S = 0.5
+"""How long ``hw.enable`` waits for a position from every mapped device."""
+QUIET_NACKS = frozenset({"STOPPED"})
+"""Refused setpoints not worth an ``error``: a STOP discarded them on purpose."""
 
 
 class SessionHardware:
@@ -59,16 +98,24 @@ class SessionHardware:
         *,
         on_control_lost: Callable[[], None] | None = None,
         list_ports: Callable[[], Awaitable[list[PortInfo]]] = list_ports_async,
+        lock: asyncio.Lock | None = None,
     ) -> None:
         self.manager = manager
         self.session = session
         self.id = session.id
         self.mapping: dict[str, s.JointMapping] = {}
         """Joint name -> mapping, for this session only."""
+        self.lock = lock if lock is not None else asyncio.Lock()
+        """Held while the session's joint source changes (and by every ``RobotSession`` call)."""
         self._push = push
         self._on_control_lost = on_control_lost
         self._list_ports = list_ports
         self._held: list[DeviceChanged] | None = None
+        self._frames: dict[str, tuple[float, TelemetryFrame]] = {}
+        """The latest telemetry frame of each device, with its arrival time."""
+        self._enabling: HardwareJoints | None = None
+        """Joints being configured by ``hw.enable``: they get telemetry too."""
+        self._tasks: set[asyncio.Task[Any]] = set()
 
     # -- lifecycle ------------------------------------------------------------
     def attach(self) -> None:
@@ -77,7 +124,12 @@ class SessionHardware:
 
     async def close(self) -> None:
         """The WebSocket closed: the manager stops what this session controlled."""
-        await self.manager.detach(self.id)
+        await self.manager.detach(self.id)  # STOP (disable), rule 5
+        hardware = self.session.use_simulation()
+        if hardware is not None:
+            await hardware.aclose()
+        for task in list(self._tasks):
+            task.cancel()
 
     def devices(self) -> list[s.HwDevice]:
         """Every connected device, as this session sees it (sent after ``session.hello``)."""
@@ -116,9 +168,33 @@ class SessionHardware:
             hint="You can watch the devices and press STOP here",
         )
 
+    async def release(self, *, stop: bool = True) -> None:
+        """Stop driving the hardware: ``STOP`` (``disable``) every device this session
+        controls (``stop``), close the hardware joints, and go back to simulated
+        joints at the last measured pose. ``hw.motion`` follows if motion was enabled."""
+        if stop:
+            await self._stop_controlled()
+        async with self.lock:
+            was_enabled = self.session.enabled
+            hardware = self.session.use_simulation()
+        if hardware is not None:
+            await hardware.aclose()
+        if was_enabled:
+            self._push(self._motion_message())
+
+    async def _stop_controlled(self) -> None:
+        mine = [d for d, dev in self.manager.devices.items() if dev.controller == self.id]
+        results = await asyncio.gather(
+            *(self.manager.stop(self.id, d, mode="disable") for d in mine),
+            return_exceptions=True,
+        )
+        for device, result in zip(mine, results, strict=True):
+            if isinstance(result, BaseException):
+                log.warning("STOP (disable) to %s failed: %s", device, result)
+
     # -- requests -------------------------------------------------------------
     async def handle(self, msg: BaseModel) -> list[BaseModel]:
-        """One ``hw.*`` request (other than ``hw.stop``); returns the replies."""
+        """One ``hw.*`` request (other than ``hw.stop`` and ``hw.jog``); returns the replies."""
         re = getattr(msg, "id", None)
         try:
             return await self._dispatch(msg, re)
@@ -158,16 +234,32 @@ class SessionHardware:
                     re, self._then(self.manager.clear_fault(self.id, device, channel), device)
                 )
             case s.HwMap():
+                if self.session.enabled:
+                    raise SessionError(
+                        "HW_NOT_READY",
+                        "the mapping can't change while the motors are enabled",
+                        hint="Disable the motors first (hw.disable), then map and enable again",
+                    )
                 self._map(msg)
+                if self.session.hardware is not None:
+                    await self.release(stop=False)  # the joints used the old mapping
                 return [self._mapping_message(re)]
-            case s.HwEnable() | s.HwDisable():
-                raise SessionError(
-                    "NOT_AVAILABLE",
-                    f"{PHASE_3}: motors can't be enabled or disabled yet",
-                    hint="Connecting, mapping and STOP work now",
-                )
-            case s.HwJog():
-                raise SessionError("NOT_AVAILABLE", f"{PHASE_3}: jogging isn't available yet")
+            case s.HwEnable():
+                return await self._enable(re)
+            case s.HwDisable():
+                return await self._disable(re)
+            case s.HwSpeed(fraction=fraction):
+                async with self.lock:
+                    if not self.session.enabled:
+                        raise SessionError(
+                            "HW_NOT_READY",
+                            "the speed can only be set while the motors are enabled",
+                            hint="Every hw.enable starts at 25 %",
+                        )
+                    self.session.speed = fraction
+                return [self._motion_message(re)]
+            case s.HwSetZero():
+                return await self._set_zero(msg, re)
         raise SessionError("BAD_MESSAGE", f"unhandled message type {type(msg).__name__}")
 
     async def _connect(self, spec: ConnectSpec) -> str:
@@ -252,6 +344,281 @@ class SessionHardware:
             zero_offset=msg.zero_offset,
         )
 
+    def robot_mapping(self, model: RobotModel) -> hwmap.RobotMapping:
+        """This session's ``hw.map`` entries as a ``RobotMapping`` (device names are
+        the manager's device ids)."""
+        return hwmap.RobotMapping(
+            model.joint_order,
+            tuple(
+                hwmap.ChannelMapping(
+                    joint=m.joint,
+                    device=m.device,
+                    channel=m.channel,
+                    mapping=hwmap.JointMapping(m.gear_ratio, m.direction, m.zero_offset),
+                )
+                for m in self.mapping.values()
+                if m.joint in model.joint_order
+            ),
+        )
+
+    # -- motion ---------------------------------------------------------------
+    async def _enable(self, re: str | None) -> list[BaseModel]:
+        session = self.session
+        if session.mode != "hardware":
+            raise SessionError(
+                "HW_NOT_READY",
+                "the motors can only be enabled in hardware mode",
+                hint="Switch to hardware mode first (session.set_mode)",
+            )
+        model = session.model
+        if model is None:
+            raise SessionError(
+                "NO_ROBOT", "no robot loaded", hint="Send session.load_robot {name} first"
+            )
+        if session.enabled:
+            return [self._motion_message(re)]
+        mapping = self.robot_mapping(model)
+        if mapping.unmapped:
+            raise SessionError(
+                "HW_NOT_READY",
+                f"every moving joint must be mapped to a channel before enabling; "
+                f"unmapped: {', '.join(mapping.unmapped)}",
+                hint="Map them in the connect wizard (hw.map)",
+                details=list(mapping.unmapped),
+            )
+        devices = self._controlled(mapping)
+        self._check_faults(mapping, devices)
+        q0 = await self._measured(model, mapping)
+
+        try:
+            hardware = HardwareJoints(model, mapping, devices, q0=q0, clock=session.clock)
+        except HardwareConfigError as exc:
+            raise SessionError(
+                "HW_NOT_READY", "; ".join(exc.problems), details=list(exc.problems)
+            ) from None
+        hardware.on_error = self._on_motion_error
+        for device in mapping.devices:
+            if device in self._frames:
+                hardware.on_telemetry(self._frames[device][1])
+        self._enabling = hardware
+        previous: HardwareJoints | None = None
+        try:
+            await self._disable_enabled_channels(mapping, devices)
+            await hardware.configure()  # CONFIGURE_JOINT: limits, motor, encoder (rule 2)
+            await hardware.enable()
+            async with self.lock:
+                # Things may have changed while the device answered.
+                self._controlled(mapping)
+                self._check_faults(mapping, devices)
+                if session.mode != "hardware" or session.model is not model:
+                    raise SessionError(
+                        "HW_NOT_READY", "hardware mode ended while the motors were enabled"
+                    )
+                previous = session.hardware
+                session.use_hardware(hardware)
+        except HardwareConfigError as exc:
+            await self._abandon(hardware)
+            raise SessionError(
+                "HW_NOT_READY",
+                "the robot can't drive hardware as it is: " + "; ".join(exc.problems),
+                hint="Add the missing limits to the robot file",
+                details=list(exc.problems),
+            ) from None
+        except DeviceError as exc:
+            await self._abandon(hardware)
+            raise _device_error(exc) from exc
+        except (SessionError, HardwareError):
+            await self._abandon(hardware)
+            raise
+        finally:
+            self._enabling = None
+        if previous is not None:
+            await previous.aclose()
+        log.info("session %s enabled %s", self.id, list(mapping.devices))
+        return [self._motion_message(re)]
+
+    @staticmethod
+    async def _disable_enabled_channels(
+        mapping: hwmap.RobotMapping, devices: dict[str, ManagedDevice]
+    ) -> None:
+        """``DISABLE`` the mapped channels the devices report enabled (left holding by
+        a ``STOP``, or by a fault on another channel): ``CONFIGURE_JOINT`` needs them off."""
+        for name, dev in devices.items():
+            status = await dev.client.status()
+            for c in mapping.channels:
+                if (
+                    c.device == name
+                    and c.channel < len(status.channels)
+                    and status.channels[c.channel].enabled
+                ):
+                    await dev.client.request(Disable, ch=c.channel)
+
+    async def _abandon(self, hardware: HardwareJoints) -> None:
+        """A failed enable: leave every mapped channel disabled, close the joints."""
+        with contextlib.suppress(DeviceError):
+            await hardware.disable()
+        await hardware.aclose()
+
+    def _controlled(self, mapping: hwmap.RobotMapping) -> dict[str, ManagedDevice]:
+        """Every mapped device, if this session controls them all."""
+        devices: dict[str, ManagedDevice] = {}
+        for name in mapping.devices:
+            dev = self.manager.device(name)  # HW_NOT_CONNECTED
+            if dev.controller != self.id:
+                if dev.controller is not None:
+                    raise HardwareError(
+                        "HW_BUSY",
+                        f"device '{name}' is controlled from another window or tab. "
+                        "You can watch it and press STOP here.",
+                    )
+                raise SessionError(
+                    "HW_NOT_READY",
+                    f"this tab doesn't control device '{name}'",
+                    hint="Switch to hardware mode again to take control of it",
+                )
+            devices[name] = dev
+        return devices
+
+    @staticmethod
+    def _check_faults(mapping: hwmap.RobotMapping, devices: dict[str, ManagedDevice]) -> None:
+        """Rule 4: no enable while a fault is latched on a mapped channel or device-wide."""
+        latched = [
+            f"{name}{'' if ch is None else f' channel {ch}'}: {code}"
+            for name, dev in devices.items()
+            for ch, code in sorted(
+                dev.faults.items(), key=lambda kv: -1 if kv[0] is None else kv[0]
+            )
+            if ch is None or mapping.for_channel(name, ch) is not None
+        ]
+        if latched:
+            raise SessionError(
+                "HW_FAULT",
+                f"a fault is latched ({', '.join(latched)}): clear it before enabling",
+                hint="Find the cause, clear it (hw.clear_fault), then enable again",
+                details=latched,
+            )
+
+    async def _measured(self, model: RobotModel, mapping: hwmap.RobotMapping) -> list[float]:
+        """The measured pose from the latest telemetry; the joints start there, so the
+        first move is relative to where the robot really is."""
+        deadline = time.monotonic() + TELEMETRY_WAIT_S
+        while True:
+            positions: dict[tuple[str, int], float] = {}
+            for c in mapping.channels:
+                entry = self._frames.get(c.device)
+                rows = entry[1].channels if entry is not None else ()
+                if c.channel < len(rows) and "pos" in rows[c.channel]:
+                    positions[c.key] = float(rows[c.channel]["pos"])
+            missing = [c.joint for c in mapping.channels if c.key not in positions]
+            if not missing:
+                break
+            if time.monotonic() > deadline:
+                raise SessionError(
+                    "HW_NOT_READY",
+                    f"no position telemetry for {', '.join(missing)}: "
+                    "the motors can't be enabled without knowing where they are",
+                    hint="Check the link (hw.status) and that the device sends pos telemetry",
+                    details=missing,
+                )
+            await asyncio.sleep(0.01)
+        q0 = list(mapping.positions_to_joints(positions))
+        try:
+            check_command(model, q0)
+        except ValueError as exc:
+            raise SessionError(
+                "HW_NOT_READY",
+                "the robot reads a position outside its joint limits: " + str(exc),
+                hint="Check the mapping and the zero (hw.set_zero), or move it into range "
+                "by hand with the motors off",
+            ) from None
+        return q0
+
+    async def _disable(self, re: str | None) -> list[BaseModel]:
+        """``hw.disable``: ``DISABLE`` every mapped channel; the measured pose stays shown."""
+        async with self.lock:
+            self.session.enabled = False
+            hardware = self.session.hardware
+        if hardware is not None:
+            await hardware.aclose()  # no retries of earlier setpoints; reading goes on
+            try:
+                await hardware.disable()
+            except DeviceError as exc:
+                log.warning("DISABLE failed (%s): STOP (disable) instead", exc)
+                await self._stop_controlled()
+        return [self._motion_message(re)]
+
+    async def _set_zero(self, msg: s.HwSetZero, re: str | None) -> list[BaseModel]:
+        """``hw.set_zero``: the joint's channel reads ``value`` from now on (rule 8)."""
+        model = self.session.model
+        if model is None:
+            raise SessionError(
+                "NO_ROBOT", "no robot loaded", hint="Send session.load_robot {name} first"
+            )
+        joints = list(model.joint_order)
+        if msg.joint not in joints:
+            raise SessionError(
+                "BAD_MESSAGE",
+                f"'{model.name}' has no moving joint '{msg.joint}'"
+                f"{did_you_mean(msg.joint, joints)}",
+                details=joints,
+            )
+        entry = self.mapping.get(msg.joint)
+        if entry is None:
+            raise SessionError(
+                "HW_NOT_READY",
+                f"'{msg.joint}' isn't mapped to a channel",
+                hint="Map it first (hw.map)",
+            )
+        if self.session.enabled:
+            raise SessionError(
+                "HW_NOT_READY",
+                "a zero can only be set with the motors disabled",
+                hint="Disable the motors first (hw.disable)",
+            )
+        lim = model.joint(msg.joint).limits
+        if (lim.lower is not None and msg.value < lim.lower) or (
+            lim.upper is not None and msg.value > lim.upper
+        ):
+            raise SessionError(
+                "OUT_OF_LIMITS",
+                f"{msg.value:.6g} is outside the limits of '{msg.joint}'",
+                details=[f"{msg.joint}: [{lim.lower}, {lim.upper}]"],
+            )
+        joint_mapping = hwmap.JointMapping(entry.gear_ratio, entry.direction, entry.zero_offset)
+        actuator = joint_mapping.to_actuator(msg.value)
+        await self.manager.set_zero(self.id, entry.device, entry.channel, actuator)
+        # Frames received before the ACK show the old reading: wait for new ones.
+        self._frames.pop(entry.device, None)
+        return [
+            s.HwZeroed(
+                re=re,
+                joint=msg.joint,
+                device=entry.device,
+                channel=entry.channel,
+                value=msg.value,
+                actuator=actuator,
+            )
+        ]
+
+    def _on_motion_error(self, failure: CommandFailure) -> None:
+        """A setpoint or STOP the device refused or didn't answer (loop thread)."""
+        if failure.code in QUIET_NACKS:
+            return
+        where = (
+            failure.device
+            if failure.channel is None
+            else (f"{failure.device} channel {failure.channel}")
+        )
+        err = _device_error(failure.error)
+        self._push(
+            s.ErrorMessage(code=err.code, message=f"{failure.message} to {where}: {err.message}")
+        )
+
+    def _spawn(self, coro: Any) -> None:
+        task = asyncio.get_running_loop().create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
     # -- events ---------------------------------------------------------------
     def _on_event(self, event: HwEvent) -> None:
         match event:
@@ -265,6 +632,10 @@ class SessionHardware:
             case LinkChanged():
                 self._push(s.HwStatus(device=event.device, link=event.link, rtt_ms=event.rtt_ms))
             case TelemetryFrame():
+                self._frames[event.device] = (time.monotonic(), event)
+                for joints in (self.session.hardware, self._enabling):
+                    if joints is not None:
+                        joints.on_telemetry(event)
                 channels = [s.TelemetryChannel(**row) for row in event.channels]
                 self._push(s.HwTelemetry(device=event.device, t=event.t, channels=channels))
             case FaultRaised():
@@ -276,16 +647,36 @@ class SessionHardware:
                         message=event.message,
                     )
                 )
+                self._motion_ended(event.device)
+            case Stopped():
+                self._motion_ended(event.device)
+
+    def _motion_ended(self, device: str) -> None:
+        """A fault (rule 4) or a STOP on a device this session moves: enable again."""
+        hardware = self.session.hardware
+        if not self.session.enabled or hardware is None:
+            return
+        if device not in hardware.mapping.devices:
+            return
+        self.session.enabled = False
+        self._push(self._motion_message())
+        # No retry of a setpoint sent before the STOP or fault may reach the device
+        # after it: closing cancels them (and sends nothing). Reading goes on.
+        self._spawn(hardware.aclose())
 
     def _after_device_change(self, event: DeviceChanged) -> list[BaseModel]:
         """Follow-ups to a device change: a new mapping, and leaving hardware mode."""
         follow: list[BaseModel] = []
         if event.status == "disconnected":
+            self._frames.pop(event.device, None)
             stale = [j for j, m in self.mapping.items() if m.device == event.device]
             for joint in stale:
                 del self.mapping[joint]
             if stale:
                 follow.append(self._mapping_message())
+            hardware = self.session.hardware
+            if hardware is not None and event.device in hardware.mapping.devices:
+                self._spawn(self.release(stop=True))  # STOP the other mapped devices
         if (
             self.session.mode == "hardware"
             and not self.controls_a_device()
@@ -295,6 +686,9 @@ class SessionHardware:
         return follow
 
     # -- messages -------------------------------------------------------------
+    def _motion_message(self, re: str | None = None) -> s.HwMotion:
+        return s.HwMotion(re=re, enabled=self.session.enabled, speed=self.session.speed)
+
     def _device_message(self, event: DeviceChanged, re: str | None = None) -> s.HwDevice:
         if event.controller is None:
             control = "none"
@@ -328,3 +722,12 @@ class SessionHardware:
         )
         joints = sorted(self.mapping.values(), key=lambda m: order.get(m.joint, len(order)))
         return s.HwMapping(re=re, joints=joints)
+
+
+def _device_error(exc: DeviceError) -> HardwareError:
+    """A ``DeviceError`` as the WebSocket error the user sees."""
+    if isinstance(exc, Nacked):
+        return HardwareError("HW_FAULT", str(exc))
+    if isinstance(exc, RequestTimeout):
+        return HardwareError("HW_TIMEOUT", str(exc))
+    return HardwareError("HW_NOT_CONNECTED", str(exc))

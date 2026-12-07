@@ -60,7 +60,8 @@ def with_acceleration(model: RobotModel, acc: float | None) -> RobotModel:
 @pytest.fixture(scope="module")
 def plain_arm() -> RobotModel:
     # shoulder 120 deg/s, elbow 180 deg/s, both +-150 deg; no acceleration limits
-    return RobotCatalog().load("two_link_arm")
+    # (the robot file has them since P3-T8: removed here)
+    return with_acceleration(RobotCatalog().load("two_link_arm"), None)
 
 
 @pytest.fixture(scope="module")

@@ -199,7 +199,7 @@
     "lower": -2.6179938779914944,
     "upper": 2.6179938779914944,
     "velocity": 2.0943951023931953,
-    "acceleration": null
+    "acceleration": 6.283185307179586
    },
    "label": "Shoulder",
    "display_unit": "deg",
@@ -231,7 +231,7 @@
     "lower": -2.6179938779914944,
     "upper": 2.6179938779914944,
     "velocity": 3.141592653589793,
-    "acceleration": null
+    "acceleration": 9.42477796076938
    },
    "label": "Elbow",
    "display_unit": "deg",
