@@ -32,6 +32,10 @@ test('app loads, solves IK and switches robots and modes', async ({ page }) => {
   await page.click('#btn-mode-fk');
   await expect(page.locator('#panel-fk')).toBeVisible();
   await expect(page.locator('#btn-mode-fk')).toHaveAttribute('aria-pressed', 'true');
+  // Loading a robot is async and rebuilds the FK sliders at its home pose when it
+  // finishes. Wait for articulated's 6 sliders (planar_3dof has 3) so the move
+  // below isn't undone by a load that ends after it.
+  await expect(page.locator('#joint-sliders-container input[type=range]')).toHaveCount(6);
   await page.locator('#slider-q2').fill('60');
   await expect(page.locator('#val-q2')).toHaveText('+60.0°');
   await expect(page.locator('#hud-reach')).toHaveText('FK (manual)');
