@@ -19,6 +19,7 @@ from robotic_simulator.hardware.devices.client import (
     ClientClosed,
     DeviceClient,
     DeviceError,
+    MotionStopped,
     Nacked,
     ProtocolMismatch,
     RequestTimeout,
@@ -46,6 +47,7 @@ from robotic_simulator.hardware.protocol.messages import (
     SequenceCounter,
     SetPosition,
     SetTelemetry,
+    SetVelocity,
     Status,
     Telemetry,
 )
@@ -415,11 +417,128 @@ async def test_stop_jumps_the_queue(link: Any) -> None:
     n_before = len(device.received)
     for k in range(50):
         client.send(SetPosition, ch=0, pos=k / 100, ack=False)
+    client.send(GetStatus)
     await client.stop()
     await asyncio.sleep(0.02)
     after = device.types()[n_before:]
-    assert after[0] == "STOP"
-    assert after.count("SET_POSITION") == 50
+    # STOP first; the queued setpoints are dropped (§5), the rest still goes out.
+    assert after[:2] == ["STOP", "GET_STATUS"]
+    assert "SET_POSITION" not in after
+    assert client.stats["dropped_by_stop"] == 50
+    await client.close()
+
+
+def slow_writes(host: LoopbackTransport, monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
+    """Make every write on ``host`` take ``delay`` seconds, so lines really wait in the queue."""
+    knob = {"delay": 0.0}
+    write = host.write
+
+    async def slow(data: bytes) -> None:
+        await asyncio.sleep(knob["delay"])
+        await write(data)
+
+    monkeypatch.setattr(host, "write", slow)
+    return knob
+
+
+async def test_a_device_wide_stop_drops_all_queued_motion(
+    link: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host, device = link
+    knob = slow_writes(host, monkeypatch)
+    client = await connected(host, probe_interval=None)
+    knob["delay"] = 0.01  # 10 ms a line
+    n_before = len(device.received)
+    motion = [
+        asyncio.create_task(client.request(SetPosition, ch=0, pos=0.5)),
+        asyncio.create_task(client.request(SetVelocity, ch=1, vel=1.0)),
+        asyncio.create_task(client.request(Enable)),
+        asyncio.create_task(client.request(Enable, ch=1)),
+    ]
+    status = asyncio.create_task(client.request(GetStatus))
+    await asyncio.sleep(0)  # the requests are queued, in this order
+    for k in range(5):
+        client.send(SetPosition, ch=k % 2, pos=k / 10, ack=False)
+    await asyncio.sleep(0.005)  # the writer is busy with the first line
+    await client.stop()
+    results = await asyncio.gather(*motion, return_exceptions=True)
+    assert (await status).state == "idle"  # not motion: still sent and answered
+    after = device.types()[n_before:]
+    first = after.index("STOP")
+    assert set(after[first:]) <= {"STOP", "GET_STATUS", "HEARTBEAT"}, after
+    # Only the line the writer had already taken went out before the STOP.
+    assert after[:first] == ["SET_POSITION"]
+    assert isinstance(results[0], Ack)
+    assert all(isinstance(r, MotionStopped) for r in results[1:]), results
+    assert "STOP" in str(results[1])
+    assert client.stats["dropped_by_stop"] == 3 + 5
+    await client.close()
+
+
+async def test_a_channel_stop_drops_only_that_channels_motion(
+    link: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host, device = link
+    knob = slow_writes(host, monkeypatch)
+    client = await connected(host, probe_interval=None)
+    knob["delay"] = 0.01
+    n_before = len(device.received)
+    busy = asyncio.create_task(client.request(GetStatus))  # occupies the writer
+    ch0 = asyncio.create_task(client.request(SetPosition, ch=0, pos=0.5))
+    ch1 = asyncio.create_task(client.request(SetPosition, ch=1, pos=0.5))
+    vel1 = asyncio.create_task(client.request(SetVelocity, ch=1, vel=1.0))
+    every = asyncio.create_task(client.request(Enable))  # every channel, so channel 0 too
+    await asyncio.sleep(0)  # the requests are queued, in this order
+    client.send(SetVelocity, ch=0, vel=2.0, ack=False)
+    client.send(SetVelocity, ch=1, vel=2.0, ack=False)
+    await asyncio.sleep(0.005)
+    await client.stop(ch=0)
+    await busy
+    assert isinstance(await ch1, Ack) and isinstance(await vel1, Ack)
+    for task in (ch0, every):
+        with pytest.raises(MotionStopped, match="channel 0"):
+            await task
+    await asyncio.sleep(0.03)  # the last setpoint (no reply) is written
+    sent = [m for _, m in device.received[n_before:] if m.t != "HEARTBEAT"]
+    assert [m.t for m in sent] == [
+        "GET_STATUS",
+        "STOP",
+        "SET_POSITION",
+        "SET_VELOCITY",
+        "SET_VELOCITY",
+    ]
+    assert all(getattr(m, "ch", None) == 1 for m in sent[2:])
+    assert client.stats["dropped_by_stop"] == 3
+    await client.close()
+
+
+async def test_a_motion_request_sent_before_a_stop_is_not_retried_after_it(
+    link: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host, device = link
+    client = await connected(host, probe_interval=None)
+    device.silent.add("SET_POSITION")  # lost reply: normally retried twice
+    n_before = len(device.received)
+    move = asyncio.create_task(client.request(SetPosition, ch=0, pos=0.5))
+    await asyncio.sleep(0.02)  # sent, waiting for its ACK
+    await client.stop(ch=0)
+    with pytest.raises(MotionStopped, match="wasn't sent again"):
+        await move
+    assert device.types()[n_before:].count("SET_POSITION") == 1
+    assert client.stats["retries"] == 0
+    await client.close()
+
+
+async def test_a_stop_for_another_channel_does_not_stop_retries(link: Any) -> None:
+    host, device = link
+    client = await connected(host, probe_interval=None)
+    device.silent.add("SET_POSITION")
+    move = asyncio.create_task(client.request(SetPosition, ch=0, pos=0.5))
+    await asyncio.sleep(0.02)
+    await client.stop(ch=1)
+    with pytest.raises(RequestTimeout):
+        await move
+    assert client.stats["retries"] == 2
     await client.close()
 
 
@@ -614,6 +733,22 @@ async def test_fake_stop_reaches_the_device_first(fake_pair: Any) -> None:
         client.send(SetPosition, ch=0, pos=k / 100, ack=False)
     await client.stop()
     assert device.received[n].message.t == "STOP"
+    await asyncio.sleep(0.02)
+    assert "SET_POSITION" not in [x.message.t for x in device.received[n:]]
+
+
+async def test_fake_device_survives_a_line_with_an_out_of_range_s(fake_pair: Any) -> None:
+    # A dropped line with a valid CRC and "s":70000 used to make FakeDevice build
+    # NACK re=70000, which raised and stopped the device.
+    client, device, _ = fake_pair
+    for payload in (
+        b'{"v":0,"s":70000,"t":"STOP"}',  # invalid
+        b'{"v":1,"s":70000,"t":"STOP"}',  # version
+        b'{"v":0,"s":-1,"t":"NOPE"}',  # unknown_type
+    ):
+        await client.transport.write(frame(payload))
+    assert (await client.status()).state  # the device still answers
+    assert client.stats["unmatched"] == 0  # and sent no NACK for those lines
 
 
 async def test_fake_telemetry_faults_and_refusals_reach_the_client(fake_pair: Any) -> None:

@@ -16,7 +16,11 @@ behaviour of docs/DEVICE_PROTOCOL.md for one board:
   at most ``retries`` (2) times; other messages are never repeated (§5).
   ``NACK`` raises ``Nacked``.
 - **STOP first**: everything goes out through one writer, and ``STOP`` is
-  put at the front of its queue.
+  put at the front of its queue. Motion lines (``SET_POSITION``,
+  ``SET_VELOCITY``, ``ENABLE``) for the stopped channels that are still
+  queued are dropped, so they can't restart the motion after the STOP (§5);
+  their requests fail with ``MotionStopped``. A motion request already sent
+  is not sent again after a STOP.
 - **Heartbeat**: when nothing else was sent for ``watchdog_ms / 3``, a
   ``HEARTBEAT`` goes out, so the device watchdog never fires while the
   client runs.
@@ -96,6 +100,10 @@ class ClientClosed(DeviceError):
     """The client or its link closed while waiting."""
 
 
+class MotionStopped(DeviceError):
+    """A ``STOP`` was sent before this motion request could go out (or be retried)."""
+
+
 class Nacked(DeviceError):
     """The device refused a request (``NACK``)."""
 
@@ -114,10 +122,32 @@ class DeviceInfo:
     capabilities: Capabilities
 
 
+_MOTION_TYPES = frozenset({"SET_POSITION", "SET_VELOCITY", "ENABLE"})
+"""Messages a ``STOP`` cancels when they haven't gone out yet (§5 "STOP priority")."""
+
+
+def _stopped_by(stop: Stop, t: str, ch: int | None) -> bool:
+    """Whether ``stop`` cancels a motion message ``t`` for channel ``ch`` (None: every channel)."""
+    return t in _MOTION_TYPES and (stop.ch is None or ch is None or ch == stop.ch)
+
+
+@dataclass(frozen=True)
+class _Outgoing:
+    """A line in the write queue, with what a ``STOP`` needs to know about it."""
+
+    line: bytes
+    t: str
+    s: int
+    ch: int | None
+
+
 @dataclass
 class _Pending:
     t: str
     future: asyncio.Future[Message]
+    ch: int | None = None
+    stopped: bool = False
+    """A ``STOP`` for this channel went out after this (motion) request: don't resend it."""
     collector: CapabilitiesCollector | None = None
     """Merges a ``CAPABILITIES`` reply sent in parts (ADR-0009)."""
     last_part: float = float("-inf")
@@ -165,13 +195,13 @@ class DeviceClient:
         self.info: DeviceInfo | None = None
         self.stats: Counter[str] = Counter()
         """Counts: ``sent``, ``received``, ``retries``, ``timeouts``, ``unmatched``,
-        ``dropped_<reason>``."""
+        ``dropped_<reason>``, ``dropped_by_stop`` (queued motion lines a STOP cancelled)."""
         self.rtt_ms: float | None = None
         self._link: LinkState = "lost"
         self._seq = SequenceCounter()
         self._decoder = Json0Decoder(accept="device")
         self._pending: dict[int, _Pending] = {}
-        self._outbox: deque[bytes] = deque()
+        self._outbox: deque[_Outgoing] = deque()
         self._outbox_ready = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
         self._closed = False
@@ -276,7 +306,7 @@ class DeviceClient:
     def send(self, cls: type[M], /, **fields: Any) -> M:
         """Send ``cls(**fields)`` with no wait for a reply (``HEARTBEAT``, streamed setpoints)."""
         message = cls(s=self._seq.next(), **fields)
-        self._enqueue(encode(message), urgent=message.t == "STOP")
+        self._enqueue(message, encode(message))
         return message
 
     async def stop(self, ch: int | None = None, mode: StopMode = "decel") -> None:
@@ -291,19 +321,23 @@ class DeviceClient:
             raise ClientClosed("the device link is closed")
         loop = asyncio.get_running_loop()
         future: asyncio.Future[Message] = loop.create_future()
-        pending = _Pending(message.t, future)
+        pending = _Pending(message.t, future, ch=getattr(message, "ch", None))
         if isinstance(message, GetCapabilities):
             pending.collector = CapabilitiesCollector(message.s, channels=self._device_channels)
         self._pending[message.s] = pending
         line = encode(message)
-        urgent = message.t == "STOP"
         tries = 1 + (self.retries if message.t in IDEMPOTENT_TYPES else 0)
         try:
             for attempt in range(tries):
                 if attempt:
+                    if pending.stopped:
+                        raise MotionStopped(
+                            f"{message.t} got no reply and wasn't sent again: "
+                            "a STOP was sent after it"
+                        )
                     self.stats["retries"] += 1
                 sent_at = self._clock()
-                self._enqueue(line, urgent)
+                self._enqueue(message, line)
                 reply = await self._await_reply(future, pending, sent_at)
                 if reply is None:
                     self.stats["timeouts"] += 1
@@ -342,14 +376,44 @@ class DeviceClient:
                     return None
                 start = pending.last_part
 
-    def _enqueue(self, line: bytes, urgent: bool = False) -> None:
+    def _enqueue(self, message: Message, line: bytes) -> None:
+        """Queue ``line`` (``message`` encoded). ``STOP`` goes first and cancels queued motion."""
         if self._closed:
             raise ClientClosed("the device link is closed")
-        if urgent:
-            self._outbox.appendleft(line)
+        item = _Outgoing(line, message.t, message.s, getattr(message, "ch", None))
+        if isinstance(message, Stop):
+            self._cancel_motion(message)
+            self._outbox.appendleft(item)
         else:
-            self._outbox.append(line)
+            self._outbox.append(item)
         self._outbox_ready.set()
+
+    def _cancel_motion(self, stop: Stop) -> None:
+        """Drop queued motion lines for the channels ``stop`` stops; fail their requests.
+
+        The device discards motion queued before a ``STOP`` (§5); a line still
+        in this queue would reach it after the STOP and restart the motion.
+        Motion requests already sent are marked so they aren't retried.
+        """
+        kept: deque[_Outgoing] = deque()
+        dropped: set[int] = set()
+        for item in self._outbox:
+            if _stopped_by(stop, item.t, item.ch):
+                dropped.add(item.s)
+                self.stats["dropped_by_stop"] += 1
+            else:
+                kept.append(item)
+        self._outbox.clear()
+        self._outbox.extend(kept)
+        where = "every channel" if stop.ch is None else f"channel {stop.ch}"
+        for s, pending in self._pending.items():
+            if not _stopped_by(stop, pending.t, pending.ch):
+                continue
+            pending.stopped = True
+            if s in dropped and not pending.future.done():
+                pending.future.set_exception(
+                    MotionStopped(f"{pending.t} was not sent: a STOP for {where} went first")
+                )
 
     # -- tasks ----------------------------------------------------------------
     async def _write_loop(self) -> None:
@@ -358,8 +422,8 @@ class DeviceClient:
                 await self._outbox_ready.wait()
                 self._outbox_ready.clear()
                 while self._outbox:
-                    line = self._outbox.popleft()
-                    await self.transport.write(line)
+                    item = self._outbox.popleft()
+                    await self.transport.write(item.line)
                     self._last_tx = self._clock()
                     self.stats["sent"] += 1
         except TransportError as exc:
