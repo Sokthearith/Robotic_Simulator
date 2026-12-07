@@ -120,6 +120,14 @@ install its browser: `cd frontend && npx playwright install chromium`.
 If `robotic-simulator` isn't on your `PATH` (venv not activated), point to it:
 `ROBOTIC_SIMULATOR_CMD=../.venv/bin/robotic-simulator`.
 
+`tests/e2e/hardware.spec.ts` runs the Phase 2 "Done when" flow twice: with
+the in-process FakeDevice, and with a FakeDevice on a pseudo-terminal that it
+starts itself (`python -m robotic_simulator.hardware.devices.fake --pty`) and
+injects a fault into through stdin. It uses the `python` next to
+`ROBOTIC_SIMULATOR_CMD`, else `python3`; set `ROBOTIC_SIMULATOR_PYTHON` to
+choose another. It also runs axe on the wizard, the fault banner and the
+status bar.
+
 ### Regression baselines
 
 - `backend/tests/golden/v4_fk_ik.json` is generated from the **frozen v4

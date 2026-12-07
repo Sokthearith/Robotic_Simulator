@@ -130,6 +130,24 @@ robot menu. That's it: sliders, IK and paths work automatically.
 
 The full format is in [ROBOT_DESCRIPTION.md](ROBOT_DESCRIPTION.md).
 
+### Try the hardware screens with a simulated device
+
+No board needed:
+
+1. Click **Hardware** at the top. The **Connect hardware** wizard opens.
+2. Choose **Simulated device** and press **Connect**. You see its name,
+   firmware and channels.
+3. Press **Next: map joints**. Each joint gets a channel (a motor + its
+   sensor); press **Save mapping**, then **Done**.
+4. The app is now in **Hardware** mode (green). The status bar at the bottom
+   shows the link, its delay in ms and the telemetry rate.
+5. Press the red **STOP** button, or `Space`, at any time. It stops every motor
+   at once, from any tab.
+6. To disconnect, click the device's name at the top, then **Disconnect**.
+
+If a device reports a problem (a *fault*), a red banner explains it in plain
+words; **Clear fault** clears it once you've fixed the cause.
+
 ### Connect real hardware · 📋 Phase 3
 
 You'll plug in an ESP32, choose **Hardware** mode, follow the 4-step connect

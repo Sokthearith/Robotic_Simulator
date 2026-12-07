@@ -4,8 +4,8 @@
 > code has this layout and is generic: every robot, the two v4 robots
 > included, comes from its file in `robots/`, with kinematics in Python
 > behind `WS /ws`. The backend side of hardware communication (Phase 2) is
-> built and tested against FakeDevice; the connect UI is being finished, and
-> motion on hardware and firmware are Phases 3–4. Each module below is marked
+> built and tested against FakeDevice, and so is the connect UI (wizard, STOP,
+> fault banner, status bar); motion on hardware and firmware are Phases 3–4. Each module below is marked
 > with its status.
 
 ## 1. Layers
@@ -99,7 +99,7 @@ abstraction.
 | `hardware.manager` | `DeviceManager`: connected devices, one controller per device, STOP from any session, event fan-out | connect specs, session calls ↔ device events | `hardware.devices` | Against `FakeDevice` | None | ✅ Phase 2 (P2-T5) |
 | `hardware.mapping` | Joint ↔ channel conversion (gear ratio, offset, direction) | joint units ↔ actuator units | `model` | Unit tests | **Defines the HAL boundary** | 📋 Phase 3 |
 | `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | ✅ every robot built from its description (Step 3); Z-up world group for target and trail |
-| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI on `WS /ws`, generic over joints, units and paths (Phase 1.5); hardware panel 📋 |
+| `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI on `WS /ws`, generic over joints, units and paths (Phase 1.5); hardware shell ✅ (Phase 2: connect wizard, `Simulate | Hardware` switch, STOP + `Space`, fault banner, status bar; `app/hardware.ts` keeps the state) |
 | `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | 📋 Phase 3 |
 
 ## 4. Key data flows

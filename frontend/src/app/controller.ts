@@ -35,6 +35,14 @@ export class App {
   dark = true;
   autoPath: PathType | 'off' = 'off';
   autoPathTime = 0;
+  /**
+   * This tab is in hardware mode. Motion on hardware arrives in Phase 3, so
+   * nothing is commanded meanwhile: IK only answers whether the target is
+   * reachable (`apply: false`), and the joint sliders and paths are locked.
+   */
+  hardware = false;
+  /** Called with each robot once it is loaded and drawn (e.g. for the connect wizard's joints). */
+  onRobot: ((model: RobotModelJson) => void) | null = null;
   /** IK target, Z-up, metres. */
   target: Vec3 = [0.3, 0, 0.2];
   /** Joint values drawn now (SI, `joint_order`), from the backend's state stream. */
@@ -114,6 +122,7 @@ export class App {
     this.viewer.clearTrail();
     if (this.mode === 'ik') this.ikDirty = true;
     else this.ui.showManual();
+    this.onRobot?.(model);
   }
 
   /** Where the first end effector is at home, from the backend FK. */
@@ -154,6 +163,14 @@ export class App {
     }
   }
 
+  setHardware(on: boolean): void {
+    if (on === this.hardware) return;
+    this.hardware = on;
+    if (on) this.setAutoPath('off');
+    this.ui.setMotionLocked(on);
+    if (this.mode === 'ik') this.ikDirty = true;
+  }
+
   setAutoPath(type: PathType | 'off'): void {
     this.autoPath = type;
     this.autoPathTime = 0;
@@ -169,6 +186,7 @@ export class App {
 
   /** FK mode: command joints given in display units (degrees / mm), e.g. from `?q=`. */
   setJoints(qDisplay: number[]): void {
+    if (this.hardware) return;
     this.fkCommand = toSi(this.rig.joints, qDisplay);
     this.buildFkSliders();
     this.ws.send({ type: 'joints.command', q: this.fkCommand });
@@ -176,7 +194,7 @@ export class App {
 
   private buildFkSliders(): void {
     this.ui.buildFkSliders(this.rig.joints, this.fkCommand, (idx, si) => {
-      if (this.mode !== 'fk') return;
+      if (this.mode !== 'fk' || this.hardware) return;
       this.fkCommand[idx] = si;
       this.ws.send({ type: 'joints.command', q: this.fkCommand });
     });
@@ -205,7 +223,11 @@ export class App {
     const robot = this.robot;
     const t0 = performance.now();
     try {
-      const res = await this.ws.request({ type: 'ik.solve', target: { xyz: this.target } });
+      const res = await this.ws.request({
+        type: 'ik.solve',
+        target: { xyz: this.target },
+        ...(this.hardware ? { apply: false } : {}),
+      });
       if (robot !== this.robot || this.mode !== 'ik') return;
       this.ui.showLatency(performance.now() - t0);
       this.showIk(res);

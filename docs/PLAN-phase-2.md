@@ -20,7 +20,7 @@
 | 2 | FakeDevice and DeviceClient | ✅ |
 | 3 | Device manager and the WebSocket hardware API | ✅ |
 | 4 | Backend collision check | ✅ |
-| 5 | Connect wizard, status bar, STOP, fault banner | 🚧 |
+| 5 | Connect wizard, status bar, STOP, fault banner | ✅ |
 
 Each task on the [task board](#task-board) is its own branch and pull request.
 Each one leaves the app working.
@@ -139,8 +139,8 @@ impact:** none; it gates hardware commands from Phase 3 (SAFETY.md rule 7).
 ## Step 5: Connect wizard, status bar, STOP, fault banner
 
 ### Tasks
-- [ ] **P2-T8** `frontend/src/ui/connectWizard.ts`: the 4-step wizard from [UI_DESIGN.md](UI_DESIGN.md): ① choose a port (Refresh, "Don't see your board?" help, plus *Simulated device* for FakeDevice) → ② identify (board, firmware, channels from `hw.device`) → ③ map joints to channels (pre-filled from the robot file's `hardware` block, sent as `hw.map`) → ④ test and enable, shown as "arrives in Phase 3". A self-contained component, driven through the `api/ws.ts` client and unit-tested with a fake client
-- [ ] **P2-T9** The hardware shell: the `Simulate | Hardware` mode switch opens the wizard; the status bar shows mode, link and RTT, telemetry rate and fault count; a **STOP** button (red, 44 px, `Space`) that is never disabled while a device is connected; a fault banner (`role="alert"`, plain words + the code, *Clear fault*); wiring in `main.ts` and the app controller; a Playwright test of the whole "Done when" flow against FakeDevice
+- [x] **P2-T8** `frontend/src/ui/connectWizard.ts`: the 4-step wizard from [UI_DESIGN.md](UI_DESIGN.md): ① choose a port (Refresh, "Don't see your board?" help, plus *Simulated device* for FakeDevice) → ② identify (board, firmware, channels from `hw.device`) → ③ map joints to channels (pre-filled from the robot file's `hardware` block, sent as `hw.map`) → ④ test and enable, shown as "arrives in Phase 3". A self-contained component, driven through the `api/ws.ts` client and unit-tested with a fake client (#34)
+- [x] **P2-T9** The hardware shell: the `Simulate | Hardware` mode switch opens the wizard; the status bar shows mode, link and RTT, telemetry rate and fault count; a **STOP** button (red, 44 px, `Space`) that is never disabled while a device is connected; a fault banner (`role="alert"`, plain words + the code, *Clear fault*); wiring in `main.ts` and the app controller; a Playwright test of the whole "Done when" flow against FakeDevice (`ui/hardwareShell.ts` draws `app/hardware.ts`; `tests/e2e/hardware.spec.ts`; the fault is injected through the `--pty` FakeDevice's stdin, #35)
 
 ### Acceptance
 - The Playwright hardware test passes against an in-process FakeDevice **and** against FakeDevice on a pseudo-terminal serial port

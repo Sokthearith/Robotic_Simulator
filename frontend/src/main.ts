@@ -3,9 +3,12 @@ import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
 import {
   Bot,
+  Cable,
   Cpu,
   Crosshair,
   Moon,
+  OctagonX,
+  Plug,
   RotateCw,
   Route,
   SlidersHorizontal,
@@ -15,13 +18,18 @@ import {
 } from 'lucide';
 import { WsClient } from './api/ws';
 import { App } from './app/controller';
+import { HardwareShell } from './app/hardware';
 import { PATH_TYPES } from './app/paths';
 import type { PathType } from './app/paths';
 import type { RobotSummary } from './api/messages';
-import { fetchRobotList } from './robots/description';
+import { fetchRobotList, movingJoints } from './robots/description';
 import { runSelfTest } from './selftest/selftest';
+import { ConnectWizard, ConnectWizardView } from './ui/connectWizard';
+import { HardwareShellView } from './ui/hardwareShell';
 
-createIcons({ icons: { Bot, Cpu, Crosshair, Moon, RotateCw, Route, SlidersHorizontal, Sun, Target } });
+createIcons({
+  icons: { Bot, Cable, Cpu, Crosshair, Moon, OctagonX, Plug, RotateCw, Route, SlidersHorizontal, Sun, Target },
+});
 
 const params = new URLSearchParams(window.location.search);
 const SELFTEST = params.has('selftest');
@@ -60,8 +68,19 @@ async function boot(): Promise<void> {
     return;
   }
   const ws = new WsClient({ client: 'web' });
+  // Hardware (P2-T9): subscribe before connecting, so the first `hw.device` messages are seen.
+  const hardware = new HardwareShell(ws);
+  const wizard = new ConnectWizard(ws);
+  ws.onStatus((status) => {
+    // A new server session: whatever the old one had may be gone (ws.ts, WEBSOCKET_API.md §5).
+    if (status === 'open') wizard.reset();
+  });
   ws.connect();
   const app = new App(ws, robots, container, SELFTEST);
+  app.onRobot = (model) => wizard.setJoints(movingJoints(model));
+  hardware.subscribe((s) => app.setHardware(s.mode === 'hardware'));
+  new ConnectWizardView(wizard);
+  new HardwareShellView(hardware, wizard);
   app.start();
   if (SELFTEST) {
     void runSelfTest(app);

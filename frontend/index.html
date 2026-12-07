@@ -16,8 +16,8 @@
         <div>
           <h1 class="flex items-center gap-2 text-sm font-bold tracking-wide uppercase">
             Robotic Simulator
-            <span class="rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary normal-case">
-              <span aria-hidden="true">●</span> Simulation
+            <span class="mode-badge rounded-full border px-2 py-0.5 text-xs font-semibold normal-case">
+              <span aria-hidden="true">●</span> <span id="mode-badge">Simulation</span>
             </span>
           </h1>
           <p class="text-xs text-muted">World frame: Z up, X right, Y away from you (metres)</p>
@@ -25,6 +25,24 @@
       </div>
 
       <div class="pointer-events-auto flex items-center gap-3">
+        <div class="panel flex items-center gap-2 rounded-xl p-1.5">
+          <div class="mode-switch grid grid-cols-2 gap-1" role="group" aria-label="Simulate or use hardware">
+            <button id="btn-sim" type="button" class="seg" aria-pressed="true">Simulate</button>
+            <button id="btn-hw" type="button" class="seg" aria-pressed="false">
+              <i data-lucide="plug" class="icon"></i> Hardware
+            </button>
+          </div>
+          <button id="btn-device" type="button"
+            class="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 text-xs font-semibold hover:text-primary">
+            <i data-lucide="cable" class="icon"></i> <span id="btn-device-label">Connect a device</span>
+          </button>
+        </div>
+
+        <button id="btn-stop" type="button" class="stop-button" hidden aria-keyshortcuts="Space"
+          title="Stop every motor now (Space)">
+          <i data-lucide="octagon-x" class="h-5 w-5"></i> STOP
+        </button>
+
         <button id="btn-theme-toggle" type="button" aria-label="Switch colour theme"
           class="panel flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 transition-transform hover:scale-105 active:scale-95">
           <span id="theme-icon-sun" class="text-warn"><i data-lucide="sun" class="icon"></i></span>
@@ -49,7 +67,15 @@
       </div>
     </header>
 
-    <aside class="panel scroll-thin pointer-events-auto absolute top-24 bottom-4 left-4 z-10 flex w-96 flex-col overflow-y-auto rounded-2xl p-4">
+    <!-- Hardware faults (UI_DESIGN.md §5): stays until cleared. -->
+    <div id="fault-banner" class="fault-banner pointer-events-auto absolute top-24 right-4 left-4 z-30" role="alert" hidden></div>
+
+    <aside class="panel scroll-thin pointer-events-auto absolute top-[calc(6rem+var(--banner-h,0px))] bottom-12 left-4 z-10 flex w-96 flex-col overflow-y-auto rounded-2xl p-4">
+      <p id="hw-motion-note" class="card mb-3 rounded-xl p-3 text-xs leading-snug" hidden>
+        <strong>Hardware mode.</strong> Moving the real robot arrives in Phase 3: the 3D view shows the
+        simulation, and IK only checks whether a target is reachable. STOP and the fault banner work now.
+      </p>
+
       <div class="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg/60 p-1" role="group" aria-label="Control mode">
         <button id="btn-mode-ik" type="button" class="seg" aria-pressed="true">
           <i data-lucide="target" class="icon"></i> Move the tool (IK)
@@ -130,12 +156,17 @@
     </aside>
 
     <!-- HUD: TCP / reach / interference -->
-    <div class="panel absolute right-4 bottom-4 z-10 w-80 space-y-1.5 rounded-xl px-4 py-3 text-xs" aria-live="polite">
+    <div class="panel absolute right-4 bottom-12 z-10 w-80 space-y-1.5 rounded-xl px-4 py-3 text-xs" aria-live="polite">
       <div class="flex justify-between"><span class="text-muted">TCP (world)</span><span id="hud-tcp" class="num font-bold">--</span></div>
       <div class="flex justify-between"><span class="text-muted">Target reach</span><span id="hud-reach" class="num font-bold">--</span></div>
       <div class="flex justify-between"><span class="text-muted">Interference</span><span id="hud-coll" class="num font-bold">--</span></div>
       <div id="hud-coll-detail" class="text-xs leading-snug whitespace-pre-line text-danger"></div>
     </div>
+
+    <div id="toast" class="toast panel absolute right-4 bottom-44 z-30 max-w-sm rounded-xl px-4 py-3 text-xs" role="status" aria-live="polite" hidden></div>
+
+    <!-- Status bar (UI_DESIGN.md §2): mode, device, link, telemetry rate, faults. -->
+    <footer id="status-bar" class="status-bar num absolute right-0 bottom-0 left-0 z-20" aria-label="Status"></footer>
 
     <pre id="selftest-output" class="panel num absolute top-24 right-4 z-30 hidden max-h-[70vh] max-w-xl overflow-auto rounded-xl p-3 !text-xs"></pre>
 

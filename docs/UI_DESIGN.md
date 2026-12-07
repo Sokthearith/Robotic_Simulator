@@ -6,7 +6,11 @@
 >
 > Status: 🟡 **partly applied**. Phase 1.5 Step 1 applied the colour tokens,
 > fonts, Lucide icons, focus ring and reduced-motion rule to the ported v4
-> layout. The layout in §2 and the components in §5 come in later phases.
+> layout. Phase 2 added the hardware parts: the `Simulate | Hardware` mode
+> switch, the connect wizard (step ④ shows "arrives in Phase 3"), the **STOP**
+> button with `Space`, the fault banner, the status bar and the mode colour.
+> They are checked with axe in `frontend/tests/e2e/hardware.spec.ts`. The rest
+> of the layout in §2 and the other components in §5 come in later phases.
 
 ---
 

@@ -80,6 +80,19 @@ export class Ui {
     }
   }
 
+  /**
+   * Hardware mode in Phase 2 moves nothing (motion on hardware is Phase 3):
+   * lock the joint sliders and the demo paths, and say why.
+   */
+  setMotionLocked(locked: boolean): void {
+    const note = byId('hw-motion-note');
+    note.hidden = !locked;
+    const sliders = byId('joint-sliders-container');
+    sliders.inert = locked;
+    sliders.classList.toggle('opacity-50', locked);
+    for (const btn of Object.values(this.pathButtons)) btn.disabled = locked;
+  }
+
   /** Show only the path buttons this robot has a path for. */
   setAvailablePaths(paths: readonly PathType[]): void {
     for (const [name, btn] of Object.entries(this.pathButtons)) {

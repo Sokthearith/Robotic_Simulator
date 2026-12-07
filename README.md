@@ -58,7 +58,7 @@ flowchart LR
 | Collision checking | ✅ backend check (in every state update) + browser highlight; blocking hardware moves 📋 Phase 3 |
 | Any robot from a YAML file | ✅ |
 | Python backend (FastAPI) | ✅ REST + WebSocket `/ws` |
-| Serial discovery and device handshake | ✅ backend and WebSocket API, with a simulated device (Phase 2); connect UI 📋 (P2-T8/T9) |
+| Serial discovery and device handshake | ✅ backend and WebSocket API, with a simulated device (Phase 2); connect wizard, STOP, fault banner and status bar in the app |
 | ESP32 firmware + custom stepper PCB | 📋 Phase 3 |
 | STM32 / RP2040 / Arduino | 📋 Phase 4 |
 | Telemetry graphs, PID tuning | 📋 Phase 5 |
