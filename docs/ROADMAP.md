@@ -8,10 +8,11 @@ _Last updated: 2026-12-07_
 flowchart LR
     P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>✅ done"]
     P15 --> P2["2 · Local hardware comms<br/>✅ done"]
-    P2 --> P3["3 · ESP32 + custom PCB<br/>📋"]
+    P2 --> P3["3 · ESP32 + custom PCB<br/>🚧 in progress"]
     P3 --> P4["4 · Universal hardware<br/>📋"]
     P4 --> P5["5 · Control & analysis<br/>📋"]
     P5 --> P6["6 · CAD · URDF · ROS 2<br/>🔮"]
+    style P3 fill:#4F46E5,color:#fff
 ```
 
 ---
@@ -53,7 +54,7 @@ hardware work starts.
 | Connect wizard UI, status bar, STOP button, fault banner | ✅ wizard (P2-T8), hardware shell and the Playwright "Done when" test, in-process and on a pseudo-terminal (P2-T9) |
 | Collision check moved to the backend | ✅ `collision/`, sent as `state.collision` (P2-T7); gating hardware targets 📋 Phase 3 |
 
-## Phase 3: Embedded integration · 📋
+## Phase 3: Embedded integration · 🚧 in progress ([detailed plan](PLAN-phase-3.md))
 
 | Item | Status |
 |---|---|
