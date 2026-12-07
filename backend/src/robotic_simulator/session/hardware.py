@@ -42,6 +42,22 @@ connection's ``lock``, the one that guards every ``RobotSession`` call.
 ``hw.stop`` is never refused, whoever controls the device (SAFETY.md rule
 10); the connection calls ``stop`` as soon as the message arrives, ahead of
 everything queued.
+
+**What the device can do** (Phase 4, P4-T8). A request the device's
+``CAPABILITIES`` rule out is refused with ``NOT_SUPPORTED`` before anything is
+sent to it, with the reason in plain words and a hint:
+
+- ``hw.set_zero`` when the device's ``features`` lack ``set_zero``;
+- ``hw.map`` to a channel whose ``control`` lacks ``position`` (the backend
+  moves joints by position), or whose ``telemetry`` lacks ``pos`` (it must
+  know where the joint is). Motion and ``hw.jog`` need every joint mapped, so
+  they can't reach such a channel;
+- a hardware profile (``use_profile``) that names a ``motor`` or ``encoder``
+  type a channel doesn't list, when the profile is given and at ``hw.map``.
+  The robot file's ``hardware:`` defaults name no types, so they pass.
+
+The telemetry rate is chosen by the ``DeviceManager`` (50 Hz), never above the
+device's ``max_telemetry_hz``; no request lets the user ask for another rate.
 """
 
 from __future__ import annotations
@@ -50,7 +66,8 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel
@@ -71,7 +88,8 @@ from robotic_simulator.hardware.manager import (
     Stopped,
     TelemetryFrame,
 )
-from robotic_simulator.hardware.protocol.messages import Disable
+from robotic_simulator.hardware.profiles.profile import ChannelConfig, HardwareProfile
+from robotic_simulator.hardware.protocol.messages import ChannelCapabilities, Disable
 from robotic_simulator.hardware.transports.serial import DEFAULT_BAUD
 from robotic_simulator.joints import CommandFailure, HardwareConfigError, HardwareJoints
 from robotic_simulator.joints.hardware import check_command
@@ -115,6 +133,8 @@ class SessionHardware:
         """The latest telemetry frame of each device, with its arrival time."""
         self._enabling: HardwareJoints | None = None
         """Joints being configured by ``hw.enable``: they get telemetry too."""
+        self.profile: HardwareProfile | None = None
+        """The hardware profile in use (``use_profile``), its devices named by device id."""
         self._tasks: set[asyncio.Task[Any]] = set()
 
     # -- lifecycle ------------------------------------------------------------
@@ -136,11 +156,57 @@ class SessionHardware:
         return [self._device_message(dev.snapshot()) for dev in self.manager.devices.values()]
 
     def robot_loaded(self) -> list[BaseModel]:
-        """A new robot: the old mapping no longer applies."""
+        """A new robot: the old mapping no longer applies (nor a profile for another robot)."""
+        model = self.session.model
+        if self.profile is not None and (model is None or model.name != self.profile.robot):
+            self.profile = None
         if not self.mapping:
             return []
         self.mapping.clear()
         return [self._mapping_message()]
+
+    def use_profile(
+        self, profile: HardwareProfile | None, devices: Mapping[str, str] | None = None
+    ) -> None:
+        """Use a hardware profile's channel settings (``motor``, ``encoder``, ``pid``)
+        from the next ``hw.enable`` on; ``None`` stops using one.
+
+        ``devices`` maps the profile's device names to device ids (``dev1``); a
+        name it leaves out is taken as an id. Every channel of a connected
+        device is checked against its ``CAPABILITIES`` first: a ``motor`` or
+        ``encoder`` type it doesn't list refuses the whole profile with
+        ``NOT_SUPPORTED`` (``details``: every problem). A device that connects
+        later is checked at ``hw.map``.
+        """
+        if profile is None:
+            self.profile = None
+            return
+        ids = dict(devices or {})
+        renamed = replace(
+            profile,
+            devices=tuple(replace(d, name=ids.get(d.name, d.name)) for d in profile.devices),
+            mapping=tuple(replace(c, device=ids.get(c.device, c.device)) for c in profile.mapping),
+        )
+        problems = [
+            problem
+            for d in renamed.devices
+            if (dev := self.manager.devices.get(d.name)) is not None
+            for cfg in d.channels
+            for problem in _unsupported_settings(cfg, dev, d.name)
+        ]
+        if problems:
+            raise _profile_refused(problems)
+        self.profile = renamed
+
+    def _profile_problems(self, device: str, channel: int) -> list[str]:
+        """What the profile in use asks of this channel that the device doesn't list."""
+        cfg = None
+        if self.profile is not None and (d := self.profile.device(device)) is not None:
+            cfg = d.channel(channel)
+        dev = self.manager.devices.get(device)
+        if cfg is None or dev is None:
+            return []
+        return _unsupported_settings(cfg, dev, device)
 
     # -- hardware mode --------------------------------------------------------
     def controls_a_device(self) -> bool:
@@ -325,6 +391,7 @@ class SessionHardware:
             )
         if msg.gear_ratio == 0:
             raise SessionError("BAD_MESSAGE", "gear_ratio can't be 0")
+        self._check_channel(dev, msg.device, msg.channel)
         for other in self.mapping.values():
             if other.joint != msg.joint and (other.device, other.channel) == (
                 msg.device,
@@ -343,6 +410,34 @@ class SessionHardware:
             direction=msg.direction,
             zero_offset=msg.zero_offset,
         )
+
+    def _check_channel(self, dev: ManagedDevice, device: str, channel: int) -> None:
+        """``NOT_SUPPORTED`` unless the channel can drive a joint: position control,
+        ``pos`` telemetry, and the profile's motor and encoder types."""
+        caps = _channel_capabilities(dev, channel)
+        if caps is None:
+            return
+        where = f"channel {channel} of '{device}'"
+        if "position" not in caps.control:
+            raise SessionError(
+                "NOT_SUPPORTED",
+                f"{where} can't be told a position to go to "
+                f"(its control modes: {_listed(caps.control)})",
+                hint="Joints are moved by position: map this joint to a channel that lists "
+                "position control",
+                details=list(caps.control),
+            )
+        if "pos" not in caps.telemetry:
+            raise SessionError(
+                "NOT_SUPPORTED",
+                f"{where} doesn't report its position (its telemetry: {_listed(caps.telemetry)})",
+                hint="The backend must see where each joint is: map this joint to a channel "
+                "that reports pos",
+                details=list(caps.telemetry),
+            )
+        problems = self._profile_problems(device, channel)
+        if problems:
+            raise _profile_refused(problems)
 
     def robot_mapping(self, model: RobotModel) -> hwmap.RobotMapping:
         """This session's ``hw.map`` entries as a ``RobotMapping`` (device names are
@@ -388,10 +483,18 @@ class SessionHardware:
             )
         devices = self._controlled(mapping)
         self._check_faults(mapping, devices)
+        # A profile given after the mapping, for a device connected after it
+        problems = [
+            p for c in mapping.channels for p in self._profile_problems(c.device, c.channel)
+        ]
+        if problems:
+            raise _profile_refused(problems)
         q0 = await self._measured(model, mapping)
 
         try:
-            hardware = HardwareJoints(model, mapping, devices, q0=q0, clock=session.clock)
+            hardware = HardwareJoints(
+                model, mapping, devices, profile=self.profile, q0=q0, clock=session.clock
+            )
         except HardwareConfigError as exc:
             raise SessionError(
                 "HW_NOT_READY", "; ".join(exc.problems), details=list(exc.problems)
@@ -569,6 +672,16 @@ class SessionHardware:
                 f"'{msg.joint}' isn't mapped to a channel",
                 hint="Map it first (hw.map)",
             )
+        dev = self.manager.device(entry.device)  # HW_NOT_CONNECTED
+        features = dev.info.capabilities.features if dev.info is not None else []
+        if "set_zero" not in features:
+            raise SessionError(
+                "NOT_SUPPORTED",
+                f"device '{entry.device}' can't set a zero: set_zero isn't in its features "
+                f"({_listed(features)})",
+                hint="Give the joint's zero in the mapping instead (hw.map zero_offset)",
+                details=list(features),
+            )
         if self.session.enabled:
             raise SessionError(
                 "HW_NOT_READY",
@@ -722,6 +835,47 @@ class SessionHardware:
         )
         joints = sorted(self.mapping.values(), key=lambda m: order.get(m.joint, len(order)))
         return s.HwMapping(re=re, joints=joints)
+
+
+def _listed(names: list[str] | tuple[str, ...]) -> str:
+    return ", ".join(names) or "none"
+
+
+def _channel_capabilities(dev: ManagedDevice, channel: int) -> ChannelCapabilities | None:
+    """What the device's ``CAPABILITIES`` say about one channel (``None``: nothing)."""
+    if dev.info is None:
+        return None
+    return next((c for c in dev.info.capabilities.channels if c.ch == channel), None)
+
+
+def _unsupported_settings(cfg: ChannelConfig, dev: ManagedDevice, device: str) -> list[str]:
+    """The ``motor`` and ``encoder`` types a profile names for a channel that the
+    device doesn't list for it, one plain line each. A profile that names no type is fine."""
+    caps = _channel_capabilities(dev, cfg.ch)
+    if caps is None:
+        return []
+    problems = []
+    for what, given, supported in (
+        ("motor", cfg.motor, caps.motor),
+        ("encoder", cfg.encoder, caps.encoder),
+    ):
+        kind = given.get("type")
+        if kind is not None and kind not in supported:
+            problems.append(
+                f"channel {cfg.ch} of '{device}' has no {what} type '{kind}' "
+                f"(it supports: {_listed(supported)})"
+            )
+    return problems
+
+
+def _profile_refused(problems: list[str]) -> SessionError:
+    return SessionError(
+        "NOT_SUPPORTED",
+        "the hardware profile asks for something the device doesn't have: " + "; ".join(problems),
+        hint="Change the motor or encoder type in the profile to one the device lists, "
+        "or use another channel",
+        details=problems,
+    )
 
 
 def _device_error(exc: DeviceError) -> HardwareError:

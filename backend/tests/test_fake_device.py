@@ -18,10 +18,15 @@ from collections.abc import AsyncIterator
 import pytest
 
 from robotic_simulator.hardware.devices.fake import (
+    CONFIG,
+    FEATURES,
     LAG_S,
     NOT_ENABLED,
     STOPPED,
     FakeDevice,
+    _parse,
+    device_options,
+    main,
     run_command,
     start_fake_device,
 )
@@ -705,3 +710,135 @@ async def test_the_command_line_takes_hooks_on_stdin() -> None:
         finally:
             proc.terminate()
             proc.communicate(timeout=5)
+
+
+# --------------------------------------------------------------------------
+# A smaller device (P4-T8): it advertises less, and refuses what it doesn't advertise
+@pytest.fixture
+async def small() -> AsyncIterator[tuple[Host, FakeDevice]]:
+    """2 channels: no features, quadrature only, channel 1 velocity-only without ``cur``."""
+    transport, device = await start_fake_device(
+        channels=2,
+        limits=FAST,
+        features=[],
+        encoder=["quadrature"],
+        channel_support={1: {"control": ["velocity"], "telemetry": ["pos", "vel"]}},
+        max_telemetry_hz=100,
+    )
+    host = Host(transport)
+    reply = await host.request(m.Hello, host="test", protocols=[0])
+    assert isinstance(reply, m.HelloAck)
+    host.start_heartbeat()
+    yield host, device
+    await host.close()
+    await device.close()
+
+
+async def test_a_smaller_device_advertises_what_it_was_given(small) -> None:
+    host, _ = small
+    caps = await host.request(m.GetCapabilities)
+    assert isinstance(caps, m.Capabilities)
+    assert (caps.features, caps.max_telemetry_hz) == ([], 100)
+    ch0, ch1 = caps.channels
+    assert (ch0.motor, ch0.encoder, ch0.control) == (
+        ["stepper_closed_loop"],
+        ["quadrature"],
+        ["position", "velocity"],
+    )
+    assert ch0.telemetry == ["pos", "vel", "cur", "err", "out"]
+    assert (ch1.encoder, ch1.control, ch1.telemetry) == (
+        ["quadrature"],
+        ["velocity"],
+        ["pos", "vel"],
+    )
+
+
+async def test_a_smaller_device_refuses_what_it_does_not_advertise(small) -> None:
+    host, device = small
+    nack = await host.expect_nack(CONFIG, m.SetZero, ch=0, pos=0.0)
+    assert "set_zero" in nack.msg
+    assert not device.channels[0].homed
+    await enable(host)
+    nack = await host.expect_nack(CONFIG, m.SetPosition, ch=1, pos=0.5)
+    assert "position" in nack.msg
+    await host.expect_ack(m.SetVelocity, ch=1, vel=0.5)
+    await host.expect_ack(m.SetPosition, ch=0, pos=0.5)
+    await host.expect_ack(m.Disable)
+    limits = {"min": -1.0, "max": 1.0, "vel": 2.0, "acc": 10.0}
+    nack = await host.expect_nack(
+        CONFIG, m.ConfigureJoint, ch=0, motor={}, encoder={"type": "as5047_spi"}, limits=limits
+    )
+    assert "as5047_spi" in nack.msg and "quadrature" in nack.msg
+    await host.expect_ack(
+        m.ConfigureJoint, ch=0, motor={}, encoder={"type": "quadrature"}, limits=limits
+    )
+    nack = await host.expect_nack(CONFIG, m.SetTelemetry, rate_hz=50, fields=["pos", "cur"])
+    assert "channel 1" in nack.msg and "cur" in nack.msg
+    await host.expect_nack(CONFIG, m.SetTelemetry, rate_hz=101, fields=["pos"])
+    await host.expect_ack(m.SetTelemetry, rate_hz=100, fields=["pos", "vel"])
+    assert device.telemetry == (100, ("pos", "vel"))
+
+
+@pytest.mark.parametrize(
+    ("options", "error"),
+    [
+        ({"telemetry": ["pos", "torque"]}, "unknown telemetry field"),
+        ({"channel_support": {2: {"control": []}}}, "no channel 2"),
+        ({"channel_support": {0: {"contrl": []}}}, "unknown key"),
+        ({"features": "set_zero"}, "list of names"),
+        ({"max_telemetry_hz": 0}, "max_telemetry_hz"),
+    ],
+)
+async def test_a_device_fake_device_cannot_be_is_refused(options, error) -> None:
+    transport, device = await start_fake_device(channels=1)
+    await device.close()
+    with pytest.raises(ValueError, match=error):
+        FakeDevice(transport, channels=2, **options)
+
+
+def test_the_command_line_describes_a_smaller_device() -> None:
+    args = _parse(
+        [
+            "--tcp",
+            "0",
+            "--features",
+            "",
+            "--control",
+            "position,velocity",
+            "--control",
+            "1=velocity",
+            "--encoder",
+            "quadrature",
+            "--telemetry",
+            "0=pos, vel",
+            "--max-telemetry-hz",
+            "100",
+        ]
+    )
+    assert device_options(args) == {
+        "channels": 2,
+        "watchdog_ms": 250,
+        "max_telemetry_hz": 100,
+        "features": (),
+        "control": ("position", "velocity"),
+        "encoder": ("quadrature",),
+        "channel_support": {1: {"control": ("velocity",)}, 0: {"telemetry": ("pos", "vel")}},
+    }
+    # The defaults are today's device.
+    assert device_options(_parse(["--tcp", "0"])) == {
+        "channels": 2,
+        "watchdog_ms": 250,
+        "max_telemetry_hz": 500,
+        "features": FEATURES,
+    }
+
+
+def test_the_command_line_refuses_a_bad_channel_list(capsys) -> None:
+    with pytest.raises(SystemExit):
+        _parse(["--tcp", "0", "--control", "x=velocity"])
+    assert "CH a channel number" in capsys.readouterr().err
+
+
+def test_the_command_line_refuses_a_device_it_cannot_be(capsys) -> None:
+    assert main(["--tcp", "127.0.0.1:0", "--telemetry", "pos,torque"]) == 2
+    assert "unknown telemetry field(s) torque" in capsys.readouterr().err

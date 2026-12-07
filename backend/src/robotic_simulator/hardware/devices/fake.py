@@ -29,6 +29,38 @@ defaults to ``127.0.0.1``)::
 
     python -m robotic_simulator.hardware.devices.fake --tcp 5757
 
+**A smaller device.** By default every channel lists every motor, encoder,
+control mode and telemetry field FakeDevice knows, and ``features`` is
+``["set_zero"]``. To see how the backend and the UI cope with less, describe
+a smaller board, in-process (``FakeDevice``, ``start_fake_device`` and
+``start_fake_tcp_device`` take the same options)::
+
+    await start_fake_device(
+        channels=2,
+        features=[],                              # no set_zero
+        control=["position", "velocity"],         # every channel...
+        channel_support={1: {"control": ["velocity"], "encoder": ["quadrature"]}},
+        max_telemetry_hz=100,
+    )
+
+or on the command line (``CH=`` gives one channel its own list; ``""`` is an
+empty list)::
+
+    python -m robotic_simulator.hardware.devices.fake --tcp 0 --features "" \\
+        --control 1=velocity --encoder quadrature --max-telemetry-hz 100
+
+It also **behaves** like the smaller board: what it doesn't advertise is
+refused with ``NACK CONFIG``. DEVICE_PROTOCOL.md §6 has no code of its own
+for "this board can't do that", and ``CONFIG`` is the one already used for a
+motor or encoder type the board doesn't have:
+
+- ``SET_ZERO`` when ``features`` has no ``set_zero``;
+- ``SET_POSITION`` / ``SET_VELOCITY`` on a channel whose ``control`` lacks
+  ``position`` / ``velocity``;
+- ``CONFIGURE_JOINT`` with a ``motor`` or ``encoder`` type the channel
+  doesn't list;
+- ``SET_TELEMETRY`` with a field a channel doesn't list.
+
 Over TCP it serves one client at a time: a second one gets the line
 ``# busy`` and is closed. A client that goes away is a silent host, nothing
 more: the watchdog stops the enabled channels and latches ``WATCHDOG``, and
@@ -81,7 +113,8 @@ Behaviour (DEVICE_PROTOCOL.md §3-6):
   - ``INVALID``: right type, wrong fields;
   - ``UNKNOWN_TYPE``.
   ``CONFIG`` is also used for a channel that doesn't exist, a telemetry rate
-  over ``max_telemetry_hz``, or ``CONFIGURE_JOINT`` on an enabled channel.
+  over ``max_telemetry_hz``, ``CONFIGURE_JOINT`` on an enabled channel, and
+  anything the device doesn't advertise (see "A smaller device").
   Lines with a bad CRC or bad framing get no reply: the host's timeout and
   retry handle them (§5).
 
@@ -101,7 +134,7 @@ import sys
 import threading
 import time
 from collections import Counter, deque
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -140,8 +173,12 @@ WRITE_TIMEOUT_S = 0.5
 DEFAULT_LIMITS = m.JointLimits(min=-2 * math.pi, max=2 * math.pi, vel=6.0, acc=30.0)
 MOTORS = ("stepper_closed_loop",)
 ENCODERS = ("quadrature", "as5047_spi")
+CONTROL_MODES = ("position", "velocity")
 TELEMETRY_FIELDS: tuple[m.TelemetryField, ...] = ("pos", "vel", "cur", "err", "out")
+FEATURES = ("set_zero",)
+"""A default FakeDevice advertises these features, and every channel lists all of the above."""
 
+CONFIG = "CONFIG"
 NOT_ENABLED = "NOT_ENABLED"
 STOPPED = "STOPPED"
 INVALID = "INVALID"
@@ -163,6 +200,35 @@ _DROP_NACK = {"version": UNSUPPORTED_VERSION, "invalid": INVALID, "unknown_type"
 _FAULT_ACTION: dict[str, Literal["decel", "disable"]] = {"LIMIT": "decel"}  # the rest: disable
 
 Mode = Literal["hold", "position", "velocity", "decel"]
+
+
+@dataclass(frozen=True)
+class ChannelSupport:
+    """What one channel advertises in ``CAPABILITIES``, and so accepts."""
+
+    motor: tuple[str, ...] = MOTORS
+    encoder: tuple[str, ...] = ENCODERS
+    control: tuple[str, ...] = CONTROL_MODES
+    telemetry: tuple[m.TelemetryField, ...] = TELEMETRY_FIELDS
+
+
+SUPPORT_KEYS = ("motor", "encoder", "control", "telemetry")
+"""The per-channel lists of ``CAPABILITIES`` a FakeDevice can be given."""
+
+
+def _names(key: str, values: Sequence[str]) -> tuple[str, ...]:
+    """A list option as a tuple without repeats; telemetry fields are checked."""
+    if isinstance(values, str):
+        raise ValueError(f"{key} must be a list of names, not the string {values!r}")
+    names = tuple(dict.fromkeys(str(v) for v in values))
+    if key == "telemetry":
+        unknown = [v for v in names if v not in TELEMETRY_FIELDS]
+        if unknown:
+            raise ValueError(
+                f"unknown telemetry field(s) {', '.join(unknown)}: "
+                f"choose from {', '.join(TELEMETRY_FIELDS)}"
+            )
+    return names
 
 
 class _Refused(Exception):
@@ -304,6 +370,12 @@ class FakeDevice:
         channels: int = 1,
         watchdog_ms: int = 250,
         max_telemetry_hz: int = 500,
+        features: Sequence[str] = FEATURES,
+        motor: Sequence[str] = MOTORS,
+        encoder: Sequence[str] = ENCODERS,
+        control: Sequence[str] = CONTROL_MODES,
+        telemetry: Sequence[m.TelemetryField] = TELEMETRY_FIELDS,
+        channel_support: Mapping[int, Mapping[str, Sequence[str]]] | None = None,
         limits: m.JointLimits = DEFAULT_LIMITS,
         following_error_limit: float = 0.5,
         device: str = "fake-device",
@@ -311,12 +383,34 @@ class FakeDevice:
         fw: str = __version__,
         uid: str = "FAKE0001",
     ) -> None:
+        """``features``, ``max_telemetry_hz``, and ``motor``, ``encoder``,
+        ``control`` and ``telemetry`` for every channel, are what ``CAPABILITIES``
+        advertises, and what the device then accepts. ``channel_support`` gives
+        single channels their own lists: ``{1: {"control": ["velocity"]}}``."""
         if not 1 <= channels <= 255:
             raise ValueError("channels must be 1 .. 255")
+        if max_telemetry_hz <= 0:
+            raise ValueError("max_telemetry_hz must be greater than 0")
         self.transport = transport
         self.channels = [SimChannel(i, limits) for i in range(channels)]
         self.watchdog_ms = watchdog_ms
         self.max_telemetry_hz = max_telemetry_hz
+        self.features = _names("features", features)
+        every = {"motor": motor, "encoder": encoder, "control": control, "telemetry": telemetry}
+        lists = {key: _names(key, every[key]) for key in SUPPORT_KEYS}
+        self.support = [ChannelSupport(**lists) for _ in self.channels]  # type: ignore[arg-type]
+        """Per channel: what ``CAPABILITIES`` lists for it."""
+        for ch, own in (channel_support or {}).items():
+            if not 0 <= ch < channels:
+                raise ValueError(f"channel_support: no channel {ch} (this device has {channels})")
+            unknown = sorted(set(own) - set(SUPPORT_KEYS))
+            if unknown:
+                raise ValueError(
+                    f"channel_support[{ch}]: unknown key(s) {', '.join(unknown)}; "
+                    f"use {', '.join(SUPPORT_KEYS)}"
+                )
+            mine = {key: _names(key, names) for key, names in own.items()}
+            self.support[ch] = ChannelSupport(**{**lists, **mine})  # type: ignore[arg-type]
         self.following_error_limit = following_error_limit
         self.identity = {"device": device, "board": board, "fw": fw, "uid": uid}
         self._capabilities = m.Capabilities(
@@ -325,17 +419,17 @@ class FakeDevice:
             channels=[
                 m.ChannelCapabilities(
                     ch=c.ch,
-                    motor=list(MOTORS),
-                    encoder=list(ENCODERS),
-                    control=["position", "velocity"],
-                    telemetry=list(TELEMETRY_FIELDS),
+                    motor=list(sup.motor),
+                    encoder=list(sup.encoder),
+                    control=list(sup.control),
+                    telemetry=list(sup.telemetry),
                     max_rate_hz=1000,
                 )
-                for c in self.channels
+                for c, sup in zip(self.channels, self.support, strict=True)
             ],
             watchdog_ms=watchdog_ms,
             max_telemetry_hz=max_telemetry_hz,
-            features=["set_zero"],
+            features=list(self.features),
         )
         # CAPABILITIES may take several lines (ADR-0009); STATUS and TELEMETRY can't.
         worst_status = m.Status(
@@ -662,14 +756,17 @@ class FakeDevice:
         c = self._channel(msg.ch)
         if c.enabled:
             raise _Refused("CONFIG", f"disable channel {c.ch} before configuring it")
+        sup = self.support[c.ch]
         for what, given, supported in (
-            ("motor", msg.motor, MOTORS),
-            ("encoder", msg.encoder, ENCODERS),
+            ("motor", msg.motor, sup.motor),
+            ("encoder", msg.encoder, sup.encoder),
         ):
             kind = given.get("type")
             if kind is not None and kind not in supported:
                 raise _Refused(
-                    "CONFIG", f"{what} type {kind!r} isn't supported (this device has {supported})"
+                    CONFIG,
+                    f"{what} type {kind!r} isn't supported on channel {c.ch} "
+                    f"(it has: {', '.join(supported) or 'none'})",
                 )
         c.limits, c.stop_mode, c.motor, c.encoder = (
             msg.limits,
@@ -700,8 +797,14 @@ class FakeDevice:
             c.stop("disable")
         return self._ack(msg)
 
-    def _movable(self, ch: int) -> SimChannel:
+    def _movable(self, ch: int, mode: str) -> SimChannel:
         c = self._channel(ch)
+        if mode not in self.support[c.ch].control:
+            raise _Refused(
+                CONFIG,
+                f"channel {c.ch} has no {mode} control "
+                f"(it has: {', '.join(self.support[c.ch].control) or 'none'})",
+            )
         if c.fault:
             raise _Refused(c.fault, f"channel {c.ch} has a {c.fault} fault")
         if not c.can_move:
@@ -709,7 +812,7 @@ class FakeDevice:
         return c
 
     def _on_set_position(self, msg: m.SetPosition) -> list[m.Message]:
-        c = self._movable(msg.ch)
+        c = self._movable(msg.ch, "position")
         if not c.limits.min <= msg.pos <= c.limits.max:
             raise _Refused(
                 "LIMIT",
@@ -721,7 +824,7 @@ class FakeDevice:
         return self._ack(msg)
 
     def _on_set_velocity(self, msg: m.SetVelocity) -> list[m.Message]:
-        c = self._movable(msg.ch)
+        c = self._movable(msg.ch, "velocity")
         if abs(msg.vel) > c.limits.vel:
             raise _Refused(
                 "LIMIT", f"{msg.vel} is over channel {c.ch}'s speed limit {c.limits.vel}"
@@ -746,6 +849,11 @@ class FakeDevice:
             raise _Refused(
                 "CONFIG", f"{msg.rate_hz} Hz is over this device's {self.max_telemetry_hz} Hz"
             )
+        if msg.rate_hz:
+            for c, sup in zip(self.channels, self.support, strict=True):
+                missing = [f for f in msg.fields if f not in sup.telemetry]
+                if missing:
+                    raise _Refused(CONFIG, f"channel {c.ch} doesn't report {', '.join(missing)}")
         self._set_telemetry(msg.rate_hz, list(msg.fields))
         return self._ack(msg)
 
@@ -781,6 +889,8 @@ class FakeDevice:
         return self._ack(msg)
 
     def _on_set_zero(self, msg: m.SetZero) -> list[m.Message]:
+        if "set_zero" not in self.features:
+            raise _Refused(CONFIG, "this device can't set a zero (set_zero isn't in its features)")
         c = self._channel(msg.ch)
         self._advance()
         shift = msg.pos - c.pos
@@ -900,7 +1010,73 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--watchdog-ms", type=int, default=250, help="watchdog timeout (default 250)"
     )
+    small = parser.add_argument_group(
+        "a smaller device",
+        "What CAPABILITIES advertises, and the device then accepts. LIST is "
+        'comma-separated; "" is an empty list. CH=LIST is for one channel only; '
+        "these options can be repeated.",
+    )
+    small.add_argument(
+        "--max-telemetry-hz", type=int, default=500, help="highest telemetry rate (default 500)"
+    )
+    small.add_argument(
+        "--features",
+        type=_list,
+        default=FEATURES,
+        metavar="LIST",
+        help=f"device features (default {','.join(FEATURES)})",
+    )
+    for key, what, default in (
+        ("motor", "motor types", MOTORS),
+        ("encoder", "encoder types", ENCODERS),
+        ("control", "control modes", CONTROL_MODES),
+        ("telemetry", "telemetry fields", TELEMETRY_FIELDS),
+    ):
+        small.add_argument(
+            f"--{key}",
+            type=_channel_list,
+            action="append",
+            default=[],
+            metavar="[CH=]LIST",
+            help=f"{what} of every channel, or of channel CH (default {','.join(default)})",
+        )
     return parser.parse_args(argv)
+
+
+def _list(text: str) -> tuple[str, ...]:
+    return tuple(word.strip() for word in text.split(",") if word.strip())
+
+
+def _channel_list(text: str) -> tuple[int | None, tuple[str, ...]]:
+    """``LIST`` (every channel) or ``CH=LIST`` (one channel)."""
+    ch, sep, rest = text.partition("=")
+    if not sep:
+        return None, _list(text)
+    if not ch.strip().isdigit():
+        raise argparse.ArgumentTypeError(
+            f"expected [CH=]LIST with CH a channel number, got {text!r}"
+        )
+    return int(ch), _list(rest)
+
+
+def device_options(args: argparse.Namespace) -> dict[str, Any]:
+    """The ``FakeDevice`` options the command line asks for."""
+    options: dict[str, Any] = {
+        "channels": args.channels,
+        "watchdog_ms": args.watchdog_ms,
+        "max_telemetry_hz": args.max_telemetry_hz,
+        "features": args.features,
+    }
+    per_channel: dict[int, dict[str, tuple[str, ...]]] = {}
+    for key in SUPPORT_KEYS:
+        for ch, names in getattr(args, key):
+            if ch is None:
+                options[key] = names
+            else:
+                per_channel.setdefault(ch, {})[key] = names
+    if per_channel:
+        options["channel_support"] = per_channel
+    return options
 
 
 def _tcp_address(text: str) -> tuple[str, int]:
@@ -990,7 +1166,7 @@ async def _serve(args: argparse.Namespace) -> None:
         end = await open_pty()
         where, hint = end.port, "Open that port"
     try:
-        device = FakeDevice(end, channels=args.channels, watchdog_ms=args.watchdog_ms)
+        device = FakeDevice(end, **device_options(args))
     except BaseException:
         await end.close()
         raise
@@ -1015,6 +1191,9 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(_serve(args))
     except KeyboardInterrupt:
         return 130
+    except ValueError as exc:  # a device FakeDevice can't be (an unknown telemetry field...)
+        print(f"error: {exc}", file=sys.stderr, flush=True)
+        return 2
     except TransportError as exc:
         print(f"error: {exc}", file=sys.stderr, flush=True)
         return 1

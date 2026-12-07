@@ -38,6 +38,7 @@ ErrorCode = Literal[
     "HW_FAULT",
     "HW_TIMEOUT",
     "HW_NOT_READY",
+    "NOT_SUPPORTED",  # the device can't do it (its CAPABILITIES); nothing was sent
     "NOT_AVAILABLE",  # kept for compatibility: nothing answers it since Phase 4 (tcp works)
     "INTERNAL_ERROR",
 ]
@@ -340,7 +341,10 @@ class ErrorMessage(_Reply):
     code: ErrorCode
     message: str
     hint: str | None = None
-    details: list[str] | None = None
+    details: list[str] | dict[str, Any] | None = None
+    """Usually a list of plain lines. Some codes carry structure instead
+    (docs/WEBSOCKET_API.md §6): ``COLLISION`` on the way to a target,
+    ``{"pairs": [["upper_arm", "floor"]], "at": 0.42}``."""
 
 
 # ---- Server -> client: hardware (section 5) --------------------------------

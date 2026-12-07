@@ -11,7 +11,7 @@
  *
  * Only capabilities and error codes, never board types (CLAUDE.md).
  */
-import type { StateMessage } from '../api/messages';
+import { detailLines, type ErrorDetails, type StateMessage } from '../api/messages';
 import type { ShellState } from './hardware';
 
 /** Every `hw.enable` starts at this speed cap (SAFETY.md rule 9). */
@@ -101,7 +101,8 @@ export function ghostPose(
 export interface Refusal {
   code: string;
   message: string;
-  details?: string[];
+  /** Plain lines, or the structure some codes send (`{pairs, at}` for `COLLISION`). */
+  details?: ErrorDetails;
 }
 
 /** The codes a motion request (or an enable) is refused with. */
@@ -130,13 +131,14 @@ function sentence(text: string): string {
  * `what` says which request was refused.
  */
 export function refusalWords(e: Refusal, what: 'move' | 'enable' | 'speed' = 'move'): string {
-  const details = e.details?.length ? ` (${e.details.join('; ')})` : '';
+  const lines = detailLines(e.details);
+  const details = lines.length ? ` (${lines.join('; ')})` : '';
   const nothing = ' Nothing was sent to the robot.';
   switch (e.code) {
     case 'OUT_OF_LIMITS':
       return `Refused: that position is past a joint limit${details}.${nothing}`;
     case 'COLLISION': {
-      const floor = e.details?.some((p) => /\bfloor\b/.test(p)) ?? false;
+      const floor = lines.some((p) => /\bfloor\b/.test(p));
       return `Refused: the arm would hit ${floor ? 'the floor' : 'itself'}${details}.${nothing}`;
     }
     case 'HW_FAULT':
