@@ -122,7 +122,7 @@ async def test_connect_errors_are_explained_and_leave_nothing_behind(
 ) -> None:
     Session(manager, "A")
     cases = [
-        (ConnectSpec("tcp", host="10.0.0.2"), "NOT_AVAILABLE"),
+        (ConnectSpec("tcp"), "BAD_MESSAGE"),  # no host (tcp works since Phase 4)
         (ConnectSpec("serial"), "BAD_MESSAGE"),
         (ConnectSpec("serial", port="/dev/robotic-simulator-no-such-port"), "HW_NOT_CONNECTED"),
         (ConnectSpec("fake", channels=99), "BAD_MESSAGE"),  # too many for one TELEMETRY line

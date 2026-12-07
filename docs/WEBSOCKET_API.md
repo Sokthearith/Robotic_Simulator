@@ -7,6 +7,8 @@
 > connect, mapping, STOP, faults, link status and telemetry; ✅ Phase 3
 > (P3-T8) adds enabling, speed, jog, zero and motion on hardware, checked
 > against the limits and for collisions. The UI for them is 📋 P3-T9/T10.
+> ✅ Phase 4 (P4-T1): `hw.connect` over the network (`tcp`,
+> [ADR-0010](adr/0010-tcp-transport.md)); the wizard's network step is 📋 P4-T9.
 > The app uses only these. The v4 REST endpoints (`GET /api/config`,
 > `POST /api/ik`, `POST /api/fk`) were removed in the Phase 1.5 final
 > integration; `POST /api/report` stays for the browser self-test. Types:
@@ -197,7 +199,7 @@ sequenceDiagram
 | Type | Payload | Reply |
 |---|---|---|
 | `hw.ports.list` | `{}` | `hw.ports` |
-| `hw.connect` | `{transport: "serial" \| "tcp" \| "fake", port?, baud?, host?, channels?}` | `hw.device`. `serial` needs `port` (`baud` default 921600); `fake` is an in-process simulated device with `channels` 1–7 (default 2); `tcp` answers `NOT_AVAILABLE` until Phase 4. The connecting session controls the device |
+| `hw.connect` | `{transport: "serial" \| "tcp" \| "fake", port?, baud?, host?, channels?}` | `hw.device`. `serial` needs `port`, a string (`baud` default 921600). `tcp` is a device on the network (a Wi-Fi board, [ADR-0010](adr/0010-tcp-transport.md)): `host` is required, a name or an IPv4 or IPv6 address (`robot.local`, `192.168.1.40`, `fe80::1`; at most 253 characters, no `http://`, port or path), and `port` is a number 1–65535 (default **5757**). The backend connects out (it still listens on `127.0.0.1` only); it gives up after 2 s (`HW_TIMEOUT`), and a refused port or unknown name is `HW_NOT_CONNECTED` with the reason. A device that already has a client answers `# busy`: `HW_BUSY`, "another computer is connected to this device". `fake` is an in-process simulated device with `channels` 1–7 (default 2). The connecting session controls the device. `hw.ports.list` lists serial ports only: a network device's address is typed in |
 | `hw.disconnect` | `{device}` | `hw.device` with `status: "disconnected"`. The device gets `STOP` (`disable`) first. Controller only |
 | `hw.map` | `{joint, device, channel, gear_ratio?, direction?, zero_offset?}` | `hw.mapping`. Stored in this session, no motion. Checked against the robot's moving joints and the device's channels; a channel maps to one joint. Without `device` and `channel` the joint is unmapped. Defaults: `gear_ratio` 1, `direction` 1, `zero_offset` 0 (rad or m): `actuator = (joint + zero_offset) × direction × gear_ratio`. A new robot or the device going away drops the affected entries (a new `hw.mapping` follows). Refused with `HW_NOT_READY` while the motors are enabled (`hw.disable` first); a change while disabled goes back to simulated joints until the next `hw.enable` |
 | `hw.stop` | `{device?}` | `hw.stopped {devices}`. **Safe stop**, every device by default. Accepted from **every** session, controller or not, and handled the moment it arrives, ahead of anything queued ([SAFETY.md](SAFETY.md) rule 10). `HW_TIMEOUT` names a device that didn't acknowledge |
@@ -212,7 +214,7 @@ sequenceDiagram
 
 | Type | Payload | When |
 |---|---|---|
-| `hw.device` | `{device, status: "connected" \| "disconnected", transport, info?, capabilities?, control: "you" \| "other" \| "none", faults: [{channel?, code}], telemetry: [field], reason?}` | After `session.hello` (one per connected device), and on connect, disconnect (with `reason`, e.g. unplugged), control changes and fault clears. `info` is the `HELLO_ACK` (`device`, `board`, `fw`, `protocol`, `uid`, `channels`), `capabilities` the `CAPABILITIES` (`watchdog_ms`, `max_telemetry_hz`, `features`, `channels`). A fault without `channel` is device-wide |
+| `hw.device` | `{device, status: "connected" \| "disconnected", transport, info?, capabilities?, control: "you" \| "other" \| "none", faults: [{channel?, code}], telemetry: [field], reason?}` | After `session.hello` (one per connected device), and on connect, disconnect (with `reason`, e.g. unplugged, or the network connection lost), control changes and fault clears. `transport` describes the link: `{kind: "serial", port, baud}` or `{kind: "tcp", host, port}`. `info` is the `HELLO_ACK` (`device`, `board`, `fw`, `protocol`, `uid`, `channels`), `capabilities` the `CAPABILITIES` (`watchdog_ms`, `max_telemetry_hz`, `features`, `channels`). A fault without `channel` is device-wide |
 | `hw.mapping` | `{joints: [{joint, device, channel, gear_ratio, direction, zero_offset}]}` | After `hw.map`, and when entries are dropped |
 | `hw.motion` | `{enabled, speed}` | Reply to `hw.enable`, `hw.disable` and `hw.speed`. Also sent on its own when motion ends without being asked: a fault on a mapped device, leaving hardware mode, a new robot, the device going away |
 | `hw.zeroed` | `{joint, device, channel, value, actuator}` | Reply to `hw.set_zero` |
@@ -279,11 +281,11 @@ socket**: the manager sends `STOP` (`disable`) (rule 5).
 | — | An unreachable IK target is not an error: `ik.result` has `ok: false` and the closest pose |
 | `OUT_OF_LIMITS` | Hardware mode: a target outside the joint limits; nothing was sent (`details`: each joint). Simulation clamps instead. Also `hw.set_zero` with a `value` outside the limits |
 | `COLLISION` | Hardware mode: the robot would collide at the target (itself or the floor); nothing was sent (`details`: the pairs) |
-| `HW_NOT_CONNECTED` / `HW_BUSY` | No device (or the port can't be opened, or another protocol version), or another session controls it (or the port is already connected) |
+| `HW_NOT_CONNECTED` / `HW_BUSY` | No device (or the port can't be opened, a network device refused the connection or its name is unknown, or another protocol version), or another session controls it (or the port or address is already connected, or a network device has another computer connected: "another computer is connected to this device") |
 | `HW_FAULT` | A fault is latched (`hw.enable`: clear it first), or the device refused a request |
-| `HW_TIMEOUT` | The device didn't acknowledge in time |
+| `HW_TIMEOUT` | The device didn't acknowledge in time, or a network device didn't accept the connection within 2 s |
 | `HW_NOT_READY` | Hardware motion isn't possible yet: not in hardware mode, motors not enabled (motion, `hw.jog`, `hw.speed`), unmapped joints, no position telemetry, the robot file lacks limits, a position outside the limits, a mapping change or `hw.set_zero` while enabled |
-| `NOT_AVAILABLE` | Not in this phase yet: `tcp` devices (Phase 4) |
+| `NOT_AVAILABLE` | Not in this phase yet. Nothing answers it since Phase 4 (`tcp` works); the code stays for compatibility |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
 ## 7. Types in code
