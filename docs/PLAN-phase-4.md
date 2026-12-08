@@ -1,5 +1,8 @@
 # 🌐 Phase 4: Universal hardware support, the detailed plan
 
+> **Status:** 🟡 done in simulation; bench tests HT-1…HT-9 on the new boards pending
+> ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+
 > **Why this phase exists:** Phase 3 built the firmware library and ran it on
 > the PC and (built, not yet flashed) on an ESP32. Phase 4 makes the same
 > library run on **other boards** (STM32, RP2040, an 8-bit Arduino), adds a
@@ -29,11 +32,11 @@
 
 | Step | What | Status |
 |---|---|---|
-| 1 | Wi-Fi / TCP transport (backend, FakeDevice, firmware) | 📋 |
-| 2 | Firmware ports: STM32, RP2040, Arduino Mega | 📋 |
-| 3 | The app follows the device's capabilities | 📋 |
-| 4 | The conformance tool | 📋 |
-| 5 | Phase 3 follow-up: path collision check | 📋 |
+| 1 | Wi-Fi / TCP transport (backend, FakeDevice, firmware) | ✅ backend and `native_device`; 🟡 `esp32_placeholder_wifi` builds, HT-7 pending |
+| 2 | Firmware ports: STM32, RP2040, Arduino Mega | 🟡 build in CI with 0 library warnings; not flashed, HT-1…HT-9 pending |
+| 3 | The app follows the device's capabilities | ✅ backend (P4-T8) and UI (P4-T9) |
+| 4 | The conformance tool | ✅ (P4-T10) |
+| 5 | Phase 3 follow-up: path collision check | ✅ synchronized moves (P4-H1), checked along the predicted motion (P4-T3, P4-H3) |
 
 Each task on the [task board](#task-board) is its own branch and pull request,
 and each one leaves the app working.
@@ -96,8 +99,8 @@ docs/CONFORMANCE.md                 how to run the conformance tool on your boar
 ## Step 1: Wi-Fi / TCP transport
 
 ### Tasks
-- [ ] **P4-T1** Backend: `hardware/transports/tcp.py` (asyncio `open_connection`, connect timeout 2 s, `TCP_NODELAY`, the same `Transport` interface as serial). `hw.connect {transport: "tcp", host, port}` works (default port 5757; `host` is a hostname, IPv4 or IPv6). A device that answers `# busy` and closes gives `HW_BUSY` with "another computer is connected to this device". FakeDevice gets `--tcp [HOST:]PORT` (binds `127.0.0.1` by default, one client at a time, `# busy` to a second one, the same stdin test hooks as `--pty`), and an in-process TCP server for tests. The conformance suite also runs against FakeDevice over TCP. Docs: WEBSOCKET_API §5/§6 (`tcp` no longer `NOT_AVAILABLE`), DEVICE_PROTOCOL §1 (transports: TCP, port, one client, `# busy`), SAFETY.md (the network rules of ADR-0010).
-- [ ] **P4-T4** Firmware: `lib/RoboSimDevice/src/transport/`: `TcpServerTransport` (any Arduino `WiFiServer`/`WiFiClient`, one client, `# busy` and close for a second one, a dropped client closed and the next accepted) and `PosixTcpTransport` for the PC. `native_device --tcp PORT`. A new env `esp32_placeholder_wifi`: the ESP32 placeholder app with Wi-Fi, credentials from a git-ignored `wifi_secrets.h` (a `wifi_secrets.example.h` is committed). Native tests for the transport's client handling with a fake server.
+- [x] **P4-T1** (#54) Backend: `hardware/transports/tcp.py` (asyncio `open_connection`, connect timeout 2 s, `TCP_NODELAY`, the same `Transport` interface as serial). `hw.connect {transport: "tcp", host, port}` works (default port 5757; `host` is a hostname, IPv4 or IPv6). A device that answers `# busy` and closes gives `HW_BUSY` with "another computer is connected to this device". FakeDevice gets `--tcp [HOST:]PORT` (binds `127.0.0.1` by default, one client at a time, `# busy` to a second one, the same stdin test hooks as `--pty`), and an in-process TCP server for tests. The conformance suite also runs against FakeDevice over TCP. Docs: WEBSOCKET_API §5/§6 (`tcp` no longer `NOT_AVAILABLE`), DEVICE_PROTOCOL §1 (transports: TCP, port, one client, `# busy`), SAFETY.md (the network rules of ADR-0010).
+- [x] **P4-T4** (#61) Firmware: `lib/RoboSimDevice/src/transport/`: `TcpServerTransport` (any Arduino `WiFiServer`/`WiFiClient`, one client, `# busy` and close for a second one, a dropped client closed and the next accepted) and `PosixTcpTransport` for the PC. `native_device --tcp PORT`. A new env `esp32_placeholder_wifi`: the ESP32 placeholder app with Wi-Fi, credentials from a git-ignored `wifi_secrets.h` (a `wifi_secrets.example.h` is committed). Native tests for the transport's client handling with a fake server.
 
 ### Acceptance
 - The conformance suite passes over TCP against FakeDevice and against `native_device --tcp` (the run against `native_device` is P4-T10's).
@@ -120,10 +123,10 @@ available.
 ## Step 2: Firmware ports
 
 ### Tasks
-- [ ] **P4-T2** Portability first: `src/config.h` with the compile-time sizes (`ROBOSIM_RX_QUEUE_DEPTH`, `ROBOSIM_MAX_CHANNELS`, the telemetry buffer), every one checked with `static_assert`. The library builds on **AVR** (no libstdc++: C headers and a small `compat.h` instead of `<cmath>`/`<cstdint>`/`std::`; 16-bit `int`; `double` is 32-bit there, so the double limit compare is a float compare on AVR, which is documented). `platformio.ini` declares **every** Phase 4 env up front (`esp32_placeholder_wifi`, `stm32_nucleo_f446re`, `rp2040_pico`, `arduino_mega2560`) and a compile-only `avr_check` env (the library + sim channels, to prove it builds before the Arduino port lands). `.github/workflows/firmware-ports.yml` builds each env whose `src/<env>/` exists, caches `~/.platformio`, prints RAM and flash, and fails on any warning in `lib/RoboSimDevice`. HARDWARE_ABSTRACTION §6: memory settings and the board table.
-- [ ] **P4-T5** STM32 reference port (Nucleo-F446RE): `boards/stm32/`: `Stm32Board` (96-bit unique id, E-stop input, a 1 kHz `HardwareTimer` interrupt for `controlTick`; `lock()` masks that interrupt), `StepDirMotor` (a timer output-compare channel for step pulses, enable pin), `TimerEncoder` (a timer in encoder mode, 16-bit overflow extended in software). `src/stm32_nucleo_f446re/` with example wiring for a common step/dir driver. `docs/boards/stm32-nucleo-f446re.md` (wiring table, how to build and flash, the bench tests that apply).
-- [ ] **P4-T6** RP2040 port (Raspberry Pi Pico): `boards/rp2040/`: `Rp2040Board` (flash unique id, E-stop input, `controlTick` at 1 kHz on **core 1**, a pico-sdk mutex for `lock()`), `PioStepMotor` (step pulses from a PIO state machine), `PioQuadratureEncoder` (PIO). `src/rp2040_pico/`, `docs/boards/rp2040-pico.md`. The platform is pinned to a commit in `platformio.ini` (P4-T2 adds the env; this task fills in the commit).
-- [ ] **P4-T7** Arduino example (Mega 2560): `boards/arduino/`: plain Arduino API only, so it also works on other Arduino-compatible boards. `ArduinoBoard` (`micros()` extended to 64 bits, E-stop pin, `controlTick` paced from `loop()` or Timer1; `lock()` = interrupts off around channel access), `PwmHBridgeMotor` (a DC motor: PWM + direction pins), `InterruptQuadratureEncoder` (pin-change interrupts). `src/arduino_mega2560/` with **reduced settings**: receive queue depth 4, 2 channels, telemetry ≤ 100 Hz. RAM use ≤ 75 % of 8 KB. `docs/boards/arduino-mega2560.md` says plainly why an Uno can't run protocol v0.
+- [x] **P4-T2** (#57) Portability first: `src/config.h` with the compile-time sizes (`ROBOSIM_RX_QUEUE_DEPTH`, `ROBOSIM_MAX_CHANNELS`, the telemetry buffer), every one checked with `static_assert`. The library builds on **AVR** (no libstdc++: C headers and a small `compat.h` instead of `<cmath>`/`<cstdint>`/`std::`; 16-bit `int`; `double` is 32-bit there, so the double limit compare is a float compare on AVR, which is documented). `platformio.ini` declares **every** Phase 4 env up front (`esp32_placeholder_wifi`, `stm32_nucleo_f446re`, `rp2040_pico`, `arduino_mega2560`) and a compile-only `avr_check` env (the library + sim channels, to prove it builds before the Arduino port lands). `.github/workflows/firmware-ports.yml` builds each env whose `src/<env>/` exists, caches `~/.platformio`, prints RAM and flash, and fails on any warning in `lib/RoboSimDevice`. HARDWARE_ABSTRACTION §6: memory settings and the board table.
+- [x] **P4-T5** (#60) STM32 reference port (Nucleo-F446RE): `boards/stm32/`: `Stm32Board` (96-bit unique id, E-stop input, a 1 kHz `HardwareTimer` interrupt for `controlTick`; `lock()` masks that interrupt), `StepDirMotor` (a timer output-compare channel for step pulses, enable pin), `TimerEncoder` (a timer in encoder mode, 16-bit overflow extended in software). `src/stm32_nucleo_f446re/` with example wiring for a common step/dir driver. `docs/boards/stm32-nucleo-f446re.md` (wiring table, how to build and flash, the bench tests that apply).
+- [x] **P4-T6** (#63) RP2040 port (Raspberry Pi Pico): `boards/rp2040/`: `Rp2040Board` (flash unique id, E-stop input, `controlTick` at 1 kHz on **core 1**, a pico-sdk mutex for `lock()`), `PioStepMotor` (step pulses from a PIO state machine), `PioQuadratureEncoder` (PIO). `src/rp2040_pico/`, `docs/boards/rp2040-pico.md`. The platform is pinned to a commit in `platformio.ini` (P4-T2 adds the env; this task fills in the commit).
+- [x] **P4-T7** (#64) Arduino example (Mega 2560): `boards/arduino/`: plain Arduino API only, so it also works on other Arduino-compatible boards. `ArduinoBoard` (`micros()` extended to 64 bits, E-stop pin, `controlTick` paced from `loop()` or Timer1; `lock()` = interrupts off around channel access), `PwmHBridgeMotor` (a DC motor: PWM + direction pins), `InterruptQuadratureEncoder` (pin-change interrupts). `src/arduino_mega2560/` with **reduced settings**: receive queue depth 4, 2 channels, telemetry ≤ 100 Hz. RAM use ≤ 75 % of 8 KB. `docs/boards/arduino-mega2560.md` says plainly why an Uno can't run protocol v0.
 
 ### Acceptance
 - `pio run` for `esp32_placeholder`, `esp32_placeholder_wifi`, `stm32_nucleo_f446re`, `rp2040_pico` and `arduino_mega2560` succeeds in CI with **0 warnings** in `lib/RoboSimDevice`, and each prints RAM and flash.
@@ -144,8 +147,8 @@ rows. No board type reaches the backend or the frontend.
 ## Step 3: The app follows the device's capabilities
 
 ### Tasks
-- [ ] **P4-T8** Backend: a request a device can't do is refused before anything is sent, with a new WebSocket error code **`NOT_SUPPORTED`** and a plain reason: `hw.set_zero` without `set_zero` in `features`; a telemetry rate above `max_telemetry_hz`; `hw.map` of a joint to a channel whose `control` has no `position`. A hardware profile whose `motor` or `encoder` type isn't in that channel's `CAPABILITIES` lists is refused at `hw.map` with the channel and the types it does support. FakeDevice gets options to describe a smaller device (`features`, and per channel `motor`, `encoder`, `control`, `telemetry`), on the command line and in-process. Docs: WEBSOCKET_API §5/§6, the contract examples, `messages.ts`.
-- [ ] **P4-T9** Frontend: the connect wizard's step ① gets **"Network (Wi-Fi)"** next to the USB ports: host and port fields, the recent addresses, and the ADR-0010 notice before the first network connect. Each device card shows its channels in plain words (motor, encoder, control modes, telemetry, max rate). Controls the device doesn't support are hidden or disabled with the reason (*Set zero here*, `vbus` in the status bar…); `NOT_SUPPORTED` refusals read in plain words. Playwright `network-connect.spec.ts` (FakeDevice `--tcp`: connect by address, map, enable, move, STOP) and `capabilities.spec.ts` (a FakeDevice without `set_zero`: no *Set zero here*); axe 0 violations. UI_DESIGN.md and GETTING_STARTED.md ("Connect over Wi-Fi").
+- [x] **P4-T8** (#59) Backend: a request a device can't do is refused before anything is sent, with a new WebSocket error code **`NOT_SUPPORTED`** and a plain reason: `hw.set_zero` without `set_zero` in `features`; a telemetry rate above `max_telemetry_hz`; `hw.map` of a joint to a channel whose `control` has no `position`. A hardware profile whose `motor` or `encoder` type isn't in that channel's `CAPABILITIES` lists is refused at `hw.map` with the channel and the types it does support. FakeDevice gets options to describe a smaller device (`features`, and per channel `motor`, `encoder`, `control`, `telemetry`), on the command line and in-process. Docs: WEBSOCKET_API §5/§6, the contract examples, `messages.ts`.
+- [x] **P4-T9** (#71) Frontend: the connect wizard's step ① gets **"Network (Wi-Fi)"** next to the USB ports: host and port fields, the recent addresses, and the ADR-0010 notice before the first network connect. Each device card shows its channels in plain words (motor, encoder, control modes, telemetry, max rate). Controls the device doesn't support are hidden or disabled with the reason (*Set zero here*, `vbus` in the status bar…); `NOT_SUPPORTED` refusals read in plain words. Playwright `network-connect.spec.ts` (FakeDevice `--tcp`: connect by address, map, enable, move, STOP) and `capabilities.spec.ts` (a FakeDevice without `set_zero`: no *Set zero here*); axe 0 violations. UI_DESIGN.md and GETTING_STARTED.md ("Connect over Wi-Fi").
 
 ### Acceptance
 - `hw.set_zero` on a device without `set_zero` → `NOT_SUPPORTED`, and FakeDevice receives nothing. Mapping a channel to an encoder type it doesn't list → refused, naming the supported types.
@@ -164,7 +167,7 @@ change. The WebSocket API gains `NOT_SUPPORTED`.
 ## Step 4: The conformance tool
 
 ### Tasks
-- [ ] **P4-T10** Move the shared device checks from `backend/tests/device_conformance.py` into `robotic_simulator/conformance/`: each check has an id, a level and a plain-words description. **Levels:** `protocol` (the default: handshake, capabilities, heartbeat, watchdog with every channel disabled, CRC errors, every NACK code that needs no motion) and `motion` (enable, move, STOP first, faults, limits). `motion` runs only with `--allow-motion`, and prints the SAFETY.md §3 bench checklist first. CLI: `robotic-simulator conformance (--serial PORT | --tcp HOST[:PORT] | --spawn CMD | --fake) [--level protocol|motion] [--allow-motion] [--json REPORT]`, exit code 0 only if every check passes. The pytest wrappers run every check, at both levels, against FakeDevice (pty and TCP) and `native_device` (pty and TCP). `hardware.spec.ts`, `hardware-motion.spec.ts` and `wizard-jog.spec.ts` can run against `native_device` (`ROBOSIM_DEVICE_CMD`), and a CI job does so. `docs/CONFORMANCE.md`: how to test your own board, step by step.
+- [x] **P4-T10** (#69) Move the shared device checks from `backend/tests/device_conformance.py` into `robotic_simulator/conformance/`: each check has an id, a level and a plain-words description. **Levels:** `protocol` (the default: handshake, capabilities, heartbeat, watchdog with every channel disabled, CRC errors, every NACK code that needs no motion) and `motion` (enable, move, STOP first, faults, limits). `motion` runs only with `--allow-motion`, and prints the SAFETY.md §3 bench checklist first. CLI: `robotic-simulator conformance (--serial PORT | --tcp HOST[:PORT] | --spawn CMD | --fake) [--level protocol|motion] [--allow-motion] [--json REPORT]`, exit code 0 only if every check passes. The pytest wrappers run every check, at both levels, against FakeDevice (pty and TCP) and `native_device` (pty and TCP). `hardware.spec.ts`, `hardware-motion.spec.ts` and `wizard-jog.spec.ts` can run against `native_device` (`ROBOSIM_DEVICE_CMD`), and a CI job does so. `docs/CONFORMANCE.md`: how to test your own board, step by step.
 
 ### Acceptance
 - `robotic-simulator conformance --fake` and `--spawn <native_device>` pass at both levels, over pty and TCP.
@@ -185,7 +188,7 @@ protocol (HARDWARE_ABSTRACTION §7, "Adding new hardware").
 ## Step 5: Phase 3 follow-up, path collision check
 
 ### Tasks
-- [ ] **P4-T3** `collision/path.py`: check the straight joint-space move from the current command to the target at steps of at most 2° (or 2 mm) per joint. In hardware mode `joints.command` and `ik.solve {apply}` refuse a move whose path collides, with `COLLISION` and `details: {pairs, at}` (`at` is the fraction of the move, 0–1). Simulation mode is unchanged.
+- [x] **P4-T3** (#55) `collision/path.py`: check the straight joint-space move from the current command to the target at steps of at most 2° (or 2 mm) per joint. In hardware mode `joints.command` and `ik.solve {apply}` refuse a move whose path collides, with `COLLISION` and `details: {pairs, at}` (`at` is the fraction of the move, 0–1). Simulation mode is unchanged.
 
 ### Acceptance
 - On the articulated arm, a pair of collision-free poses whose straight path passes through a collision (from the v4 interference sweep) is refused, with `at` within one step of the first colliding sample; FakeDevice receives nothing.
@@ -200,6 +203,46 @@ WebSocket `COLLISION` error gains `details.at` (WEBSOCKET_API §6, applied by
 the coordinator at close, since P4-T1 owns that file in wave 1).
 
 ---
+
+## Helpers
+
+Small tasks added while the phase ran (each its own PR, same rules):
+
+- [x] **P4-H1** (#58) Hardware moves are synchronized: every joint gets the
+  `vel_max` that makes it arrive with the slowest one, so the arm follows the
+  straight joint-space line the path check samples.
+- [x] **P4-H2** (#56) The wizard-jog e2e flake: step ④'s live numbers update
+  in place instead of rebuilding the dialog, and the e2e axe helpers bring the
+  page back to the front (axe finishes in a blank page of the same context).
+- [x] **P4-H3** (#70) Check the predicted synchronized motion, not only the
+  straight line; `COLLISION` details as `{pairs, at}`.
+- [x] **P4-H4** (#62) The conformance check waits for the position instead of
+  a fixed 0.2 s sleep (a CI flake).
+- [x] **P4-H5** (#68) CI path filters also run the tests that read `docs/`
+  and `backend/tests/{contract,golden}/`. Also: CI speed-up (#65), path
+  filters, caches, one Playwright retry in CI.
+
+## Results
+
+Measured by the task PRs (on a developer machine unless it says CI):
+
+| What | Result | Target |
+|---|---|---|
+| TCP: connect to a closed port | refused in 0.5 ms, plain reason | < 2.5 s |
+| TCP: round trip, 1,000 requests ×3 (FakeDevice, loopback) | median 0.35 ms, p95 0.38–0.40 ms | p95 < 5 ms |
+| TCP: client gone with a channel enabled → `WATCHDOG` | ≈ 251 ms (FakeDevice), 250.3 ms (`native_device --tcp`) | 250–275 ms |
+| TCP: device gone → backend reports `disconnected` | 1.7 ms | < 1 s |
+| Native firmware tests (`pio test -e native`) | 94/94 (82 before Phase 4, +12 transport tests) | ≥ 82 |
+| Conformance tool: `--fake` and `--spawn native_device` | 32/32 checks at level `motion`, over pty and TCP | all pass |
+| `esp32_placeholder` / `esp32_placeholder_wifi` | RAM 20.0 % / 22.8 %, flash 26.4 % / 35.6 % | builds, 0 warnings |
+| `stm32_nucleo_f446re` | RAM 36.5 % (47,884 B), flash 12.7 % | builds, 0 warnings |
+| `rp2040_pico` | RAM 17.7 % (46,356 B), flash 3.8 % | builds, 0 warnings |
+| `arduino_mega2560` | RAM 74.8 % (6,128 of 8,192 B), flash 19.8 % | RAM ≤ 75 % |
+| Path check of a 90° move of the 6-joint arm (`first_collision`) | median 10.0 ms | < 20 ms |
+| Synchronized moves: bend off the checked line at the 25 % first-motion cap | ≤ 0.38° (two-link), ≤ 1.51° (articulated) | < 2° step |
+| Browser specs against `native_device` (CI job) | `hardware`, `hardware-motion`, `wizard-jog`: 3/3 | pass |
+| Path check along the predicted motion (P4-H3): a move clear on the straight line, into the floor at full speed | refused at full speed, clear at 25 %; prediction matches FakeDevice's motion; median < 20 ms | < 20 ms |
+| Wizard network connect and capabilities (P4-T9) | unit 186 passed; `network-connect` and `capabilities` e2e pass, axe 0 violations | pass |
 
 ## Hardware tests (owner only)
 
@@ -222,6 +265,14 @@ The owner records each result in the status board as `HW_OK HT-n <board>` or
 - An Uno-class (2 KB) board: needs the binary protocol v1 (Phase 5).
 - CAN and RS-485 transports.
 - After STOP and re-enable, the joints go limp for a moment before holding (Phase 3 follow-up): look at it with the first real board, where it can be measured.
+- CAN is now in Phase 5 for the owner's bench (ESP32 → MKS ODrive Mini, [ADR-0014](adr/0014-odrive-can-channel.md)); RS-485 stays a follow-up.
+- From the task PRs (not done in Phase 4):
+  - `ClosedLoopStepperSettings` is copied in `boards/esp32`, `boards/stm32` and `boards/rp2040`; the STM32 port includes `StreamTransport` from `boards/esp32/`. A small library helper task could move both into a shared `boards/common/` (#60, #63).
+  - An example hardware profile per new board (e.g. `profiles/nucleo_f446re.yaml`, ST-LINK `0483:374B`); the board pages say to copy `placeholder_esp32.yaml` meanwhile (#60).
+  - Boards that reset when the serial port opens (Mega, many ESP32s) can miss the first `HELLO`: a per-transport `open_delay_ms` in the profile (#64). The Mega page gives a hardware workaround.
+  - A new command during a move is checked and synchronized from `q_cmd`, not from where the device is (slider drags in hardware mode) (#58).
+  - Above the 25 % first-motion cap, the real path can bend off the checked straight line by more than the 2° step (up to ~16° at full speed on the articulated arm) (#58). ✅ Fixed: P4-H3 (#70) checks the predicted motion instead.
+  - `ROBOSIM_DEVICE_CMD` is split on spaces in the e2e specs, so a path with a space doesn't work (#69 review).
 
 ## Risks
 

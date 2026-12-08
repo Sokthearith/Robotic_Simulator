@@ -193,6 +193,13 @@ limits exactly as `CONFIGURE_JOINT` sent them: a value *at* the limit is
 accepted, anything past it (even `6.0000001` against `6`) is refused. A device
 that stores numbers as 32-bit floats must compare before it rounds.
 
+**Motion profile.** A `SET_POSITION` move runs as a trapezoid: accelerate at
+`limits.acc`, cruise at `min(vel_max, limits.vel)`, decelerate to stop on the
+target (a triangle for short moves). The firmware library and FakeDevice both
+do this, and the backend relies on it to synchronize a multi-joint move so
+every joint arrives together (P4-H1). A board that uses another profile
+(S-curves) arrives at other times, and its path bends differently.
+
 ### NACK codes
 
 A `NACK` carries one of the fault codes above, or one of these:
@@ -204,7 +211,7 @@ A `NACK` carries one of the fault codes above, or one of these:
 | `INVALID` | Right type, wrong or missing fields (§2 receiving rules) |
 | `NOT_ENABLED` | Motion on a disabled channel, including after `CLEAR_FAULT` and before `ENABLE` |
 | `STOPPED` | A queued motion message discarded by `STOP` (§5) |
-| `CONFIG` | Also: a channel that doesn't exist, a telemetry rate above `max_telemetry_hz`, or `CONFIGURE_JOINT` on an enabled channel |
+| `CONFIG` | Also: a channel that doesn't exist, a telemetry rate above `max_telemetry_hz`, `CONFIGURE_JOINT` on an enabled channel, or something the device doesn't advertise in `CAPABILITIES` (a feature, a control mode, a motor or encoder type, a telemetry field) |
 
 `UNKNOWN_TYPE`, `INVALID` and `UNSUPPORTED_VERSION` need the line's `s` for
 `re`; when `s` can't be read, there is no reply.

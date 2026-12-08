@@ -5,7 +5,8 @@
 > included, comes from its file in `robots/`, with kinematics in Python
 > behind `WS /ws`. The backend side of hardware communication (Phase 2) is
 > built and tested against FakeDevice, and so is the connect UI (wizard, STOP,
-> fault banner, status bar); motion on hardware and firmware are Phases 3–4. Each module below is marked
+> fault banner, status bar). Motion on hardware and the firmware library came in Phase 3; Phase 4 added
+> TCP, ports for more boards (built, not flashed), capability checks and the conformance tool. Each module below is marked
 > with its status.
 
 ## 1. Layers
@@ -52,7 +53,8 @@ Robotic_Simulator/
 │   │   ├── math3d.py            Transform, rotations (numpy-backed)
 │   │   ├── model/               description schema, loader, unit parsing
 │   │   ├── kinematics/          fk.py, jacobian.py, ik.py, ik_dls.py, workspace.py, plugins/scara_analytic.py
-│   │   ├── collision/           shapes.py, checker.py (self + floor contacts)
+│   │   ├── collision/           shapes.py, checker.py (self + floor contacts), path.py (Phase 4)
+│   │   ├── conformance/         the device checks and `robotic-simulator conformance` (Phase 4)
 │   │   ├── joints/              source.py, simulated.py, hardware.py
 │   │   ├── hardware/            transports/, protocol/, devices/, discovery.py, manager.py; mapping.py, profiles/ (Phase 3)
 │   │   ├── session/
@@ -70,7 +72,7 @@ Robotic_Simulator/
 │   │   ├── collision/           visual interference highlight (display only)
 │   │   └── selftest/
 │   └── tests/
-├── firmware/                    PlatformIO project: lib/RoboSimDevice, native_device, esp32_placeholder (Phase 3)
+├── firmware/                    PlatformIO project: lib/RoboSimDevice, native_device, esp32_placeholder (Phase 3); STM32, RP2040, Mega ports (Phase 4)
 ├── robots/                      robot description files (YAML)
 ├── tools/                       baseline generators, converters (URDF later)
 ├── legacy/v4/                   frozen prototype and regression baselines
@@ -88,11 +90,12 @@ abstraction.
 | `model` | Robot description schema and loader | YAML file → validated `RobotModel` tree | `math3d` | Schema tests, unit parsing, error messages for bad files | Holds the `hardware` mapping block | ✅ Phase 1.5 Step 2 |
 | `kinematics.fk`, `kinematics.jacobian` | Forward kinematics and the geometric Jacobian | `RobotModel`, joint vector → `FkResult` (transform per link and per end effector, world frame per moving joint); + end-effector name → 6×n Jacobian | `model`, numpy | Equal to the v4 FK on 1,000 random poses; reference tree walk; branched test robot; Jacobian vs finite differences | None | ✅ Phase 1.5 Steps 3–4; used by `WS /ws` (Step 5) |
 | `kinematics.ik` | IK: `solve_ik`, the solver registry, workspace projection, the `dls` solver and the `scara_analytic` plugin | model, target, seed (+ end effector, optional rpy) → `IKResult` | `fk`, `jacobian`, `model`, numpy | v4 path baselines; every v4 SCARA IK step; IK→FK round trip on 1,000 random targets per robot | None | ✅ Phase 1.5 Step 4; used by `WS /ws` (Step 5) |
-| `collision` | Self and floor checks (environment later) | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | ✅ backend check (P2-T7), in every `state` as `state.collision` (P2-T6); ✅ colliding hardware targets refused (P3-T8) |
+| `collision` | Self and floor checks (environment later) | model, link frames → contact pairs | `model`, `fk` | v4 interference sweep baseline | Gates hardware commands | ✅ backend check (P2-T7), in every `state` as `state.collision` (P2-T6); ✅ colliding hardware targets refused (P3-T8); ✅ colliding straight paths refused (`collision/path.py`, P4-T3) |
 | `joints` | `JointStateSource` interface and implementations | commands → `JointState` stream | `model`; `hardware` for `HardwareJoints` | Simulated timing tests; hardware tests via `FakeDevice` | Defines what hardware must provide | ✅ `JointStateSource`, `SimulatedJoints` (Step 5); ✅ `HardwareJoints` (P3-T7) |
 | `session` | Per-client robot state, mode, active source | API messages → state updates | `model`, `kinematics`, `joints` | Multi-client tests | None | ✅ `RobotSession` per WebSocket (Step 5); `session/hardware.py` routes `hw.*` to the DeviceManager (P2-T6) |
 | `api` | REST + WebSocket server | network messages ↔ session calls | `session`, FastAPI | API contract tests | None | ✅ `GET /api/robots[/{name}]` (Step 2) and `WS /ws` (Step 5); the v4 REST endpoints are gone (final integration); `hw.*` ✅ (P2-T6), with motion `hw.enable`/`disable`/`speed`/`jog`/`set_zero` ✅ (P3-T8); `path.*` 📋 |
-| `hardware.transports` | Byte streams: serial, pseudo-terminal, loopback (TCP 📋 Phase 4) | bytes ↔ bytes | pyserial, pyserial-asyncio-fast | Loopback and pty tests | Transport only | ✅ Phase 2 (P2-T2) |
+| `hardware.transports` | Byte streams: serial, pseudo-terminal, loopback, TCP | bytes ↔ bytes | pyserial, pyserial-asyncio-fast, asyncio | Loopback, pty and TCP tests | Transport only | ✅ Phase 2 (P2-T2); ✅ TCP (P4-T1, [ADR-0010](adr/0010-tcp-transport.md)) |
+| `conformance` | The device checks (levels `protocol` and `motion`) and the `robotic-simulator conformance` command | a device connection → per-check results, a JSON report | `hardware.devices`, transports | Every check against FakeDevice and `native_device`, over pty and TCP | Tests the protocol | ✅ P4-T10 ([CONFORMANCE.md](CONFORMANCE.md)) |
 | `hardware.discovery` | Serial port list + display-only board hint | — → ports | pyserial | Unit tests | None | ✅ Phase 2 (P2-T2) |
 | `hardware.protocol` | Framing, CRC, versioning, codec | bytes ↔ typed messages | — | Codec fuzz tests | **Defines the protocol** | ✅ Phase 2 (P2-T1; multi-line CAPABILITIES, ADR-0009) |
 | `hardware.devices` | `DeviceClient`: handshake, requests, ACKs, telemetry, `FakeDevice` | messages ↔ device state | protocol, transports | Against `FakeDevice` | Uses the protocol | ✅ Phase 2 (FakeDevice P2-T3, incl. `--pty`; DeviceClient P2-T4) |
@@ -100,7 +103,7 @@ abstraction.
 | `hardware.mapping` | Joint ↔ channel conversion (gear ratio, offset, direction) | joint units ↔ actuator units | `model` | Unit tests | **Defines the HAL boundary** | ✅ `mapping.py`, hardware profiles (P3-T6) |
 | `frontend.viewer` | Scene, robot meshes from the description, Y-up root | parsed description, joint state → pixels | three | Visual self-test, Playwright | None | ✅ every robot built from its description (Step 3); Z-up world group for target and trail |
 | `frontend.ui` | Panels, sliders, modes, hardware panel | user input → API messages | `api` client | Vitest, Playwright | None | 🟡 v4 UI on `WS /ws`, generic over joints, units and paths (Phase 1.5); hardware shell ✅ (Phase 2: connect wizard, `Simulate | Hardware` switch, STOP + `Space`, fault banner, status bar; `app/hardware.ts` keeps the state) |
-| `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | ✅ library + PC build (P3-T1…T4); 🟡 ESP32 built on a placeholder board, bench tests pending (P3-T5) |
+| `firmware` | Real-time control on the MCU | protocol messages ↔ motor and encoder I/O | board SDK | Unit tests (native), hardware-in-loop | **Implements the protocol** | ✅ library + PC build (P3-T1…T4), PC TCP transport (P4-T4); 🟡 ESP32 (placeholder board, USB and Wi-Fi), STM32 Nucleo-F446RE, Raspberry Pi Pico and Arduino Mega 2560 build in CI, bench tests pending (P3-T5, P4-T4…T7) |
 
 ## 4. Key data flows
 

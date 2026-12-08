@@ -10,7 +10,7 @@ Pick the path that fits you.
 ## 🧑‍💻 I want to contribute
 1. [Project Specification](PROJECT_SPEC.md): goals and requirements
 2. [Architecture](ARCHITECTURE.md): how the pieces fit
-3. [Roadmap](ROADMAP.md) → [current plan: Phase 4](PLAN-phase-4.md)
+3. [Roadmap](ROADMAP.md) → current plans: [Phase 5](PLAN-phase-5.md) and [Phase 6](PLAN-phase-6.md), in parallel ([Phase 4](PLAN-phase-4.md) is closing)
 4. [Development Guide](DEVELOPMENT.md): setup, tests, conventions
 5. [Decision Records](adr/): why things are the way they are
 
@@ -18,6 +18,11 @@ Pick the path that fits you.
 1. [Safety](SAFETY.md): **read this first**
 2. [Hardware Abstraction](HARDWARE_ABSTRACTION.md): motors, encoders, firmware library
 3. [Device Protocol](DEVICE_PROTOCOL.md): messages between the backend and the microcontroller
+4. [Test your board](CONFORMANCE.md): the conformance tool
+5. Board pages: [the owner's ESP32 + CAN + ODrive bench](boards/esp32-can-odrive.md),
+   [STM32 Nucleo-F446RE](boards/stm32-nucleo-f446re.md),
+   [Raspberry Pi Pico](boards/rp2040-pico.md), [Arduino Mega 2560](boards/arduino-mega2560.md)
+6. [Bench tests](HARDWARE_TESTS.md) (owner only)
 
 ## 🎨 I'm working on the UI
 1. [UI Design Guide](UI_DESIGN.md): layout, colours, components, accessibility
@@ -35,7 +40,9 @@ Pick the path that fits you.
 | [PROJECT_SPEC](PROJECT_SPEC.md) | Stable | Goals, scope, requirements |
 | [ARCHITECTURE](ARCHITECTURE.md) | Design | Layers, modules, data flow, extension points |
 | [ROADMAP](ROADMAP.md) | Living | Phases, feature status, open decisions |
-| [PLAN-phase-4](PLAN-phase-4.md) | Active | Other boards, Wi-Fi/TCP, capability-driven app, conformance tool: steps, acceptance tests, task board |
+| [PLAN-phase-6](PLAN-phase-6.md) | Active (beside Phase 5) | Robot editor with D-H and a kinematic diagram, URDF import/export, GLB meshes, hardware setup, more robots |
+| [PLAN-phase-5](PLAN-phase-5.md) | Active (beside Phase 6) | Telemetry graphs, PID tuning, step response, recordings, system identification; the ESP32 → CAN → ODrive driver; a simple Arduino API |
+| [PLAN-phase-4](PLAN-phase-4.md) | Closing | Other boards, Wi-Fi/TCP, capability-driven app, conformance tool: steps, acceptance tests, results, task board |
 | [PLAN-phase-3](PLAN-phase-3.md) | 🟡 Done in simulation | Firmware and motion on hardware: steps, acceptance tests, task board |
 | [PLAN-phase-2](PLAN-phase-2.md) | ✅ Done | Hardware communication: steps, acceptance tests, task board |
 | [PLAN-phase-1.5](PLAN-phase-1.5.md) | ✅ Done | Foundation: steps, tasks, acceptance tests |
@@ -47,7 +54,9 @@ Pick the path that fits you.
 | [UI_DESIGN](UI_DESIGN.md) | Partly applied | Visual and interaction design |
 | [DEVELOPMENT](DEVELOPMENT.md) | Live | Tooling and workflow |
 | [GETTING_STARTED](GETTING_STARTED.md) | ✅ (incl. motion in hardware mode) | Beginner guide |
-| [HARDWARE_TESTS](HARDWARE_TESTS.md) | 📋 Waiting for the owner | Bench tests HT-1…HT-6 for a real board |
+| [HARDWARE_TESTS](HARDWARE_TESTS.md) | 📋 Waiting for the owner | Bench tests HT-1…HT-15 for real boards and the owner's ODrive bench |
+| [CONFORMANCE](CONFORMANCE.md) | ✅ (Phase 4) | Test your own board with `robotic-simulator conformance` |
+| [boards/](boards/) | 🟡 builds in CI, not flashed | One page per board: wiring, build, the bench tests that apply |
 | [GLOSSARY](GLOSSARY.md) | Living | Terms |
 | [V4_AUDIT](V4_AUDIT.md) | Snapshot | Prototype review |
-| [adr/](adr/) | — | Decision records 0001–0010 |
+| [adr/](adr/) | — | Decision records 0001–0019 (0011–0019 accepted by delegation, 2026-12-08) |

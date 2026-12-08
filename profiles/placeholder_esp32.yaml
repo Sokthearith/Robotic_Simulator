@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=../docs/schema/hardware-profile-0.1.json
 #
 # A generic ESP32 dev board with ONE closed-loop stepper channel: a stand-in
-# for the project owner's custom PCB, whose facts (USB chip, motor, encoder,
-# gearing) aren't known yet. It drives the shoulder of two_link_arm; the
+# example. The project owner's own bench (ESP32 + CAN + MKS ODrive Mini,
+# docs/boards/esp32-can-odrive.md) gets its own profile in Phase 5. It drives the shoulder of two_link_arm; the
 # elbow has no motor on this board, so it stays unmapped.
 #
 # Every invented part or number is marked PLACEHOLDER (NEEDS_HUMAN). Replace

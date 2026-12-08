@@ -4,7 +4,8 @@ New to robotics? Start here. You don't need any hardware.
 
 > **What works today:** the app, and any robot you describe in a file
 > (parts 1 and 2), and hardware mode with a simulated device, including
-> moving it. A real board is 📋 (Phase 3, in progress).
+> moving it. A real board is 🟡: the firmware builds in CI and passes its
+> tests on the PC; the bench tests on real boards are pending.
 
 ---
 
@@ -196,7 +197,7 @@ to the address it prints:
 .venv/bin/python -m robotic_simulator.hardware.devices.fake --tcp 0
 ```
 
-### Connect real hardware · 📋 Phase 3
+### Connect real hardware · 🟡 bench tests pending
 
 You'll plug in an ESP32, choose **Hardware** mode, follow the 4-step connect
 wizard, and watch the 3D robot follow the real motor. Read [SAFETY.md](SAFETY.md)

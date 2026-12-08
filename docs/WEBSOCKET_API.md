@@ -8,10 +8,10 @@
 > (P3-T8) adds enabling, speed, jog, zero and motion on hardware, checked
 > against the limits and for collisions. The UI for them is 📋 P3-T9/T10.
 > ✅ Phase 4 (P4-T1): `hw.connect` over the network (`tcp`,
-> [ADR-0010](adr/0010-tcp-transport.md)); the wizard's network step is 📋 P4-T9.
+> [ADR-0010](adr/0010-tcp-transport.md)); ✅ the wizard's network step (P4-T9).
 > ✅ Phase 4 (P4-T8): requests the device can't do are refused with
-> `NOT_SUPPORTED` ([what the device can do](#what-the-device-can-do)); the UI
-> that follows the capabilities is 📋 P4-T9.
+> `NOT_SUPPORTED` ([what the device can do](#what-the-device-can-do)); ✅ the UI
+> follows the capabilities (P4-T9).
 > The app uses only these. The v4 REST endpoints (`GET /api/config`,
 > `POST /api/ik`, `POST /api/fk`) were removed in the Phase 1.5 final
 > integration; `POST /api/report` stays for the browser self-test. Types:
@@ -260,9 +260,12 @@ refused one sends **nothing** to the device:
    motion the device is predicted to make: the synchronized speeds of point 3,
    each joint on its own speed ramp (`limits.acceleration`), which bends off
    the straight joint-space line (`details`: `{pairs, at}`, §6).
-3. **Speed:** every joint's `SET_POSITION` carries `vel_max` = `speed` ×
-   its `limits.velocity` (through the gear ratio). The device enforces the
-   acceleration and limits sent in `CONFIGURE_JOINT` (rule 2).
+3. **Speed:** each joint's cap is `speed` × its `limits.velocity` (through
+   the gear ratio). The moves are **synchronized** (P4-H1): the joint that
+   needs longest runs at its cap, and every other joint's `SET_POSITION`
+   carries the lower `vel_max` that makes it arrive at the same time with its
+   `limits.acceleration`, so no joint goes above its cap. The device enforces
+   the acceleration and limits sent in `CONFIGURE_JOINT` (rule 2).
 
 Before `hw.enable`, after `hw.disable` and after a fault, motion answers
 `HW_NOT_READY`. A setpoint the device refuses later (other than one a `STOP`

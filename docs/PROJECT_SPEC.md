@@ -164,7 +164,9 @@ needed. ROS 2: URDF import/export and interoperability.
    serial discovery, connect/disconnect, basic handshake.
 3. **Embedded integration:** protocol on ESP32, reusable firmware library,
    custom closed-loop stepper controller PCB, one motor and encoder, encoder
-   feedback in the browser.
+   feedback in the browser. *(2026-12-08: the owner's real bench is an ESP32
+   → CAN → MKS ODrive Mini, not a stepper PCB; its driver is in Phase 5. See
+   [boards/esp32-can-odrive.md](boards/esp32-can-odrive.md).)*
 4. **Universal hardware support:** hardware abstraction API, STM32 reference,
    Arduino example, capability discovery, separate transport, protocol and drivers.
 5. **Control and analysis:** telemetry, live graphs, PID experiments,
