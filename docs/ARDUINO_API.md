@@ -212,8 +212,9 @@ mapping:
   joint_1: {device: bench, channel: 0, gear_ratio: 100, direction: 1, zero_offset: "0deg"}
 ```
 
-Keep the profile's `node_id` the same as the sketch's `ODrive(can, 2)`. The
-joint limits (range, speed, acceleration) come from the robot file. When
+Keep the profile's `node_id` the same as the sketch's `ODrive(can, 2)`: the
+board drives the node id in the sketch. What the board does when the two
+differ is the ODrive channel's to define (P5-T11). The joint limits (range, speed, acceleration) come from the robot file. When
 the app connects it sends them to the board (`CONFIGURE_JOINT`), already
 converted through the gear ratio; the board then refuses anything outside
 them ([SAFETY.md](SAFETY.md)).
@@ -313,3 +314,17 @@ are the library's, unchanged.
   serial port and a board with a settable clock.
 - **Build the example for an ESP32:** `pio run -e esp32_easy_example -d firmware`
   (it builds `01_ODriveCAN`; compile only, never flashed by an agent).
+- **The sketch on the PC:** `pio run -e native_easy -d firmware` builds
+  `01_ODriveCAN`, unchanged, as a PC program (`firmware/src/native_easy/`): a
+  `SimCanBus` with a `SimODrive` on node 2, served on a pseudo-terminal
+  (`--pty`) or TCP (`--tcp [HOST:]PORT`); it prints the port or address
+  first. `backend/tests/test_firmware_easy.py` runs `robotic-simulator
+  conformance` against it at both levels, over both links, as against a
+  board. It is skipped until the ODrive channel driver (P5-T11) is in the
+  library, and without PlatformIO.
+
+### Follow-ups
+
+- 🔮 **A `gear_ratio` hint in `CAPABILITIES`** (each channel's `settings`), so
+  the app could suggest the mapping's gear ratio from the sketch. It changes
+  the device protocol, so it needs its own ADR first.
