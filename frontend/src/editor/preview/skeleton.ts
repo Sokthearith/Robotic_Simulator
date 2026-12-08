@@ -14,14 +14,6 @@ export type Vec3 = [number, number, number];
 /** A 4x4 transform, row-major, 16 numbers (the backend's layout). */
 export type Matrix = readonly number[];
 
-/** The backend's preview reply: `EditorPreview` and two fields P6-T6 adds. */
-export interface PreviewReply extends EditorPreview {
-  /** Each D-H joint's textbook frame *i*, in D-H row order. */
-  dh_frames?: { name: string; matrix: number[] }[];
-  /** The loader's notes on a draft that loads. */
-  warnings?: string[];
-}
-
 export interface SkeletonJoint {
   name: string;
   /** "J1", "J2", … */
@@ -75,10 +67,10 @@ function far(a: Vec3, b: Vec3): boolean {
  * C's frame to its own D-H frame (the `a` bar). Each end effector hangs from
  * its link's D-H frame, else its link frame.
  */
-export function buildSkeleton(draft: EditorDraft, reply: PreviewReply | null): Skeleton | null {
+export function buildSkeleton(draft: EditorDraft, reply: EditorPreview | null): Skeleton | null {
   if (!reply || reply.frames.length === 0) return null;
   const linkFrame = new Map(reply.frames.map((f) => [f.name, f.matrix]));
-  const dhFrame = new Map((reply.dh_frames ?? []).map((f) => [f.name, f.matrix]));
+  const dhFrame = new Map(reply.dh_frames.map((f) => [f.name, f.matrix]));
   const list = joints(draft);
   const jointOfLink = new Map(list.map((j) => [j.child, j]));
   const base = String(draft['base_link'] ?? reply.frames[0]!.name);
@@ -135,7 +127,7 @@ export function buildSkeleton(draft: EditorDraft, reply: PreviewReply | null): S
   let frames: SkeletonFrame[];
   if (dhFrame.size) {
     frames = [{ label: '{0}', matrix: linkFrame.get(base) ?? IDENTITY }];
-    for (const f of reply.dh_frames ?? []) {
+    for (const f of reply.dh_frames) {
       const found = byName.get(f.name);
       const tag = found ? jointTag(draft, found.index) : f.name;
       frames.push({ label: `{${tag.replace(/^J/, '')}}`, matrix: f.matrix });

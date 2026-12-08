@@ -86,16 +86,6 @@ async def _bin1_host(device: DeviceProcess) -> RawHost:
     return host
 
 
-async def _back_to_json0(host: RawHost) -> None:
-    """``SET_ENCODING json0`` from bin1. (RawHost.use_encoding only switches to bin1.)
-    The device answers in bin1 and then reads v0; nothing else comes until we ask."""
-    ack = await host.request(m.SetEncoding, encoding="json0")
-    assert isinstance(ack, m.Ack), ack
-    assert host.decoder.encoding == "bin1"  # the ACK came in bin1
-    host.decoder.switch("json0")
-    host.encoding = "json0"
-
-
 @pytest.mark.parametrize("_", [None], ids=[""])
 class TestSession:
     pytestmark = needs_program
@@ -113,7 +103,7 @@ class TestSession:
             assert host.decoder.encoding == "bin1"
             status = await host.request(m.GetStatus)
             assert isinstance(status, m.Status) and status.state == "idle", status
-            await _back_to_json0(host)  # ACK in bin1, then v0 again
+            await host.use_encoding("json0")  # ACK in bin1, then v0 again both ways
             assert host.decoder.encoding == "json0"
             assert isinstance(await host.request(m.GetStatus), m.Status)
             # Every reply after the first switch decoded: nothing dropped either way.

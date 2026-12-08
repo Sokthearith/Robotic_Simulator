@@ -50,6 +50,7 @@ jobs:
           pytest backend/tests/test_firmware_native.py
           backend/tests/test_firmware_odrive.py
           backend/tests/test_firmware_gains.py
+          backend/tests/test_firmware_bin1.py
           backend/tests/test_fake_device_conformance.py
           backend/tests/test_conformance_tool.py -W error -rs
         env:

@@ -4,11 +4,6 @@
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  /* The editor page doesn't scroll (styles.css: body overflow hidden), so this view does. */
-  max-height: calc(100dvh - 12rem);
-  overflow-y: auto;
-  padding-right: 0.25rem;
-  scrollbar-width: thin;
 }
 
 .hws-head {
@@ -32,17 +27,25 @@
   font-weight: 600;
   color: var(--text-muted);
 }
+/* A tone shows as a bar beside the text, which stays --text: the status
+   colours don't reach AA as small text on both surfaces (as in editor.css). */
+.hws-status:is([data-tone='ok'], [data-tone='warn'], [data-tone='error']),
+.hws-result:is([data-tone='ok'], [data-tone='warn'], [data-tone='error']) {
+  color: var(--text);
+  border-left: 3px solid transparent;
+  padding-left: 0.5rem;
+}
 .hws-status[data-tone='ok'],
 .hws-result[data-tone='ok'] {
-  color: var(--live-strong);
+  border-left-color: var(--live-strong);
 }
 .hws-status[data-tone='warn'],
 .hws-result[data-tone='warn'] {
-  color: var(--warn);
+  border-left-color: var(--warn);
 }
 .hws-status[data-tone='error'],
 .hws-result[data-tone='error'] {
-  color: var(--danger);
+  border-left-color: var(--danger);
 }
 
 .hws-icon {

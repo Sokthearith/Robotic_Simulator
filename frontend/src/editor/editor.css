@@ -5,11 +5,6 @@
  * only, which keeps every text at AA contrast on both surfaces.
  */
 
-/* The editor page scrolls (the main app's body doesn't). */
-body {
-  overflow: auto;
-}
-
 /* The joint table is wide: give the page more room than the shell's 80rem. */
 body > main {
   max-width: 100rem;

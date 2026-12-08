@@ -3,7 +3,7 @@
  * data (no DOM), from the backend's preview and the draft robot file.
  *
  * - `buildModel` reads the preview's frames and joints (world, SI) and the
- *   draft's joint types and tree. It computes no pose (ADR-0001).
+ *   draft's tree of links. It computes no pose (ADR-0001).
  * - `layoutView` projects that model onto one view (`project.ts`) and picks
  *   each symbol: a revolute joint whose axis points at the viewer is a circle
  *   with a dot, one in the plane a cylinder; a prismatic joint is a sleeve
@@ -60,7 +60,6 @@ export interface DiagramModel {
 
 interface DraftJoint {
   name: string;
-  type: string;
   parent: string;
   child: string;
 }
@@ -72,9 +71,9 @@ function draftJoints(draft: EditorDraft | null): DraftJoint[] {
   const out: DraftJoint[] = [];
   for (const j of joints as unknown[]) {
     if (typeof j !== 'object' || j === null) continue;
-    const { name, type, parent, child } = j as Record<string, unknown>;
+    const { name, parent, child } = j as Record<string, unknown>;
     if (typeof name === 'string' && typeof parent === 'string' && typeof child === 'string') {
-      out.push({ name, type: typeof type === 'string' ? type : 'revolute', parent, child });
+      out.push({ name, parent, child });
     }
   }
   return out;
@@ -83,15 +82,14 @@ function draftJoints(draft: EditorDraft | null): DraftJoint[] {
 const same = (a: Vec3Tuple, b: Vec3Tuple): boolean =>
   Math.abs(a[0] - b[0]) < 1e-12 && Math.abs(a[1] - b[1]) < 1e-12 && Math.abs(a[2] - b[2]) < 1e-12;
 
-/** What the diagram draws for a preview (and the draft it came from, for joint types and the tree). */
+/** What the diagram draws for a preview (and the draft it came from, for the tree of links). */
 export function buildModel(preview: EditorPreview, draft: EditorDraft | null): DiagramModel {
   const frames = preview.frames.map((f) => ({ name: f.name, origin: translation(f.matrix) }));
   const origin = new Map(frames.map((f) => [f.name, f.origin]));
   const tree = draftJoints(draft);
-  const byName = new Map(tree.map((j) => [j.name, j]));
 
   const joints: DiagramJoint[] = preview.joints.map((j, i) => {
-    const kind: JointKind = byName.get(j.name)?.type === 'prismatic' ? 'prismatic' : 'revolute';
+    const kind: JointKind = j.type === 'prismatic' ? 'prismatic' : 'revolute';
     return {
       name: j.name,
       index: i + 1,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { EditorDraft } from '../../src/api/messages';
-import { buildSkeleton, reach, transformPoint, type PreviewReply } from '../../src/editor/preview/skeleton';
+import type { EditorDraft, EditorPreview } from '../../src/api/messages';
+import { buildSkeleton, reach, transformPoint } from '../../src/editor/preview/skeleton';
 import { PreviewSync, sweepPose } from '../../src/editor/preview/sync';
 import { customTemplate } from '../../src/editor/table/draft';
 import { EditorSession } from '../../src/editor/table/session';
@@ -9,7 +9,7 @@ import { EditorSession } from '../../src/editor/table/session';
 const at = (x: number, y: number, z: number): number[] => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
 
 /** The backend's reply for `customTemplate()` at home (P6-T6, recorded). */
-function templateReply(): PreviewReply {
+function templateReply(): EditorPreview {
   return {
     frames: [
       { name: 'base', matrix: at(0, 0, 0) },
@@ -18,9 +18,9 @@ function templateReply(): PreviewReply {
       { name: 'link_3', matrix: at(0.35, 0, 0.12) },
     ],
     joints: [
-      { name: 'joint_1', origin: [0, 0, 0.12], axis: [0, 0, 1] },
-      { name: 'joint_2', origin: [0.2, 0, 0.12], axis: [0, 0, 1] },
-      { name: 'joint_3', origin: [0.35, 0, 0.12], axis: [0, 0, 1] },
+      { name: 'joint_1', type: 'revolute', origin: [0, 0, 0.12], axis: [0, 0, 1] },
+      { name: 'joint_2', type: 'revolute', origin: [0.2, 0, 0.12], axis: [0, 0, 1] },
+      { name: 'joint_3', type: 'revolute', origin: [0.35, 0, 0.12], axis: [0, 0, 1] },
     ],
     dh_frames: [
       { name: 'joint_1', matrix: at(0.2, 0, 0.12) },
@@ -80,10 +80,12 @@ describe('the preview stick figure', () => {
         { name: 'l2', matrix: turned },
       ],
       joints: [
-        { name: 'q1', origin: [0, 0, 0.1], axis: [0, 0, 1] },
-        { name: 'q2', origin: [0.3, 0, 0.1], axis: [0, 0, -1] },
+        { name: 'q1', type: 'revolute', origin: [0, 0, 0.1], axis: [0, 0, 1] },
+        { name: 'q2', type: 'prismatic', origin: [0.3, 0, 0.1], axis: [0, 0, -1] },
       ],
+      dh_frames: [],
       problems: [],
+      warnings: [],
     })!;
     expect(s.frames.map((f) => f.label)).toEqual(['base', 'l1', 'l2']);
     expect(s.bones).toHaveLength(3);
@@ -92,7 +94,7 @@ describe('the preview stick figure', () => {
   });
 
   it('has nothing to draw while the draft has problems', () => {
-    expect(buildSkeleton(customTemplate(), { frames: [], joints: [], problems: [{ path: 'x', message: 'y' }] })).toBeNull();
+    expect(buildSkeleton(customTemplate(), { frames: [], joints: [], dh_frames: [], problems: [{ path: 'x', message: 'y' }], warnings: [] })).toBeNull();
     expect(buildSkeleton(customTemplate(), null)).toBeNull();
   });
 

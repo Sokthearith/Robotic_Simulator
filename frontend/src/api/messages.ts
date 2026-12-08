@@ -176,7 +176,8 @@ export interface RobotSummary {
 
 // ---------------------------------------------------------------------------
 // Robot editor REST bodies (Phase 6, docs/PLAN-phase-6.md; ADR-0016..0019).
-// The routes live under /api/editor/ and answer 501 until their tasks land.
+// The routes live under backend/src/robotic_simulator/api/editor/; each type
+// below mirrors the JSON its route builds.
 
 /** A robot file as JSON: the YAML's structure, human units still as strings ("90deg"). */
 export type EditorDraft = Record<string, unknown>;
@@ -187,12 +188,39 @@ export interface EditorProblem {
   message: string;
 }
 
-/** What the editor's preview shows for a draft (frames and joints in the base frame). */
+/** A named frame: a 4x4 transform in the base frame, row-major (16 numbers). */
+export interface EditorFrame {
+  name: string;
+  matrix: number[];
+}
+
+/**
+ * What the editor's preview shows for a draft (`POST /api/editor/preview`),
+ * in the base frame. A draft with problems gets its problems and empty lists.
+ */
 export interface EditorPreview {
-  /** Each link's frame, a 4x4 row-major matrix (16 numbers). */
-  frames: { name: string; matrix: number[] }[];
-  joints: { name: string; origin: Vec3Tuple; axis: Vec3Tuple }[];
+  /** Each link's frame, in the file's link order. */
+  frames: EditorFrame[];
+  /** Each moving joint, in `joint_order`: its type, world origin and unit axis. */
+  joints: { name: string; type: 'revolute' | 'continuous' | 'prismatic'; origin: Vec3Tuple; axis: Vec3Tuple }[];
+  /** Each D-H joint's textbook frame *i*, in D-H row order (empty for a robot without D-H rows). */
+  dh_frames: EditorFrame[];
   problems: EditorProblem[];
+  /** The loader's notes on a draft that loads. */
+  warnings: string[];
+}
+
+/** A robot file as a draft (`GET /api/editor/robots/{name}/draft`): to start from or to edit again. */
+export interface OpenedDraft {
+  name: string;
+  source: 'builtin' | 'user';
+  robot: EditorDraft;
+}
+
+/** A robot as URDF text, and what URDF can't say exactly (the `X-Urdf-Warnings` header). */
+export interface UrdfExport {
+  text: string;
+  warnings: string[];
 }
 
 /** The reply to a URDF import: the robot as a draft, and what didn't carry over. */
@@ -238,7 +266,7 @@ export interface CatalogSettingJson {
 export interface CatalogBoardJson {
   id: string;
   title: string;
-  family: string;
+  family: 'esp32' | 'esp32s3' | 'esp32c3' | 'avr' | 'rp2040' | 'stm32';
   /** The simple Arduino API on it: tested in CI, untested, or not at all (its own firmware build). */
   simple_api: 'tested' | 'untested' | 'no';
   /** The hardware setup can write its sketch. */
@@ -251,7 +279,7 @@ export interface CatalogBoardJson {
   /** Default pins per bus: `{spi: {sck, miso, mosi}, twai: {tx, rx}, mcp2515: {cs}}`. */
   defaults: Record<string, Record<string, number>>;
   doc: string | null;
-  notes: string;
+  notes: string | null;
   pins: BoardPinJson[];
 }
 
@@ -259,7 +287,7 @@ export interface CatalogBoardJson {
 export interface CatalogLinkJson {
   id: string;
   title: string;
-  notes: string;
+  notes: string | null;
 }
 
 /** A way for the board to drive a CAN bus (`twai`, `mcp2515`). */
@@ -270,7 +298,7 @@ export interface CatalogCanBackendJson {
   /** The crystals a module may have (MCP2515); empty when there is none. */
   crystals_hz: number[];
   warning: string | null;
-  notes: string;
+  notes: string | null;
   pin_roles: PinRoleJson[];
 }
 
@@ -294,7 +322,7 @@ export interface CatalogDriverJson {
   variants: { motor: string; encoder: string }[];
   pins: string[];
   settings: CatalogSettingJson[];
-  notes: string;
+  notes: string | null;
   pin_roles: PinRoleJson[];
 }
 

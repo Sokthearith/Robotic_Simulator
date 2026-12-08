@@ -1,8 +1,9 @@
 /**
  * The robot editor's shell (P6-T1, docs/PLAN-phase-6.md Step 1): `/editor.html`
- * opens with three tabs (Robot, Diagram, Hardware),
- * the tabs work with the mouse, the keyboard and the URL hash, axe finds no
- * violation, and the main app links to it. The views themselves are P6-T7, T8
+ * opens with three tabs (Robot, Diagram, Hardware), each showing its view,
+ * the tabs work with the mouse, the keyboard and the URL hash, the page
+ * scrolls (the main app's body doesn't), axe finds no violation, and the main
+ * app links to it. The views themselves are P6-T7, T8
  * and T10's (`editor.spec.ts`, `diagram.spec.ts`, `hardware-setup.spec.ts`).
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -14,11 +15,25 @@ async function axe(page: Page): Promise<void> {
   expect(result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(', ')})`)).toEqual([]);
 }
 
+/**
+ * The page is taller than the window and the mouse wheel scrolls it to its end,
+ * then back. (Script can scroll a body with `overflow: hidden`; a wheel can't.)
+ */
+async function expectPageScrolls(page: Page): Promise<void> {
+  const before = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, window: window.innerHeight }));
+  expect(before.height, 'the view is taller than the window').toBeGreaterThan(before.window);
+  await page.mouse.move(before.window / 2, before.window / 2);
+  await page.mouse.wheel(0, before.height);
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY + window.innerHeight))).toBeGreaterThanOrEqual(before.height - 1);
+  await page.mouse.wheel(0, -before.height);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+}
+
 function tab(page: Page, name: string) {
   return page.getByRole('tab', { name });
 }
 
-test('the robot editor opens with three empty tabs, usable by keyboard, axe clean', async ({ page }) => {
+test('the robot editor opens with its three views in tabs, usable by keyboard, scrolls, axe clean', async ({ page }) => {
   const errors: string[] = [];
   const external: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -46,6 +61,8 @@ test('the robot editor opens with three empty tabs, usable by keyboard, axe clea
   await expect(page.locator('#panel-robot')).toBeHidden();
   // The diagram (P6-T8) draws the draft the table opened at start-up.
   await expect(page.locator('#editor-diagram svg[data-view]')).toHaveCount(3);
+  // It is taller than the window, and the page scrolls to its end.
+  await expectPageScrolls(page);
   await expect(page).toHaveURL(/#diagram$/);
   await tab(page, 'Diagram').press('ArrowRight');
   await expect(tab(page, 'Hardware')).toBeFocused();

@@ -353,20 +353,22 @@ class _Link:
 def _native(program: Path | Sequence[str], channels: int) -> Iterator[_Link]:
     argv = [str(program)] if isinstance(program, (str, Path)) else list(program)
     args = [*argv, "--tcp", "127.0.0.1:0", "--channels", str(channels)]
-    proc = subprocess.Popen(
+    # ``with Popen`` closes the stdin and stdout pipes at the end: left open, their
+    # file objects are garbage-collected with an (unraisable) ResourceWarning.
+    with subprocess.Popen(
         args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
-    )
-    try:
-        assert proc.stdout is not None
-        address = proc.stdout.readline().decode().strip()
-        link = _Link(address)
+    ) as proc:
         try:
-            yield link
+            assert proc.stdout is not None
+            address = proc.stdout.readline().decode().strip()
+            link = _Link(address)
+            try:
+                yield link
+            finally:
+                link.sock.close()
         finally:
-            link.sock.close()
-    finally:
-        proc.terminate()
-        proc.wait(timeout=5)
+            proc.terminate()
+            proc.wait(timeout=5)
 
 
 def measure_native(

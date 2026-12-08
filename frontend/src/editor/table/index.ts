@@ -27,7 +27,7 @@ import {
   Trash2,
 } from 'lucide';
 import type { EditorDraft, EditorPreview, RobotSummary } from '../../api/messages';
-import { RestError, importUrdf, saveRobot } from '../../api/rest';
+import { RestError, fetchUrdf, importUrdf, openDraft, saveRobot } from '../../api/rest';
 import { fetchRobotList } from '../../robots/description';
 import type { EditorState } from '../selection';
 import { askSaveName, confirmDiscard } from './dialogs';
@@ -58,12 +58,11 @@ import {
   type JointFile,
   type JointType,
 } from './draft';
-import { MAX_URDF_BYTES, download, exportUrdf, openDraft } from './files';
+import { MAX_URDF_BYTES, download } from './files';
 import { EditorSession, type DraftOrigin } from './session';
 import { cellHint, cellValue, type Quantity } from './units';
 
 /** What the backend's preview reply carries beyond `EditorPreview` (P6-T6). */
-type PreviewReply = EditorPreview & { warnings?: string[] };
 
 const FIELD_LABEL: Record<Field, string> = {
   theta: 'θ',
@@ -160,7 +159,7 @@ class JointTable {
       if (!this.writing) this.render();
       this.updateHeader();
     });
-    state.preview.subscribe((preview) => this.showProblems(preview as PreviewReply | null));
+    state.preview.subscribe((preview) => this.showProblems(preview));
     state.selection.subscribe((selected) => this.showSelection(selected?.name ?? null, selected?.source !== 'table'));
     window.addEventListener('beforeunload', (event) => {
       if (!this.session.dirty(state.draft.get())) return;
@@ -282,7 +281,7 @@ class JointTable {
     this.addButton.title = moving >= MAX_JOINTS ? `A robot has at most ${MAX_JOINTS} moving joints` : '';
     if (document.activeElement !== this.titleInput) this.titleInput.value = String(draft['title'] ?? '');
     this.showSelection(this.state.selection.get()?.name ?? null, false);
-    this.showProblems(this.state.preview.get() as PreviewReply | null);
+    this.showProblems(this.state.preview.get());
     this.restoreFocus(focus);
   }
 
@@ -504,7 +503,7 @@ class JointTable {
   // -------------------------------------------------------------------------
   // Problems and selection
 
-  private showProblems(preview: PreviewReply | null): void {
+  private showProblems(preview: EditorPreview | null): void {
     for (const input of this.tbody.querySelectorAll<HTMLInputElement>('input[data-field]')) {
       this.markInput(input, this.localErrors.get(input.dataset['key']!) ?? null);
     }
@@ -760,7 +759,7 @@ class JointTable {
     const name = this.session.exportName(this.state.draft.get());
     if (!name) return;
     try {
-      const { text, warnings } = await exportUrdf(name);
+      const { text, warnings } = await fetchUrdf(name);
       download(`${name}.urdf`, text);
       const n = warnings.length;
       this.say(

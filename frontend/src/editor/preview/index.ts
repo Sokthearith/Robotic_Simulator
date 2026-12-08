@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 import { Hand, House, Play } from 'lucide';
-import type { EditorDraft } from '../../api/messages';
+import type { EditorDraft, EditorPreview } from '../../api/messages';
 import { previewDraft } from '../../api/rest';
 import { fmtJoint } from '../../ui/format';
 import { Viewer } from '../../viewer/scene';
@@ -20,7 +20,7 @@ import type { EditorState } from '../selection';
 import { el, icon, uid } from '../table/dom';
 import { homePose, jointDisplay, jointRange, jointSi, movingJoints, type JointFile } from '../table/draft';
 import { SkeletonView, type DrawnInfo } from './draw';
-import { buildSkeleton, reach, type PreviewReply } from './skeleton';
+import { buildSkeleton, reach } from './skeleton';
 import { PreviewSync, sweepPose } from './sync';
 
 type Mode = 'manual' | 'demo';
@@ -87,7 +87,7 @@ class PreviewPane {
     this.wirePicking();
 
     this.sync = new PreviewSync(
-      (draft, q) => previewDraft(draft, q) as Promise<PreviewReply>,
+      (draft, q) => previewDraft(draft, q),
       (reply, request) => this.show(reply, request.draft),
       (err) => this.showNote(`The preview couldn't be updated: ${err instanceof Error ? err.message : String(err)}`),
     );
@@ -172,7 +172,7 @@ class PreviewPane {
     if (draft) this.sync.request(draft, this.q ?? undefined);
   }
 
-  private show(reply: PreviewReply, draft: EditorDraft): void {
+  private show(reply: EditorPreview, draft: EditorDraft): void {
     this.state.preview.set(reply);
     const skeleton = buildSkeleton(draft, reply);
     this.stale = skeleton === null;
