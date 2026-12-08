@@ -220,6 +220,8 @@ function isHostName(host: string): boolean {
 function isIpv6(host: string): boolean {
   const [addr, zone, ...rest] = host.split('%');
   if (rest.length || zone === '' || (zone !== undefined && !/^[A-Za-z0-9_.-]+$/.test(zone))) return false;
+  // Only hex digits, colons and dots: the URL parser alone would take `::1]\` (a backslash ends its host).
+  if (!/^[0-9A-Fa-f:.]+$/.test(addr!)) return false;
   try {
     return new URL(`http://[${addr!}]/`).hostname.startsWith('[');
   } catch {

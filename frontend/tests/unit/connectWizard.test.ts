@@ -1439,6 +1439,8 @@ describe('parseNetAddress', () => {
     ['[fe80::1]:5800', '', { host: 'fe80::1', port: 5800 }],
     ['[fe80::1]:5800', '5800', { host: 'fe80::1', port: 5800 }],
     ['fe80::1%eth0', '', { host: 'fe80::1%eth0', port: 5757 }],
+    ['::', '', { host: '::', port: 5757 }],
+    ['::ffff:1.2.3.4', '', { host: '::ffff:1.2.3.4', port: 5757 }],
     ['my-robot-1.local', '', { host: 'my-robot-1.local', port: 5757 }],
     ['robot.local.', '', { host: 'robot.local.', port: 5757 }],
     ['ROBOT', '', { host: 'ROBOT', port: 5757 }],
@@ -1463,6 +1465,8 @@ describe('parseNetAddress', () => {
     ['a:b', '', /isn't an IPv6 address/],
     ['fe80::1%', '', /isn't an IPv6 address/],
     ['fe80::zz', '', /isn't an IPv6 address/],
+    ['::1]\\', '', /isn't an IPv6 address/],
+    ['::1]:80\\x', '', /isn't an IPv6 address/],
     // Names the backend refuses (api/schemas.py _check_host): refused here, before the notice.
     ['robot_1.local', '', /letters, digits, hyphens/],
     ['a..b', '', /letters, digits, hyphens/],
