@@ -192,3 +192,43 @@ export function restorePlan(
   const unknown = names.filter((n) => n in current && !(n in previous));
   return { gains, unknown, words: appliedWords(previous, names) };
 }
+
+/** Where gains live: one channel of one device (a joint can be remapped; the gains stay with the channel). */
+export function channelKey(device: string, channel: number): string {
+  return `${device}#${channel}`;
+}
+
+/**
+ * The remembered gains still worth keeping: those of a channel that is still
+ * mapped on a connected device (`targets`). A device that went away forgets
+ * them (the backend's client starts again from nothing, and a real board
+ * usually reboots), so the panel must not show or prefill them any more.
+ */
+export function liveChannelKeys(targets: readonly Pick<TuneTarget, 'device' | 'channel'>[]): Set<string> {
+  return new Set(targets.map((t) => channelKey(t.device, t.channel)));
+}
+
+/** Delete every entry whose key isn't live; true when one went. */
+export function forgetStale(map: Map<string, unknown>, live: ReadonlySet<string>): boolean {
+  let changed = false;
+  for (const key of [...map.keys()]) {
+    if (!live.has(key)) {
+      map.delete(key);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** A confirm asked for one joint on one channel: still the same target? (Else Send anyway must not send.) */
+export function sameTarget(
+  pending: { joint: string; device: string; channel: number },
+  target: Pick<TuneTarget, 'joint' | 'device' | 'channel'> | null,
+): boolean {
+  return (
+    target !== null &&
+    target.joint === pending.joint &&
+    target.device === pending.device &&
+    target.channel === pending.channel
+  );
+}

@@ -98,3 +98,23 @@ export function parseSeconds(text: string): SecondsCheck {
   }
   return { ok: true, seconds: v };
 }
+
+/** The recordings route: the only place a Download CSV link may point to. */
+export const RECORDINGS_PATH = '/api/recordings/';
+
+/**
+ * `recording.csv` as a link, only when it is a path of this app's recordings
+ * route on this origin (defence in depth: the backend sends
+ * `/api/recordings/{id}.csv`). Null: don't offer a link.
+ */
+export function safeCsvHref(csv: string, origin: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(csv, origin);
+  } catch {
+    return null;
+  }
+  if (url.origin !== new URL(origin).origin) return null;
+  if (!url.pathname.startsWith(RECORDINGS_PATH) || url.pathname.includes('..')) return null;
+  return `${url.pathname}${url.search}`;
+}
