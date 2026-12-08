@@ -81,9 +81,13 @@ function endEffectors(draft: EditorDraft): EndEffectorFile[] {
   return Array.isArray(list) ? (list as EndEffectorFile[]) : [];
 }
 
-/** Joints that move (not `fixed`): the robot's joint vector, in file order. */
+/**
+ * Joints that move (not `fixed`) on their own: the robot's joint vector, in
+ * file order. A mimic joint (0.2, a gripper's second finger) follows its
+ * leader, so it isn't in the vector (as `RobotModel.joint_order`).
+ */
 export function movingJoints(draft: EditorDraft): JointFile[] {
-  return joints(draft).filter((j) => j.type !== 'fixed');
+  return joints(draft).filter((j) => j.type !== 'fixed' && (j['mimic'] === undefined || j['mimic'] === null));
 }
 
 export function isDh(joint: JointFile): boolean {
@@ -282,9 +286,23 @@ function uniqueName(taken: Set<string>, stem: string, from: number): string {
   }
 }
 
+/** Joints the robot builder generated (its tool flange and gripper fingers, Phase 7): not part of the arm. */
+export function builderJoints(draft: EditorDraft): Set<string> {
+  const block = draft['builder'];
+  const generated = isRecord(block) ? block['generated'] : null;
+  const names = isRecord(generated) ? generated['joints'] : null;
+  return new Set(Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : []);
+}
+
+/** The arm's moving joints: the builder's gripper fingers aren't the end of the chain. */
+function armMoving(draft: EditorDraft): JointFile[] {
+  const generated = builderJoints(draft);
+  return movingJoints(draft).filter((j) => !generated.has(j.name));
+}
+
 /** The chain's tip: the child of the last moving joint, else the base link. */
 function tipLink(draft: EditorDraft): string {
-  const moving = movingJoints(draft);
+  const moving = armMoving(draft);
   const last = moving[moving.length - 1];
   return last ? last.child : String(draft['base_link'] ?? 'base');
 }
@@ -304,7 +322,7 @@ export function addJoint(draft: EditorDraft): EditorDraft {
     const n = movingJoints(draft).length + 1;
     const name = uniqueName(new Set(list.map((j) => j.name)), 'joint_', n);
     const child = uniqueName(new Set(linkList.map((l) => l.name)), 'link_', n);
-    const moving = movingJoints(draft);
+    const moving = armMoving(draft);
     const last = moving[moving.length - 1];
     const useDh = last ? isDh(last) : true;
     const fresh = defaults('revolute');

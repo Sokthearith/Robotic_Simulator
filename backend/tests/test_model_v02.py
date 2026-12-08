@@ -71,7 +71,14 @@ def test_the_served_0_2_model_carries_the_new_fields() -> None:
     json.dumps(data)  # JSON-ready
 
 
-@pytest.mark.parametrize("name", RobotCatalog(ROOT / "robots").builtin_names())
+@pytest.mark.parametrize(
+    "name",
+    [
+        n
+        for n in RobotCatalog(ROOT / "robots").builtin_names()
+        if "robot-description/0.1" in (ROOT / "robots" / f"{n}.yaml").read_text()
+    ],
+)
 def test_every_0_1_robot_is_served_without_0_2_keys(name: str) -> None:
     data = load_robot(ROOT / "robots" / f"{name}.yaml").to_json()
     assert data["schema"] == "robot-description/0.1"

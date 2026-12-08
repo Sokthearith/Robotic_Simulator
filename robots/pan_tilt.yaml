@@ -1,0 +1,87 @@
+# Pan-tilt camera head: an endless pan and a tilt carrying a camera.
+
+# Its tool can only reach a sphere around the tilt axis, so it has one demo path: a circle.
+#
+# Made with the robot builder from v7.4's 'Pan-tilt camera' template
+# (legacy/v7.4 kinematics.js PRESETS, row for row: D-H rows in mm and degrees).
+# The builder wrote the parts (`shape: part`, drawn only) and the capsules that
+# collide; open it in the editor's Builder tab to change it. Z up, metres and
+# radians unless a unit is written.
+schema: robot-description/0.2
+name: pan_tilt
+title: Pan-Tilt Camera Head
+description: Endless pan and a tilt head carrying a camera.
+base_link: base
+mount: {type: floor, height: 0mm}
+materials:
+  build_housing: {color: '#2f5f8f', metalness: 0.35, roughness: 0.4}
+  build_link: {color: '#c8cdd4', metalness: 0.6, roughness: 0.35}
+  build_base: {color: '#3a3f47', metalness: 0.3, roughness: 0.6}
+  build_tool: {color: '#1f2227', metalness: 0.4, roughness: 0.45}
+links:
+- name: base
+  visuals:
+  - {name: build floor plate, shape: part, kind: base_plate, params: {size: [0.0924, 0.0924, 0.0055]}, origin: {xyz: [0.0, 0.0, 0.00275]}, material: build_base}
+  - {name: build Pan housing, shape: part, kind: housing, params: {radius: 0.022, length: 0.033, continuous: true}, origin: {xyz: [0.0, 0.0, 0.0275]}, material: build_housing}
+  collisions:
+  - {name: build floor plate, shape: box, size: [0.0924, 0.0924, 0.0055], origin: {xyz: [0.0, 0.0, 0.00275]}}
+- name: link_1
+  visuals:
+  - {name: build Pan flange, shape: part, kind: flange, params: {radius: 0.0176, length: 0.0044}, origin: {xyz: [0.0, 0.0, -0.0738]}, material: build_link}
+  - {name: build Pan column, shape: part, kind: tube, params: {radius: 0.01452, length: 0.05972}, origin: {xyz: [0.0, 0.0, -0.04174]}, material: build_link}
+  - {name: build Tilt housing, shape: part, kind: housing, params: {radius: 0.0198, length: 0.0297, continuous: false}, origin: {rpy: [90deg, 0, 0]}, material: build_housing}
+  collisions:
+  - {name: build Pan column, shape: capsule, radius: 0.013794, length: 0.032132, origin: {xyz: [0.0, 0.0, -0.04174]}}
+- name: link_2
+  visuals:
+  - {name: build Tilt flange, shape: part, kind: flange, params: {radius: 0.01584, length: 0.00396}, origin: {xyz: [0.0, 0.0, 0.01683], rpy: [0, 0, -90deg]}, material: build_link}
+  collisions:
+  - {name: build Tilt hub, shape: capsule, radius: 0.01089, length: 0, origin: {rpy: [-90deg, 0, -90deg]}}
+- name: tool
+  visuals:
+  - {name: build camera, shape: part, kind: tool, params: {type: camera, radius: 0.01683, length: 0.0402}, origin: {xyz: [0.0, 0.0, 0.0399]}, material: build_tool}
+  collisions:
+  - {name: build camera, shape: capsule, radius: 0.013464, length: 0.013272, origin: {xyz: [0.0, 0.0, 0.0399]}}
+joints:
+- name: pan
+  type: continuous
+  parent: base
+  child: link_1
+  dh: {theta: 0deg, d: 120mm, a: 0mm, alpha: 90deg}
+  limits: {velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Pan}
+- name: tilt
+  type: revolute
+  parent: link_1
+  child: link_2
+  dh: {theta: 90deg, d: 0mm, a: 0mm, alpha: 90deg}
+  limits: {lower: -60deg, upper: 60deg, velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Tilt}
+- name: tool_flange
+  type: fixed
+  parent: link_2
+  child: tool
+  dh: {theta: 0, d: 0, a: 0, alpha: 0}
+end_effectors:
+- name: tcp
+  parent: tool
+  origin:
+    xyz: [0, 0, 60mm]
+  tool: {type: camera, length: 60mm, grip: 0.5}
+ik: {solver: dls, orientation: none}
+collision: {ignore_adjacent: true}
+display:
+  paths:
+    circle:
+      center: [0, 0, 0.12]
+      radius: 0.06
+builder:
+  version: 1
+  template: pantilt
+  base: plate
+  styles: {link: plate, linear: rail}
+  parts: []
+  paint: {}
+  generated:
+    links: [tool]
+    joints: [tool_flange]

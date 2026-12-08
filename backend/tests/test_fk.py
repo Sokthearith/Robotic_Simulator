@@ -160,6 +160,8 @@ def test_scara_equals_v4_fk_on_1000_random_poses() -> None:
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize("model", all_models(), ids=lambda m: m.name)
 def test_matches_the_reference_tree_walk(model: RobotModel) -> None:
+    if model.mimic_joints:
+        pytest.skip("mimic joints: the reference walk has none (test_mimic.py covers them)")
     rng = random.Random(5)
     for _ in range(100):
         q = random_q(model, rng)

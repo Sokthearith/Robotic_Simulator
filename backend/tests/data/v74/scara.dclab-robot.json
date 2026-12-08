@@ -1,0 +1,87 @@
+{
+  "kind": "scara",
+  "name": "4-DOF SCARA",
+  "joints": [
+    {
+      "name": "Base Yaw",
+      "type": "R",
+      "theta": 0,
+      "d": 250,
+      "a": 225,
+      "alpha": 0,
+      "min": -135,
+      "max": 135,
+      "lead": 8
+    },
+    {
+      "name": "Elbow Yaw",
+      "type": "R",
+      "theta": 0,
+      "d": 0,
+      "a": 175,
+      "alpha": 180,
+      "min": -140,
+      "max": 140,
+      "lead": 8
+    },
+    {
+      "name": "Z Stroke",
+      "type": "P",
+      "theta": 0,
+      "d": 0,
+      "a": 0,
+      "alpha": 0,
+      "min": 0,
+      "max": 150,
+      "lead": 8
+    },
+    {
+      "name": "Tool Roll",
+      "type": "R",
+      "theta": 0,
+      "d": 60,
+      "a": 0,
+      "alpha": 0,
+      "min": -180,
+      "max": 180,
+      "lead": 8
+    }
+  ],
+  "lengths": [
+    {
+      "label": "Column height",
+      "joint": 0,
+      "param": "d"
+    },
+    {
+      "label": "Link 1",
+      "joint": 0,
+      "param": "a"
+    },
+    {
+      "label": "Link 2",
+      "joint": 1,
+      "param": "a"
+    },
+    {
+      "label": "Tool length",
+      "joint": 3,
+      "param": "d"
+    }
+  ],
+  "tool": {
+    "type": "vacuum",
+    "length": 40,
+    "open": 0.5
+  },
+  "base": {
+    "type": "pedestal",
+    "mount": "floor",
+    "height": 0
+  },
+  "style": {
+    "housing": "blue",
+    "link": "silver",
+    "finish": "metal"
+  }
+}

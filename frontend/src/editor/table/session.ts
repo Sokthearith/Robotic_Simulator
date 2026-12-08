@@ -9,7 +9,8 @@ export type DraftOrigin =
   | { kind: 'new' } // the editor's own template: nothing saved yet
   | { kind: 'builtin'; name: string } // a robot shipped with the app (a preset)
   | { kind: 'user'; name: string } // one of the user's saved robots
-  | { kind: 'urdf'; file: string }; // imported from a URDF file
+  | { kind: 'urdf'; file: string } // imported from a URDF file
+  | { kind: 'builder'; label: string }; // a robot builder template or import (Phase 7)
 
 export class EditorSession {
   private snapshot: string;
@@ -60,10 +61,26 @@ export class EditorSession {
         return `${this.origin.name} (your robot)`;
       case 'urdf':
         return `imported from ${this.origin.file}, not saved yet`;
+      case 'builder':
+        return `${this.origin.label} from the builder, not saved yet`;
     }
   }
 }
 
 function key(draft: EditorDraft): string {
   return JSON.stringify(draft);
+}
+
+/** What the other views (the builder, Phase 7) may ask of the table, which owns open and save. */
+export type SaveResult = { name: string } | { error: string | null };
+
+export interface TableApi {
+  /** Open a draft as the robot being edited (no guard: call `guard` first). */
+  openDraft(draft: EditorDraft, origin: DraftOrigin, clean?: boolean): void;
+  /** True when nothing unsaved would be lost, or the user agreed to lose it. */
+  guard(what: string): Promise<boolean>;
+  /** Save (asking for a name the first time): the name saved as, or why not (null: cancelled). */
+  save(askName: boolean): Promise<SaveResult>;
+  origin(): DraftOrigin;
+  dirty(): boolean;
 }

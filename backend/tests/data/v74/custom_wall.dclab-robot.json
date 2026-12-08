@@ -1,0 +1,12 @@
+{
+  "kind": "custom",
+  "name": "Wall arm 2",
+  "joints": [
+    { "name": "Swing", "type": "R", "theta": 0, "d": 120, "a": 200, "alpha": 0, "min": -150, "max": 150, "lead": 8 },
+    { "name": "Slide", "type": "P", "theta": 0, "d": 40, "a": 0, "alpha": 0, "min": 0, "max": 120, "lead": 5, "style": { "linear": "telescopic", "housing": "#ff0000" } },
+    { "name": "Spin", "type": "C", "theta": 0, "d": 60, "a": 0, "alpha": 0, "min": 0, "max": 0, "lead": 8 }
+  ],
+  "tool": { "type": "laser", "length": 75, "open": 0.5 },
+  "base": { "type": "plate", "mount": "wall", "height": 650 },
+  "style": { "housing": "orange", "link": "black", "finish": "matte" }
+}

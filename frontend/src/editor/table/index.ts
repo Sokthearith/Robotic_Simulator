@@ -58,8 +58,8 @@ import {
   type JointFile,
   type JointType,
 } from './draft';
-import { MAX_URDF_BYTES, download } from './files';
-import { EditorSession, type DraftOrigin } from './session';
+import { URDF_PICK_HINT, base64, download, sortUrdfPick } from './files';
+import { EditorSession, type DraftOrigin, type SaveResult, type TableApi } from './session';
 import { cellHint, cellValue, type Quantity } from './units';
 
 /** What the backend's preview reply carries beyond `EditorPreview` (P6-T6). */
@@ -92,6 +92,7 @@ const CLEAN_CHIP: Record<DraftOrigin['kind'], string> = {
   builtin: 'Built-in, unchanged',
   user: 'Saved',
   urdf: 'Imported',
+  builder: 'Not saved yet',
 };
 
 const unitOf = (kind: Quantity): string => (kind === 'angle' ? '°' : 'mm');
@@ -111,11 +112,13 @@ declare global {
   }
 }
 
-export function mount(root: HTMLElement, state: EditorState): void {
-  new JointTable(root, state);
+export type { SaveResult, TableApi } from './session';
+
+export function mount(root: HTMLElement, state: EditorState): TableApi {
+  return new JointTable(root, state);
 }
 
-class JointTable {
+class JointTable implements TableApi {
   private readonly session: EditorSession;
   private robots: RobotSummary[] = [];
   /** Set while the table itself writes the draft from a cell, so it doesn't redraw under the cursor. */
@@ -141,7 +144,8 @@ class JointTable {
   private readonly exportHint = el('p', { class: 'ed-hint', id: uid('ed-export-hint') });
   private readonly fileInput = el('input', {
     type: 'file',
-    accept: '.urdf,.xml,application/xml,text/xml',
+    accept: '.urdf,.xml,application/xml,text/xml,.stl,.obj,.glb',
+    multiple: true,
     class: 'ed-sr',
     tabindex: -1,
     'aria-hidden': 'true',
@@ -184,7 +188,7 @@ class JointTable {
   private build(): void {
     const saveButton = el('button', { type: 'button', class: 'ed-btn ed-btn-primary' }, icon(Save), 'Save');
     const saveAsButton = el('button', { type: 'button', class: 'ed-btn' }, icon(SaveAll), 'Save as…');
-    const importButton = el('button', { type: 'button', class: 'ed-btn' }, icon(FileUp), 'Import URDF…');
+    const importButton = el('button', { type: 'button', class: 'ed-btn', title: URDF_PICK_HINT }, icon(FileUp), 'Import URDF…');
     saveButton.addEventListener('click', () => void this.save(false));
     saveAsButton.addEventListener('click', () => void this.save(true));
     importButton.addEventListener('click', () => void this.pickUrdf());
@@ -646,15 +650,17 @@ class JointTable {
   private syncPicker(): void {
     const origin = this.session.origin;
     const value =
-      origin.kind === 'new' ? 'new:custom' : origin.kind === 'urdf' ? 'urdf' : `${origin.kind}:${origin.name}`;
+      origin.kind === 'new' ? 'new:custom' : 'name' in origin ? `${origin.kind}:${origin.name}` : origin.kind;
     this.picker.querySelector('option[value="urdf"]')?.remove();
+    this.picker.querySelector('option[value="builder"]')?.remove();
     if (origin.kind === 'urdf') this.picker.prepend(el('option', { value: 'urdf' }, `Imported: ${origin.file}`));
+    if (origin.kind === 'builder') this.picker.prepend(el('option', { value: 'builder' }, `Builder: ${origin.label}`));
     if ([...this.picker.options].some((o) => o.value === value)) this.picker.value = value;
   }
 
   private async pick(): Promise<void> {
     const value = this.picker.value;
-    if (value === 'urdf') return;
+    if (value === 'urdf' || value === 'builder') return;
     if (value === 'new:custom') {
       if (!(await this.guard('Starting a new robot'))) return this.syncPicker();
       this.openDraft(customTemplate(), { kind: 'new' });
@@ -676,7 +682,15 @@ class JointTable {
     }
   }
 
-  private openDraft(draft: EditorDraft, origin: DraftOrigin, clean = true): void {
+  origin(): DraftOrigin {
+    return this.session.origin;
+  }
+
+  dirty(): boolean {
+    return this.session.dirty(this.state.draft.get());
+  }
+
+  openDraft(draft: EditorDraft, origin: DraftOrigin, clean = true): void {
     this.session.open(draft, origin, clean);
     this.state.selection.set(null);
     this.state.draft.set(draft);
@@ -692,13 +706,13 @@ class JointTable {
   }
 
   /** True when nothing unsaved would be lost, or the user agreed to lose it. */
-  private async guard(what: string): Promise<boolean> {
+  async guard(what: string): Promise<boolean> {
     return !this.session.dirty(this.state.draft.get()) || confirmDiscard(what);
   }
 
-  private async save(askName: boolean): Promise<void> {
+  async save(askName: boolean): Promise<SaveResult> {
     const draft = this.state.draft.get();
-    if (!draft) return;
+    if (!draft) return { error: null };
     let name = askName ? null : this.session.saveTarget(draft);
     if (name === null) {
       const builtin = new Set(this.robots.filter((r) => r.source === 'builtin').map((r) => r.name));
@@ -707,14 +721,14 @@ class JointTable {
       const suggested =
         !current || builtin.has(current) ? copyName(current || 'my_robot', new Set([...builtin, ...mine])) : current;
       name = await askSaveName({ suggested, builtin, mine });
-      if (name === null) return;
+      if (name === null) return { error: null };
     }
     const named: EditorDraft = { ...draft, name };
     try {
       await saveRobot(name, named);
     } catch (err) {
       this.say('error', `Not saved: ${message(err)}`);
-      return;
+      return { error: message(err) };
     }
     this.session.saved(named, name);
     this.state.draft.set(named);
@@ -726,6 +740,7 @@ class JointTable {
       `Saved as ${name}. `,
       el('a', { href: `/?robot=${encodeURIComponent(name)}`, class: 'ed-link' }, 'Open it in the simulator'),
     );
+    return { name };
   }
 
   private async pickUrdf(): Promise<void> {
@@ -735,14 +750,17 @@ class JointTable {
   }
 
   private async importPicked(): Promise<void> {
-    const file = this.fileInput.files?.[0];
-    if (!file) return;
-    if (file.size > MAX_URDF_BYTES) {
-      this.say('error', `${file.name} is larger than 2 MB: the editor reads URDF files up to 2 MB.`);
+    const files = [...(this.fileInput.files ?? [])];
+    if (!files.length) return;
+    const pick = sortUrdfPick(files);
+    if (typeof pick === 'string') {
+      this.say('error', pick);
       return;
     }
+    const file = pick.urdf;
     try {
-      const result = await importUrdf(await file.text());
+      const meshes = Object.fromEntries(await Promise.all(pick.meshes.map(async (m) => [m.name, await base64(m)] as const)));
+      const result = await importUrdf(await file.text(), meshes);
       this.openDraft(result.robot, { kind: 'urdf', file: file.name }, false);
       const n = result.warnings.length;
       this.say(

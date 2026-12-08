@@ -1,0 +1,126 @@
+# Desktop 3-axis arm with a fixed pen holder (the pen points down).
+#
+# Made with the robot builder from v7.4's 'Desktop 3-axis' template
+# (legacy/v7.4 kinematics.js PRESETS, row for row: D-H rows in mm and degrees).
+# The builder wrote the parts (`shape: part`, drawn only) and the capsules that
+# collide; open it in the editor's Builder tab to change it. Z up, metres and
+# radians unless a unit is written.
+schema: robot-description/0.2
+name: desktop_3axis
+title: Desktop 3-Axis Arm
+description: Small 3-axis desktop arm with a pen holder.
+base_link: base
+mount: {type: floor, height: 0mm}
+materials:
+  build_housing: {color: '#2f5f8f', metalness: 0.35, roughness: 0.4}
+  build_link: {color: '#c8cdd4', metalness: 0.6, roughness: 0.35}
+  build_base: {color: '#3a3f47', metalness: 0.3, roughness: 0.6}
+  build_tool: {color: '#1f2227', metalness: 0.4, roughness: 0.45}
+links:
+- name: base
+  visuals:
+  - {name: build floor plate, shape: part, kind: base_plate, params: {size: [0.105506, 0.105506, 0.00628]}, origin: {xyz: [0.0, 0.0, 0.00314]}, material: build_base}
+  - {name: build Base housing, shape: part, kind: housing, params: {radius: 0.025121, length: 0.037681, continuous: false}, origin: {xyz: [0.0, 0.0, 0.031401]}, material: build_housing}
+  collisions:
+  - {name: build floor plate, shape: box, size: [0.105506, 0.105506, 0.00628], origin: {xyz: [0.0, 0.0, 0.00314]}}
+- name: link_1
+  visuals:
+  - {name: build Base flange, shape: part, kind: flange, params: {radius: 0.020096, length: 0.005024}, origin: {xyz: [0.0, 0.0, -0.047247]}, material: build_link}
+  - {name: build Base column, shape: part, kind: tube, params: {radius: 0.01658, length: 0.03117}, origin: {xyz: [0.0, 0.0, -0.02915]}, material: build_link}
+  - {name: build Shoulder housing, shape: part, kind: housing, params: {radius: 0.022608, length: 0.033913, continuous: false}, origin: {rpy: [90deg, 0, 0]}, material: build_housing}
+  collisions:
+  - {name: build Base column, shape: capsule, radius: 0.015585, length: 0.0, origin: {xyz: [0.0, 0.0, -0.02915]}}
+- name: link_2
+  visuals:
+  - {name: build Shoulder flange, shape: part, kind: flange, params: {radius: 0.018087, length: 0.004522}, origin: {xyz: [0.0, 0.0, 0.019217], rpy: [0, 0, -90deg]}, material: build_link}
+  - {name: build Shoulder link, shape: part, kind: plate, params: {size: [0.022608, 0.040193, 0.170096]}, origin: {xyz: [0.075, 0.0, 0.0], rpy: [-180deg, -90deg, 0]}, material: build_link}
+  - {name: build Elbow housing, shape: part, kind: housing, params: {radius: 0.020096, length: 0.030145, continuous: false}, origin: {xyz: [0.15, 0.0, 0.0]}, material: build_housing}
+  collisions:
+  - {name: build Shoulder link, shape: capsule, radius: 0.014176, length: 0.121649, origin: {xyz: [0.075, 0.0, 0.0], rpy: [-180deg, -90deg, 0]}}
+- name: link_3
+  visuals:
+  - {name: build Elbow flange, shape: part, kind: flange, params: {radius: 0.016077, length: 0.004019}, origin: {xyz: [0.0, 0.0, 0.017082], rpy: [0, 0, 90deg]}, material: build_link}
+  - {name: build Elbow link, shape: part, kind: plate, params: {size: [0.020096, 0.035169, 0.177584]}, origin: {xyz: [0.08, 0.0, 0.0], rpy: [180deg, -90deg, 0]}, material: build_link}
+  - {name: build Tool mount bracket, shape: part, kind: plate, params: {size: [0.028135, 0.028135, 0.021101]}, origin: {xyz: [0.16, 0.0, 0.0]}, material: build_housing}
+  collisions:
+  - {name: build Elbow link, shape: capsule, radius: 0.0126, length: 0.134799, origin: {xyz: [0.08, 0.0, 0.0], rpy: [180deg, -90deg, 0]}}
+- name: link_4
+  visuals:
+  - {name: build Tool mount link, shape: part, kind: plate, params: {size: [0.017584, 0.035169, 0.047584]}, origin: {xyz: [0.015, 0.0, 0.0], rpy: [-180deg, -90deg, 0]}, material: build_link}
+  collisions:
+  - {name: build Tool mount link, shape: capsule, radius: 0.011025, length: 0.007949, origin: {xyz: [0.015, 0.0, 0.0], rpy: [-180deg, -90deg, 0]}}
+- name: tool
+  visuals:
+  - {name: build pen / marker, shape: part, kind: tool, params: {type: pen, radius: 0.014947, length: 0.09}, origin: {xyz: [0.0, 0.0, 0.045]}, material: build_tool}
+  collisions:
+  - {name: build pen / marker, shape: capsule, radius: 0.011957, length: 0.066085, origin: {xyz: [0.0, 0.0, 0.045]}}
+joints:
+- name: base
+  type: revolute
+  parent: base
+  child: link_1
+  dh: {theta: 0deg, d: 100mm, a: 0mm, alpha: 90deg}
+  limits: {lower: -150deg, upper: 150deg, velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Base}
+- name: shoulder
+  type: revolute
+  parent: link_1
+  child: link_2
+  dh: {theta: 90deg, d: 0mm, a: 150mm, alpha: 0deg}
+  limits: {lower: -20deg, upper: 120deg, velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Shoulder}
+- name: elbow
+  type: revolute
+  parent: link_2
+  child: link_3
+  dh: {theta: -90deg, d: 0mm, a: 160mm, alpha: 0deg}
+  limits: {lower: -120deg, upper: 60deg, velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Elbow}
+- name: tool_mount
+  type: fixed
+  parent: link_3
+  child: link_4
+  dh: {theta: 0deg, d: 0mm, a: 30mm, alpha: 90deg}
+  display: {label: Tool mount}
+- name: tool_flange
+  type: fixed
+  parent: link_4
+  child: tool
+  dh: {theta: 0, d: 0, a: 0, alpha: 0}
+end_effectors:
+- name: tcp
+  parent: tool
+  origin:
+    xyz: [0, 0, 90mm]
+  tool: {type: pen, length: 90mm, grip: 0.5}
+ik: {solver: dls, orientation: none}
+collision: {ignore_adjacent: true}
+display:
+  target_range:
+    x: [0.05, 0.2]
+    y: [-0.15, 0.15]
+    z: [0.03, 0.16]
+  default_target: [0.13, 0, 0.11]
+  paths:
+    lissajous:
+      center: [0.13, 0, 0.11]
+      amplitude: [0.04, 0.06, 0.03]
+      frequency: [1, 2, 3]
+    circle:
+      center: [0.13, 0, 0.11]
+      radius: 0.05
+    box:
+      a: [0.12, -0.06]
+      b: [0.12, 0.06]
+      z_high: 0.14
+      z_low: 0.07
+builder:
+  version: 1
+  template: desktop
+  base: plate
+  styles: {link: plate, linear: rail}
+  parts: []
+  paint: {}
+  generated:
+    links: [tool]
+    joints: [tool_flange]

@@ -1,14 +1,12 @@
 /**
- * The robot builder, the editor's start view (Phase 7, ADR-0023).
+ * The robot builder, the editor's start view (Phase 7, ADR-0023; ✅ P7-T13).
  *
- * P7-T1 builds the hook only: until the builder shell lands (P7-T13,
- * `builder/shell.ts`), the editor opens on the Robot tab exactly as before.
- * The shell is picked up **when its file exists** (Vite's `import.meta.glob`),
- * so no later task edits this file or `editor/main.ts`:
+ * The shell is picked up because its file exists (Vite's `import.meta.glob`,
+ * the P7-T1 hook): `BUILDER_READY` is true, so `editor/main.ts` adds a
+ * *Builder* tab (`#tab-builder`, `#panel-builder`, mount point
+ * `#editor-builder`) before the others and opens it first (without a `#tab`
+ * in the URL).
  *
- * - `BUILDER_READY` turns true; `editor/main.ts` then adds a *Builder* tab
- *   (`#tab-builder`, `#panel-builder`, mount point `#editor-builder`) before
- *   the others and opens it first (without a `#tab` in the URL).
  * - **The contract:** `shell.ts` exports `mount(host, ctx: BuilderContext)`.
  *   The draft is the shared `EditorState`'s (an immutable robot-file JSON,
  *   `table/draft.ts`), so the D-H table, the diagram and the hardware tab
@@ -17,6 +15,7 @@
  *   `saveTryDraft`): the browser computes no kinematics (ADR-0001).
  */
 import type { EditorState } from '../selection';
+import type { TableApi } from '../table';
 
 /** The editor's tab names (`#tab-<name>`). */
 export type EditorTab = 'builder' | 'robot' | 'diagram' | 'hardware';
@@ -25,6 +24,12 @@ export interface BuilderContext {
   state: EditorState;
   /** Switch tab, e.g. to the D-H table (`'robot'`) after a build step. */
   showTab(tab: EditorTab): void;
+  /** Call `listener` with the tab shown, now and on every switch. */
+  onTab(listener: (tab: EditorTab) => void): void;
+  /** Open and save go through the Robot tab's table, which owns the session (unsaved changes, names). */
+  table: TableApi;
+  /** The 3D preview's card (`#editor-preview`): the builder shows it beside its build list. */
+  preview: HTMLElement;
 }
 
 export interface BuilderShellModule {

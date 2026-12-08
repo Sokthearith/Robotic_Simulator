@@ -81,7 +81,7 @@ test('build a robot from D-H rows, see it follow each edit, save it, move it by 
     if (!['localhost', '127.0.0.1'].includes(new URL(req.url()).hostname)) external.push(req.url());
   });
 
-  await page.goto('/editor.html');
+  await page.goto('/editor.html#robot'); // the Builder is the start view (builder.spec.ts)
   // The editor opens on its custom preset: three revolute joints in D-H rows, drawn in 3D.
   await expect(page.locator('#ed-start-from')).toHaveValue('new:custom');
   await expect(rows(page)).toHaveCount(3);
@@ -209,7 +209,7 @@ test('build a robot from D-H rows, see it follow each edit, save it, move it by 
 test('import a URDF fixture, keep or discard unsaved changes, light theme axe clean', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/editor.html?theme=light');
+  await page.goto('/editor.html?theme=light#robot');
   await expect(rows(page)).toHaveCount(3);
 
   // Import URDF: the file picker, then the robot as an unsaved draft and what didn't carry over.

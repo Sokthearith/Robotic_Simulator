@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { ZUP_TO_YUP } from '../../viewer/buildRobot';
 import { createFrameTriad } from '../../viewer/scene';
+import { ROUND_KINDS, type PreviewPart } from './parts';
 import type { Skeleton, Vec3 } from './skeleton';
 
 const UP = new THREE.Vector3(0, 1, 0); // three.js cylinders and boxes run along their local Y
@@ -26,12 +27,22 @@ export interface DrawnInfo {
   bones: number;
   frames: string[];
   tools: Vec3[];
+  /** The builder's parts drawn (Phase 7): kind per part. */
+  parts: string[];
 }
 
 export class SkeletonView {
   /** The Z-up root; add it to the scene. */
   readonly root = new THREE.Group();
   private readonly content = new THREE.Group();
+  /** The builder's parts (Phase 7), drawn as simple solids around the stick figure. */
+  private readonly partsGroup = new THREE.Group();
+  private readonly partMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly partGeometry = {
+    round: new THREE.CylinderGeometry(1, 1, 1, 32),
+    box: new THREE.BoxGeometry(1, 1, 1),
+  };
+  private drawnParts: PreviewPart[] = [];
   private readonly geometry = {
     rod: new THREE.CylinderGeometry(1, 1, 1, 14),
     disc: new THREE.CylinderGeometry(0.022, 0.022, 0.05, 28),
@@ -61,6 +72,8 @@ export class SkeletonView {
     this.root.name = 'editor preview';
     this.root.rotation.copy(ZUP_TO_YUP);
     this.root.add(this.content);
+    this.partsGroup.name = 'builder parts';
+    this.root.add(this.partsGroup);
     const base = new THREE.Mesh(this.geometry.base, this.material.base);
     base.rotation.x = Math.PI / 2; // its axis along the model's Z
     base.position.z = 0.006;
@@ -105,6 +118,47 @@ export class SkeletonView {
     }
   }
 
+  /**
+   * Draw the builder's parts (or none): a cylinder along local z for round
+   * kinds, a box for the others, in each part's material colour.
+   */
+  drawParts(parts: readonly PreviewPart[]): void {
+    this.partsGroup.clear();
+    this.drawnParts = [...parts];
+    for (const part of parts) {
+      const round = ROUND_KINDS.has(part.kind);
+      const mesh = new THREE.Mesh(round ? this.partGeometry.round : this.partGeometry.box, this.partMaterial(part.color));
+      const pose = new THREE.Matrix4().fromArray(part.matrix).transpose(); // row-major -> column-major
+      const shape = new THREE.Matrix4();
+      if (round) {
+        // three.js cylinders run along their local Y: turn Y onto the part's z, then scale.
+        shape.makeRotationX(Math.PI / 2).multiply(new THREE.Matrix4().makeScale(part.radius, part.length, part.radius));
+      } else {
+        shape.makeScale(...part.size);
+      }
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(pose.multiply(shape));
+      mesh.name = `part ${part.name}`;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.partsGroup.add(mesh);
+    }
+  }
+
+  /** Show or hide the parts (the stick figure stays). */
+  showParts(on: boolean): void {
+    this.partsGroup.visible = on;
+  }
+
+  private partMaterial(color: string): THREE.MeshStandardMaterial {
+    let material = this.partMaterials.get(color);
+    if (!material) {
+      material = new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.5 });
+      this.partMaterials.set(color, material);
+    }
+    return material;
+  }
+
   /** Highlight a joint (or none). */
   select(name: string | null): void {
     this.selected = name;
@@ -124,6 +178,7 @@ export class SkeletonView {
       bones: s?.bones.length ?? 0,
       frames: (s?.frames ?? []).map((f) => f.label),
       tools: (s?.tools ?? []).map((t) => t.position),
+      parts: this.drawnParts.map((p) => p.kind),
     };
   }
 
@@ -155,7 +210,7 @@ export class SkeletonView {
   }
 
   private setDim(dim: boolean): void {
-    for (const m of [this.material.bone, this.material.joint, this.material.selected]) {
+    for (const m of [this.material.bone, this.material.joint, this.material.selected, ...this.partMaterials.values()]) {
       m.transparent = dim;
       m.opacity = dim ? 0.3 : 1;
     }

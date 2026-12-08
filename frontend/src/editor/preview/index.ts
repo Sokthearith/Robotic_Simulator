@@ -11,7 +11,7 @@
  * same reply) and draws it. Clicking a joint selects it in `state.selection`.
  */
 import * as THREE from 'three';
-import { Hand, House, Play } from 'lucide';
+import { Box, Hand, House, Play } from 'lucide';
 import type { EditorDraft, EditorPreview } from '../../api/messages';
 import { previewDraft } from '../../api/rest';
 import { fmtJoint } from '../../ui/format';
@@ -20,6 +20,7 @@ import type { EditorState } from '../selection';
 import { el, icon, uid } from '../table/dom';
 import { homePose, jointDisplay, jointRange, jointSi, movingJoints, type JointFile } from '../table/draft';
 import { SkeletonView, type DrawnInfo } from './draw';
+import { buildParts } from './parts';
 import { buildSkeleton, reach } from './skeleton';
 import { PreviewSync, sweepPose } from './sync';
 
@@ -128,8 +129,19 @@ class PreviewPane {
       this.updateSliders();
       this.request();
     });
+    const parts = el(
+      'button',
+      { type: 'button', class: 'ed-btn ed-btn-small', 'aria-pressed': 'true', title: "Show the builder's parts around the joints and frames" },
+      icon(Box, 14),
+      'Parts',
+    );
+    parts.addEventListener('click', () => {
+      const on = parts.getAttribute('aria-pressed') !== 'true';
+      parts.setAttribute('aria-pressed', String(on));
+      this.view.showParts(on);
+    });
     this.root.replaceChildren(
-      el('div', { class: 'ed-head' }, el('h2', { class: 'section-title' }, '3D preview'), el('div', { class: 'ed-head-tools' }, segs, home)),
+      el('div', { class: 'ed-head' }, el('h2', { class: 'section-title' }, '3D preview'), el('div', { class: 'ed-head-tools' }, segs, parts, home)),
       el('div', { class: 'ed-canvas-wrap' }, this.canvas, this.note),
       this.summary,
       el(
@@ -177,6 +189,7 @@ class PreviewPane {
     const skeleton = buildSkeleton(draft, reply);
     this.stale = skeleton === null;
     this.view.draw(skeleton);
+    if (skeleton) this.view.drawParts(buildParts(draft, reply));
     this.view.select(this.state.selection.get()?.name ?? null);
     if (skeleton === null) {
       this.showNote('The robot has problems (see the table), so the preview shows its last good shape.');

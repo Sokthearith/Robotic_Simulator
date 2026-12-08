@@ -1,0 +1,157 @@
+# Cylindrical robot: a rotating column with a lift and a radial reach axis.
+#
+# Made with the robot builder from v7.4's 'Cylindrical' template
+# (legacy/v7.4 kinematics.js PRESETS, row for row: D-H rows in mm and degrees).
+# The builder wrote the parts (`shape: part`, drawn only) and the capsules that
+# collide; open it in the editor's Builder tab to change it. Z up, metres and
+# radians unless a unit is written.
+schema: robot-description/0.2
+name: cylindrical
+title: Cylindrical Robot
+description: Rotating column with a lift and a radial reach axis.
+base_link: base
+mount: {type: floor, height: 0mm}
+materials:
+  build_housing: {color: '#2f5f8f', metalness: 0.35, roughness: 0.4}
+  build_link: {color: '#c8cdd4', metalness: 0.6, roughness: 0.35}
+  build_base: {color: '#3a3f47', metalness: 0.3, roughness: 0.6}
+  build_tool: {color: '#1f2227', metalness: 0.4, roughness: 0.45}
+links:
+- name: base
+  visuals:
+  - {name: build pedestal, shape: part, kind: pedestal, params: {radius: 0.034593, length: 0.039535}, origin: {xyz: [0.0, 0.0, 0.019768]}, material: build_base}
+  - {name: build Base Yaw housing, shape: part, kind: housing, params: {radius: 0.02471, length: 0.037064, continuous: false}, origin: {xyz: [0.0, 0.0, 0.064245]}, material: build_housing}
+  collisions:
+  - {name: build pedestal, shape: cylinder, radius: 0.034593, length: 0.039535, origin: {xyz: [0.0, 0.0, 0.019768]}}
+- name: link_1
+  visuals:
+  - {name: build Base Yaw flange, shape: part, kind: flange, params: {radius: 0.019768, length: 0.004942}, origin: {xyz: [0.0, 0.0, -0.064752]}, material: build_link}
+  - {name: build Base Yaw column, shape: part, kind: tube, params: {radius: 0.016308, length: 0.062281}, origin: {xyz: [0.0, 0.0, -0.031141]}, material: build_link}
+  - {name: build Lift rail, shape: part, kind: rail, params: {size: [0.017791, 0.017791, 0.353373]}, origin: {xyz: [0.0, 0.0, 0.27]}, material: build_link}
+  collisions:
+  - {name: build Base Yaw column, shape: capsule, radius: 0.015493, length: 0.031296, origin: {xyz: [0.0, 0.0, -0.031141]}}
+  - {name: build Lift rail, shape: capsule, radius: 0.008895, length: 0.335582, origin: {xyz: [0.0, 0.0, 0.27]}}
+- name: link_2
+  visuals:
+  - {name: build Lift carriage, shape: part, kind: carriage, params: {size: [0.040029, 0.040029, 0.035582]}, material: build_housing}
+  - {name: build Reach rail, shape: part, kind: rail, params: {size: [0.015814, 0.015814, 0.347442]}, origin: {xyz: [0.0, -0.3, 0.0], rpy: [90deg, 0, 0]}, material: build_link}
+  collisions:
+  - {name: build Lift carriage, shape: capsule, radius: 0.017791, length: 0.0, origin: {rpy: [0, 0, -90deg]}}
+  - {name: build Reach rail, shape: capsule, radius: 0.007907, length: 0.331628, origin: {xyz: [0.0, -0.3, 0.0], rpy: [90deg, 0, 0]}}
+- name: link_3
+  visuals:
+  - {name: build Reach carriage, shape: part, kind: carriage, params: {size: [0.035582, 0.035582, 0.031628]}, material: build_housing}
+  - {name: build Wrist Roll housing, shape: part, kind: housing, params: {radius: 0.017297, length: 0.025945, continuous: true}, origin: {rpy: [90deg, 0, 0]}, material: build_housing}
+  collisions:
+  - {name: build Reach carriage, shape: capsule, radius: 0.015814, length: 0.0}
+- name: link_4
+  visuals:
+  - {name: build Wrist Roll flange, shape: part, kind: flange, params: {radius: 0.013837, length: 0.003459}, origin: {xyz: [0.0, 0.0, -0.025298]}, material: build_link}
+  - {name: build Wrist Roll column, shape: part, kind: tube, params: {radius: 0.011416, length: 0.023568}, origin: {xyz: [0.0, 0.0, -0.011784]}, material: build_link}
+  collisions:
+  - {name: build Wrist Roll column, shape: capsule, radius: 0.010845, length: 0.001878, origin: {xyz: [0.0, 0.0, -0.011784]}}
+- name: tool
+  visuals:
+  - {name: build parallel gripper, shape: part, kind: tool, params: {type: gripper2, radius: 0.014702, length: 0.0605}, origin: {xyz: [0.0, 0.0, 0.03025]}, material: build_tool}
+  collisions:
+  - {name: build parallel gripper, shape: capsule, radius: 0.011762, length: 0.036977, origin: {xyz: [0.0, 0.0, 0.03025]}}
+- name: finger_1
+  visuals:
+  - {name: build finger, shape: part, kind: plate, params: {size: [0.003676, 0.010292, 0.0495]}, origin: {xyz: [0.0, 0.0, 0.02475]}, material: build_tool}
+  collisions:
+  - {name: build finger, shape: capsule, radius: 0.001764, length: 0.045971, origin: {xyz: [0.0, 0.0, 0.02475]}}
+- name: finger_2
+  visuals:
+  - {name: build finger, shape: part, kind: plate, params: {size: [0.003676, 0.010292, 0.0495]}, origin: {xyz: [0.0, 0.0, 0.02475]}, material: build_tool}
+  collisions:
+  - {name: build finger, shape: capsule, radius: 0.001764, length: 0.045971, origin: {xyz: [0.0, 0.0, 0.02475]}}
+joints:
+- name: base_yaw
+  type: revolute
+  parent: base
+  child: link_1
+  dh: {theta: 0deg, d: 150mm, a: 0mm, alpha: 0deg}
+  limits: {lower: -170deg, upper: 170deg, velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Base Yaw}
+- name: lift
+  type: prismatic
+  parent: link_1
+  child: link_2
+  dh: {theta: 90deg, d: 120mm, a: 0mm, alpha: 90deg}
+  limits: {lower: 0mm, upper: 300mm, velocity: 100mm/s, acceleration: 400mm/s^2}
+  display: {label: Lift}
+- name: reach
+  type: prismatic
+  parent: link_2
+  child: link_3
+  dh: {theta: 0deg, d: 150mm, a: 0mm, alpha: 90deg}
+  limits: {lower: 0mm, upper: 300mm, velocity: 100mm/s, acceleration: 400mm/s^2}
+  display: {label: Reach}
+- name: wrist_roll
+  type: continuous
+  parent: link_3
+  child: link_4
+  dh: {theta: 0deg, d: 40mm, a: 0mm, alpha: 0deg}
+  limits: {velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Wrist Roll}
+- name: tool_flange
+  type: fixed
+  parent: link_4
+  child: tool
+  dh: {theta: 0, d: 0, a: 0, alpha: 0}
+- name: finger_1_joint
+  type: prismatic
+  parent: tool
+  child: finger_1
+  origin:
+    xyz: [0.012, 0.0, 0.0605]
+  axis: [1, 0, 0]
+  limits: {lower: 0mm, upper: 25mm, velocity: 50mm/s, acceleration: 200mm/s^2}
+- name: finger_2_joint
+  type: prismatic
+  parent: tool
+  child: finger_2
+  origin:
+    xyz: [-0.012, 0.0, 0.0605]
+    rpy: [0, 0, 180deg]
+  axis: [1, 0, 0]
+  limits: {lower: 0mm, upper: 25mm, velocity: 50mm/s, acceleration: 200mm/s^2}
+  mimic: {joint: finger_1_joint, multiplier: 1, offset: 0}
+end_effectors:
+- name: tcp
+  parent: tool
+  origin:
+    xyz: [0, 0, 110mm]
+  tool: {type: gripper2, length: 110mm, grip: 0.5}
+ik: {solver: dls, orientation: none}
+collision: {ignore_adjacent: true}
+home: {finger_1_joint: 12.5mm}
+display:
+  target_range:
+    x: [-0.45, 0.45]
+    y: [-0.45, 0.45]
+    z: [0.12, 0.42]
+  default_target: [0.3, 0, 0.27]
+  paths:
+    lissajous:
+      center: [0.3, 0, 0.27]
+      amplitude: [0.08, 0.15, 0.1]
+      frequency: [1, 2, 3]
+    circle:
+      center: [0.3, 0, 0.25]
+      radius: 0.1
+    box:
+      a: [0.3, -0.15]
+      b: [0.3, 0.15]
+      z_high: 0.35
+      z_low: 0.15
+builder:
+  version: 1
+  template: cylindrical
+  base: pedestal
+  styles: {link: plate, linear: rail}
+  parts: []
+  paint: {}
+  generated:
+    links: [tool, finger_1, finger_2]
+    joints: [tool_flange, finger_1_joint, finger_2_joint]

@@ -18,6 +18,12 @@ catalog. Rules (docs/ROBOT_DESCRIPTION.md §13):
   never leave the folder;
 - a user file that doesn't load is listed with its problems, like a broken
   built-in one: it never stops the app.
+
+**Drafts** (``source: "draft"``, Phase 7, ADR-0023): the robot builder's *Try
+in the simulator* saves ``<user folder>/robots/<name>.draft``. A draft is
+listed and loaded as the robot ``<name>.draft`` (so the main app opens
+``/?robot=<name>.draft``) with " (draft)" after its title; it never hides or
+replaces a robot of the same name.
 """
 
 from __future__ import annotations
@@ -26,7 +32,7 @@ import logging
 import os
 import re
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -50,7 +56,9 @@ RESERVED_NAMES = frozenset(
 )
 """Names Windows keeps for devices: a file can't have them there."""
 
-Source = Literal["builtin", "user"]
+Source = Literal["builtin", "user", "draft"]
+DRAFT_SUFFIX = ".draft"
+"""A *Try in the simulator* draft's file and robot name end in this (ADR-0023)."""
 
 
 def default_robots_dir() -> Path:
@@ -137,14 +145,27 @@ class RobotCatalog:
             out.append(p.stem)
         return out
 
+    def draft_names(self) -> list[str]:
+        """The builder's drafts, as ``<name>.draft``."""
+        folder = self.user_directory
+        if not folder.is_dir():
+            return []
+        return [
+            p.name
+            for p in sorted(folder.glob(f"*{DRAFT_SUFFIX}"))
+            if p.is_file() and user_name_problem(p.stem) is None
+        ]
+
     def names(self) -> list[str]:
-        return sorted({*self.builtin_names(), *self.user_names()})
+        return sorted({*self.builtin_names(), *self.user_names(), *self.draft_names()})
 
     def source(self, name: str) -> Source | None:
         if self._builtin_path(name) is not None:
             return "builtin"
         if self.user_path(name) is not None:
             return "user"
+        if self.draft_path(name) is not None:
+            return "draft"
         return None
 
     # ----- paths -----
@@ -179,8 +200,30 @@ class RobotCatalog:
             return None
         return path
 
+    def draft_file(self, stem: str) -> Path:
+        """Where the draft ``<stem>.draft`` is (or would be) saved; raises
+        ``RobotNameError`` for a stem the user-name rules refuse."""
+        problem = user_name_problem(stem)
+        if problem is not None:
+            raise RobotNameError(problem)
+        folder = self.user_directory.resolve()
+        path = folder / f"{stem}{DRAFT_SUFFIX}"
+        if path.parent != folder:  # can't happen with the pattern; kept as a guard
+            raise RobotNameError(f"'{stem}' points outside the robots folder")
+        return path
+
+    def draft_path(self, name: str) -> Path | None:
+        """The draft ``name`` (``<stem>.draft``), if it exists."""
+        if not name.endswith(DRAFT_SUFFIX):
+            return None
+        try:
+            path = self.draft_file(name[: -len(DRAFT_SUFFIX)])
+        except RobotNameError:
+            return None
+        return path if path.is_file() else None
+
     def path(self, name: str) -> Path | None:
-        return self._builtin_path(name) or self.user_path(name)
+        return self._builtin_path(name) or self.user_path(name) or self.draft_path(name)
 
     # ----- reading -----
     def _shown(self, path: Path, source: Source) -> str:
@@ -212,6 +255,10 @@ class RobotCatalog:
             raise RobotDescriptionError([Problem(shown, 1, f"not UTF-8 text: {exc}")]) from exc
         except OSError as exc:
             raise RobotDescriptionError([Problem(shown, 1, f"can't be read: {exc}")]) from exc
+        if source == "draft":
+            stem = name[: -len(DRAFT_SUFFIX)]
+            model = load_robot_text(text, filename=shown, expected_name=stem)
+            return replace(model, name=name, title=f"{model.title} (draft)")
         return load_robot_text(text, filename=shown, expected_name=name)
 
     def entries(self) -> list[CatalogEntry]:
@@ -227,6 +274,12 @@ class RobotCatalog:
         return out
 
     # ----- writing (user robots only) -----
+    def save_draft(self, stem: str, text: str) -> Path:
+        """Write ``text`` as the draft ``<stem>.draft``, atomically (overwrites an older one)."""
+        path = self.draft_file(stem)
+        _write(path, text, stem)
+        return path
+
     def save_user(self, name: str, text: str) -> Path:
         """Write ``text`` as the user robot ``name``, atomically.
 
@@ -236,21 +289,11 @@ class RobotCatalog:
         path = self.user_file(name)
         if self._builtin_path(name) is not None:
             raise BuiltinRobotError(f"'{name}' is a built-in robot: save yours under another name")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=path.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(text)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp, path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        _write(path, text, name)
         return path
 
     def delete_user(self, name: str) -> None:
-        """Remove the user robot ``name``.
+        """Remove the user robot ``name`` and its ``.draft``, if it has one.
 
         Raises ``BuiltinRobotError`` for a built-in robot, ``KeyError`` for an
         unknown name (or one the rules refuse).
@@ -259,7 +302,25 @@ class RobotCatalog:
             raise BuiltinRobotError(
                 f"'{name}' is a built-in robot: only robots made in the editor can be deleted"
             )
-        path = self.user_path(name)
-        if path is None:
+        own = self.user_path(name)
+        draft = self.draft_path(name if own is None else f"{name}{DRAFT_SUFFIX}")
+        paths = [p for p in (own, draft) if p is not None]
+        if not paths:
             raise KeyError(name)
-        path.unlink()
+        for path in paths:  # a saved robot's *Try in the simulator* draft goes with it
+            path.unlink()
+
+
+def _write(path: Path, text: str, stem: str) -> None:
+    """Write ``text`` at ``path`` atomically (a temporary file beside it, then a rename)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{stem}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise

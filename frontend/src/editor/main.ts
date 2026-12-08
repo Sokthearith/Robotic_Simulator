@@ -8,9 +8,10 @@
  * Kinematics stay in the backend (ADR-0001): views ask `api/rest.ts` for
  * frames and draw what comes back.
  *
- * Phase 7 (P7-T1, ADR-0023): once the robot builder lands (P7-T13,
- * `builder/index.ts` says `BUILDER_READY`), a *Builder* tab is added before
- * the others and becomes the start view. Until then nothing changes.
+ * Phase 7 (ADR-0023): the robot builder (`builder/`, ✅ P7-T13) is a
+ * *Builder* tab before the others and the start view. It shares the draft,
+ * opens and saves through the table, and shows the 3D preview beside its
+ * build list (the preview card moves between the Builder and Robot tabs).
  */
 import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/jetbrains-mono';
@@ -32,6 +33,8 @@ function tabFromHash(hash: string): Tab {
   return (TABS as readonly string[]).includes(name) ? (name as Tab) : TABS[0]!;
 }
 
+const tabListeners: ((tab: Tab) => void)[] = [];
+
 /** WAI-ARIA tabs: one tab selected and focusable, its panel shown. */
 function showTab(tab: Tab, focus: boolean): void {
   for (const name of TABS) {
@@ -44,6 +47,7 @@ function showTab(tab: Tab, focus: boolean): void {
     if (on && focus) button.focus();
   }
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
+  for (const listener of tabListeners) listener(tab);
 }
 
 function wireTabs(): void {
@@ -99,12 +103,21 @@ function start(): void {
     document.documentElement.classList.replace('dark', 'light');
   }
   const state = createEditorState();
-  mountTable(document.getElementById('editor-table')!, state);
-  mountPreview(document.getElementById('editor-preview')!, state);
+  const table = mountTable(document.getElementById('editor-table')!, state);
+  const preview = document.getElementById('editor-preview')!;
+  mountPreview(preview, state);
   // The 3D preview (P6-T7) fetches `state.preview` once per edit; the diagram only draws it.
   mountDiagram(document.getElementById('editor-diagram')!, state, { fetchPreview: false });
   mountHardware(document.getElementById('editor-hardware')!, state);
-  if (builderHost) mountBuilder(builderHost, { state, showTab: (tab) => showTab(tab, false) });
+  if (builderHost) {
+    mountBuilder(builderHost, {
+      state,
+      showTab: (tab) => showTab(tab, false),
+      onTab: (listener) => tabListeners.push(listener),
+      table,
+      preview,
+    });
+  }
   wireTabs();
   showTab(tabFromHash(location.hash), false);
 }

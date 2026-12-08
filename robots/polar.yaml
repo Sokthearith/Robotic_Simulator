@@ -1,0 +1,113 @@
+# Polar (spherical) robot: base yaw, pitch and a telescopic boom.
+#
+# Made with the robot builder from v7.4's 'Polar' template
+# (legacy/v7.4 kinematics.js PRESETS, row for row: D-H rows in mm and degrees).
+# The builder wrote the parts (`shape: part`, drawn only) and the capsules that
+# collide; open it in the editor's Builder tab to change it. Z up, metres and
+# radians unless a unit is written.
+schema: robot-description/0.2
+name: polar
+title: Polar Robot
+description: 'Spherical robot: yaw, pitch and a telescopic boom.'
+base_link: base
+mount: {type: floor, height: 0mm}
+materials:
+  build_housing: {color: '#2f5f8f', metalness: 0.35, roughness: 0.4}
+  build_link: {color: '#c8cdd4', metalness: 0.6, roughness: 0.35}
+  build_base: {color: '#3a3f47', metalness: 0.3, roughness: 0.6}
+  build_tool: {color: '#1f2227', metalness: 0.4, roughness: 0.45}
+links:
+- name: base
+  visuals:
+  - {name: build pedestal, shape: part, kind: pedestal, params: {radius: 0.034503, length: 0.039431}, origin: {xyz: [0.0, 0.0, 0.019716]}, material: build_base}
+  - {name: build Base Yaw housing, shape: part, kind: housing, params: {radius: 0.024645, length: 0.036967, continuous: false}, origin: {xyz: [0.0, 0.0, 0.064076]}, material: build_housing}
+  collisions:
+  - {name: build pedestal, shape: cylinder, radius: 0.034503, length: 0.039431, origin: {xyz: [0.0, 0.0, 0.019716]}}
+- name: link_1
+  visuals:
+  - {name: build Base Yaw flange, shape: part, kind: flange, params: {radius: 0.019716, length: 0.004929}, origin: {xyz: [0.0, 0.0, -0.164976]}, material: build_link}
+  - {name: build Base Yaw column, shape: part, kind: tube, params: {radius: 0.016265, length: 0.149203}, origin: {xyz: [0.0, 0.0, -0.08791]}, material: build_link}
+  - {name: build Pitch housing, shape: part, kind: housing, params: {radius: 0.02218, length: 0.03327, continuous: false}, origin: {rpy: [90deg, 0, 0]}, material: build_housing}
+  collisions:
+  - {name: build Base Yaw column, shape: capsule, radius: 0.015452, length: 0.118299, origin: {xyz: [0.0, 0.0, -0.08791]}}
+- name: link_2
+  visuals:
+  - {name: build Pitch flange, shape: part, kind: flange, params: {radius: 0.017744, length: 0.004436}, origin: {xyz: [0.0, 0.0, 0.018853], rpy: [0, 0, -90deg]}, material: build_link}
+  - {name: build Extend barrel, shape: part, kind: telescopic, params: {radius: 0.013801, length: 0.18}, origin: {xyz: [0.0, -0.09, 0.0], rpy: [90deg, 0, 0]}, material: build_housing}
+  collisions:
+  - {name: build Pitch hub, shape: capsule, radius: 0.012199, length: 0, origin: {rpy: [-90deg, 0, -90deg]}}
+  - {name: build Extend barrel, shape: capsule, radius: 0.013801, length: 0.132682, origin: {xyz: [0.0, -0.099858, 0.0], rpy: [90deg, 0, 0]}}
+- name: link_3
+  visuals:
+  - {name: build Extend rod, shape: part, kind: telescopic, params: {radius: 0.008281, length: 0.3}, origin: {xyz: [0.0, 0.0, -0.15]}, material: build_link}
+  collisions:
+  - {name: build Extend rod, shape: capsule, radius: 0.008281, length: 0.073439, origin: {xyz: [0.0, 0.0, -0.045]}}
+- name: tool
+  visuals:
+  - {name: build spindle / drill, shape: part, kind: tool, params: {type: spindle, radius: 0.016758, length: 0.15}, origin: {xyz: [0.0, 0.0, 0.075]}, material: build_tool}
+  collisions:
+  - {name: build spindle / drill, shape: capsule, radius: 0.013407, length: 0.123187, origin: {xyz: [0.0, 0.0, 0.075]}}
+joints:
+- name: base_yaw
+  type: revolute
+  parent: base
+  child: link_1
+  dh: {theta: 0deg, d: 250mm, a: 0mm, alpha: 90deg}
+  limits: {lower: -170deg, upper: 170deg, velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Base Yaw}
+- name: pitch
+  type: revolute
+  parent: link_1
+  child: link_2
+  dh: {theta: 90deg, d: 0mm, a: 0mm, alpha: 90deg}
+  limits: {lower: -45deg, upper: 80deg, velocity: 90deg/s, acceleration: 360deg/s^2}
+  display: {label: Pitch}
+- name: extend
+  type: prismatic
+  parent: link_2
+  child: link_3
+  dh: {theta: 0deg, d: 180mm, a: 0mm, alpha: 0deg}
+  limits: {lower: 0mm, upper: 300mm, velocity: 100mm/s, acceleration: 400mm/s^2}
+  display: {label: Extend}
+- name: tool_flange
+  type: fixed
+  parent: link_3
+  child: tool
+  dh: {theta: 0, d: 0, a: 0, alpha: 0}
+end_effectors:
+- name: tcp
+  parent: tool
+  origin:
+    xyz: [0, 0, 150mm]
+  tool: {type: spindle, length: 150mm, grip: 0.5}
+ik: {solver: dls, orientation: none}
+collision: {ignore_adjacent: true}
+display:
+  target_range:
+    x: [-0.6, 0.6]
+    y: [-0.6, 0.6]
+    z: [0.1, 0.6]
+  default_target: [0.45, 0, 0.3]
+  paths:
+    lissajous:
+      center: [0.45, 0, 0.3]
+      amplitude: [0.05, 0.15, 0.1]
+      frequency: [1, 2, 3]
+    circle:
+      center: [0.45, 0, 0.3]
+      radius: 0.1
+    box:
+      a: [0.4, -0.15]
+      b: [0.4, 0.15]
+      z_high: 0.35
+      z_low: 0.2
+builder:
+  version: 1
+  template: polar
+  base: pedestal
+  styles: {link: plate, linear: telescopic}
+  parts: []
+  paint: {}
+  generated:
+    links: [tool]
+    joints: [tool_flange]

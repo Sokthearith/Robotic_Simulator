@@ -173,6 +173,8 @@ def test_joints_match_the_model(exported: tuple[RobotModel, UrdfExport, ET.Eleme
 
 def test_urdf_fk_equals_ours(exported: tuple[RobotModel, UrdfExport, ET.Element]) -> None:
     model, result, root = exported
+    if model.mimic_joints:
+        pytest.skip("mimic joints: this URDF walk has none (test_mimic.py covers them)")
     rng = np.random.default_rng(20261208)
     lows = [
         j.limits.lower if j.limits.lower is not None else -2 * math.pi for j in model.moving_joints

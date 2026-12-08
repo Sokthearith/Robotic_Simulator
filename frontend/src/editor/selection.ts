@@ -45,7 +45,7 @@ export class Store<T> {
 }
 
 /** The view a selection came from, so a view can skip reacting to its own clicks. */
-export type SelectionSource = 'table' | 'preview' | 'diagram' | 'hardware';
+export type SelectionSource = 'table' | 'preview' | 'diagram' | 'hardware' | 'builder';
 
 /** A selected joint, by name (the table renames it with a new selection). */
 export interface SelectedJoint {

@@ -1,0 +1,109 @@
+{
+  "kind": "articulated6",
+  "name": "6-DOF articulated arm",
+  "joints": [
+    {
+      "name": "Base Yaw",
+      "type": "R",
+      "theta": 0,
+      "d": 150,
+      "a": 0,
+      "alpha": 90,
+      "min": -170,
+      "max": 170,
+      "lead": 8
+    },
+    {
+      "name": "Shoulder Pitch",
+      "type": "R",
+      "theta": 90,
+      "d": 0,
+      "a": 250,
+      "alpha": 0,
+      "min": -60,
+      "max": 110,
+      "lead": 8
+    },
+    {
+      "name": "Elbow Pitch",
+      "type": "R",
+      "theta": 0,
+      "d": 0,
+      "a": 0,
+      "alpha": 90,
+      "min": -140,
+      "max": 30,
+      "lead": 8
+    },
+    {
+      "name": "Forearm Roll",
+      "type": "R",
+      "theta": 0,
+      "d": 220,
+      "a": 0,
+      "alpha": -90,
+      "min": -170,
+      "max": 170,
+      "lead": 8
+    },
+    {
+      "name": "Wrist Pitch",
+      "type": "R",
+      "theta": 0,
+      "d": 0,
+      "a": 0,
+      "alpha": 90,
+      "min": -110,
+      "max": 110,
+      "lead": 8
+    },
+    {
+      "name": "Tool Roll",
+      "type": "R",
+      "theta": 0,
+      "d": 80,
+      "a": 0,
+      "alpha": 0,
+      "min": -180,
+      "max": 180,
+      "lead": 8
+    }
+  ],
+  "lengths": [
+    {
+      "label": "Base height",
+      "joint": 0,
+      "param": "d"
+    },
+    {
+      "label": "Upper arm",
+      "joint": 1,
+      "param": "a"
+    },
+    {
+      "label": "Forearm",
+      "joint": 3,
+      "param": "d"
+    },
+    {
+      "label": "Tool / flange",
+      "joint": 5,
+      "param": "d"
+    }
+  ],
+  "tool": {
+    "type": "gripper2",
+    "length": 120,
+    "open": 0.5
+  },
+  "base": {
+    "type": "pedestal",
+    "mount": "floor",
+    "height": 0
+  },
+  "style": {
+    "housing": "blue",
+    "link": "silver",
+    "finish": "metal"
+  }
+}

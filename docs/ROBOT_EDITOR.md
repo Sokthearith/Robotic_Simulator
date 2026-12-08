@@ -1,16 +1,19 @@
 # 🛠️ The robot editor: build a robot in the browser
 
-> **Status:** ✅ Phase 6. The **Robot** tab (joint table, 3D preview, Save,
-> Save as, Import URDF, Export URDF) is ✅ (P6-T7), the **Diagram** tab (the
-> kinematic diagram) is ✅ (P6-T8) and the **Hardware** tab (per-joint hardware
-> setup, [HARDWARE_SETUP.md](HARDWARE_SETUP.md)) is ✅ (P6-T10).
+> **Status:** ✅ Phase 6, 🟡 Phase 7. The **Builder** tab (templates, build
+> list, undo/redo, stats, *Try in the simulator*) is ✅ (P7-T12, P7-T13); the
+> **Robot** tab (joint table, 3D preview, Save, Save as, Import URDF with its
+> STL/OBJ/GLB meshes, Export URDF) is ✅ (P6-T7, P7-T6); the **Diagram** tab
+> (the kinematic diagram) is ✅ (P6-T8) and the **Hardware** tab (per-joint
+> hardware setup, [HARDWARE_SETUP.md](HARDWARE_SETUP.md)) is ✅ (P6-T10).
 > Design: [ADR-0016](adr/0016-robot-editor-ui.md) (its own page, no framework),
+> [ADR-0023](adr/0023-robot-builder-in-the-editor.md) (the builder),
 > [ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md) (D-H rows),
 > [ADR-0019](adr/0019-editor-files-and-hardware-setup.md) (where robots are saved).
 
-The robot editor lets you make a robot **without writing a YAML file**: start
-from a ready-made robot, type each joint's Denavit–Hartenberg (D-H) row, watch
-the robot change in 3D as you type, and save it. Your robot then appears in
+The robot editor lets you make a robot **without writing a YAML file**: build
+one from parts in the **Builder**, or type each joint's Denavit–Hartenberg
+(D-H) row in the **Robot** tab, watch the robot change in 3D, and save it. Your robot then appears in
 the simulator's robot list, where you can move it by dragging the IK target.
 
 Open it from the simulator's header (**Robot editor**), or go to
@@ -19,9 +22,44 @@ Open it from the simulator's header (**Robot editor**), or go to
 
 ---
 
-## 1. A first robot in five minutes
+## 0. The Builder: a robot from parts
 
-1. **Start from a preset.** The editor opens on **Custom arm**: three joints
+The editor opens on the **Builder** tab.
+
+1. **Pick a template.** Eight cards: 6-DOF arm, SCARA, custom arm, Cartesian,
+   cylindrical, polar, desktop 3-axis and pan-tilt. Each is a working robot
+   with parts, collision shapes and a tool.
+2. **Shape the build list.** It reads from the **Base**, through each joint
+   (J1, J2, … and F for a fixed one), to the **Tool**. Click a **+** between
+   two slots to insert a joint or a group (a 2- or 3-axis wrist, a lift, a
+   gantry). Each joint has ↑ ↓ (reorder), ⧉ (duplicate) and 🗑 (delete). At
+   most 8 moving joints and 12 in all.
+3. **Set a joint.** Click it: its label, its type (revolute, continuous,
+   prismatic, fixed), its D-H row as sliders (θ and α snap to 0, 90, −90,
+   180°) and its limits.
+4. **Pick a tool, a base and a mount.** Click **Tool**: a flange, a gripper
+   (its second finger follows the first), a vacuum cup, a torch, a pen, …,
+   and its length to the tool point. Click **Base**: a pedestal, a plate, a
+   riser or none, mounted on the floor, a wall or the ceiling, at a height.
+5. **Undo and redo** with the buttons or **Ctrl+Z** / **Ctrl+Y** (100 steps).
+6. **Watch the stats.** Degrees of freedom, reach, horizontal reach and
+   vertical range, with ▲ or ▼ after each change. **Design checks** warn
+   about a tool point that reaches below the floor, or a last joint with
+   nothing after it.
+7. **Try it.** **Try in the simulator** opens the simulator with your robot
+   as a *draft* (`<name>.draft`, overwritten by the next try). **Save** keeps
+   it as one of your robots. **Import v7.4…** opens a `.dclab-robot.json`
+   file from the old Robot Builder (paint and lead-screw leads don't carry
+   over; it says so).
+
+The Robot, Diagram and Hardware tabs follow every change. **Edit it as a D-H
+table** opens the Robot tab. Parts, stats and frames all come from the
+backend. A robot not made in the Builder (a built-in one, a URDF) opens in
+the Robot tab; the Builder asks you to pick a template.
+
+## 1. A first robot in five minutes (the Robot tab)
+
+1. **Start from a preset.** The **Robot** tab opens on **Custom arm**: three joints
    on a pedestal, each a D-H row. The **Start from** list also has every
    built-in robot (SCARA, the 6-DOF arm, …) and, once you have saved some,
    **Your robots**.
@@ -106,10 +144,15 @@ into `robots/`, or share it. You can't overwrite a built-in robot: editing
 `scara` and pressing **Save** asks for a new name (`scara_copy` is offered).
 
 **Import URDF…** reads a `.urdf` file (up to 2 MB) from your computer and
-opens it as a new, unsaved robot. Whatever URDF has that this format doesn't
-(`<transmission>`, `<gazebo>`, `<ros2_control>`, STL meshes, …) is listed
+opens it as a new, unsaved robot. Pick the URDF **and its mesh files**
+together (STL, OBJ or GLB, up to 5 MB each): they are converted to GLB in
+your user folder (`robots/meshes/<name>/`), and a mesh link without collision
+shapes gets a fitted capsule. Whatever URDF has that this format doesn't
+(`<transmission>`, `<gazebo>`, `<ros2_control>`, DAE meshes, …) is listed
 under *things that didn't carry over*. Save it to keep it. The URDF subset is
 in [ROBOT_DESCRIPTION.md §12](ROBOT_DESCRIPTION.md#12-compatibility-with-urdf-phase-6).
+
+Deleting one of your robots also deletes its `robots/meshes/<name>/` folder.
 
 **Export URDF** downloads the **saved** robot as `<name>.urdf` (for ROS and
 other tools), so save your changes first. D-H rows are written as origins
@@ -136,11 +179,22 @@ that row, add a joint after it or remove the last one.
 | Part | Where | Notes |
 |---|---|---|
 | Page shell, tabs, shared state | `frontend/editor.html`, `src/editor/main.ts`, `src/editor/selection.ts` | P6-T1 |
+| Builder | `src/editor/builder/` | P7-T13: `model.ts` (pure edits on the draft, `History`), `views.ts` (build list, panels), `stats.ts`, `sync.ts` (newest request wins), `shell.ts` (the view; opens and saves through the table's `TableApi`) |
 | Joint table, files, guard | `src/editor/table/` | `draft.ts` (pure edits on the draft), `units.ts`, `session.ts` (unsaved changes), `files.ts`, `dialogs.ts`, `index.ts` (the view) |
 | 3D preview | `src/editor/preview/` | `sync.ts` (one preview request at a time, newest wins), `skeleton.ts` (what to draw, pure), `draw.ts` (three.js), `index.ts`; reuses `viewer/scene.ts` |
 | Kinematic diagram | `src/editor/diagram/` | P6-T8; draws `state.preview` (mounted with `fetchPreview: false`) |
 | Styles | `src/editor/editor.css` | theme tokens only |
 | Backend | `api/editor/robots.py`, `api/editor/urdf.py`, `model/catalog.py` | P6-T6 |
+| Builder backend | `model/builder/` (`catalog.py` templates and modules, `generate.py` parts and capsules, `v74.py`), `api/editor/{builder,drafts,stats}.py` | P7-T12: `GET /api/editor/builder/catalog`, `POST …/builder/parts`, `POST …/builder/import-v74`, `PUT /api/editor/drafts/{name}`, `POST /api/editor/stats` |
+
+**Builder data flow.** A builder draft is a robot file with a `builder:`
+block. Each change edits the arm (the joints the builder didn't generate) in
+the browser, then `POST /api/editor/builder/parts` rewrites the chain, the
+tool and fingers, the `part` visuals and the `capsule` collisions, and the
+reply becomes `state.draft`. Stats come from `POST /api/editor/stats`
+(`kinematics/reach.py`, 700 poses), 250 ms after the last change. The 3D
+preview card moves into the Builder tab while it is shown and draws the
+`part` shapes (`preview/parts.ts`).
 
 **Data flow.** The table owns the draft (`state.draft`, the robot file as
 JSON, unit strings kept). The preview watches it and posts it to
@@ -154,5 +208,9 @@ sets `state.selection`.
 `editorPreview.test.ts`; `tests/e2e/editor.spec.ts` (Phase 6 Done-when
 4: preset → edits → each edit drawn within 150 ms → save → IK in the main
 app; Import URDF of a fixture; Export URDF download; the guard; axe).
-For Playwright, the page exposes `window.__editor` (state, dirty, origin) and
-`window.__editorPreview()` (what the 3D preview drew).
+The builder: `tests/unit/builderModel.test.ts`, `builderViews.test.ts`,
+`tests/e2e/builder.spec.ts`; backend `test_builder.py` (v7.4 tool points to
+1e-6 m), `test_builder_robots.py`, `test_builder_api.py`.
+For Playwright, the page exposes `window.__editor` (state, dirty, origin),
+`window.__editorPreview()` (what the 3D preview drew) and `window.__builder`
+(idle, undo steps, stats, warnings).

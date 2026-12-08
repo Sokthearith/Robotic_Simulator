@@ -29,8 +29,10 @@ and computes every frame itself (ADR-0001: the browser never runs FK).
   rules (``[a-z0-9_-]{1,64}``, not reserved) or the draft has problems
   (``{"detail", "problems"}``; the draft's ``name`` must equal ``{name}``);
   409 when a built-in robot has the name.
-- ``DELETE /api/editor/robots/{name}``: 204; 403 for a built-in robot; 404
-  for an unknown name.
+- ``DELETE /api/editor/robots/{name}``: 204, and its imported meshes
+  (``<user folder>/robots/meshes/<name>/``, written by the URDF import) go too;
+  403 for a built-in robot; 404 for an unknown name. ``{name}`` may be a
+  builder draft (``<name>.draft``), whose meshes are left alone.
 
 Every refusal has a plain-words ``detail``. Bodies over 2 MB answer 413.
 """
@@ -39,6 +41,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 from typing import Any
 
 import yaml
@@ -276,12 +279,18 @@ async def save(name: str, request: Request) -> JSONResponse:
 
 @router.delete("/robots/{name}")
 def delete(name: str, request: Request) -> Response:
+    catalog = catalog_of(request)
     try:
-        catalog_of(request).delete_user(name)
+        catalog.delete_user(name)
     except BuiltinRobotError as exc:
         raise HTTPException(403, str(exc)) from exc
     except KeyError:
         raise HTTPException(404, f"no robot of yours is named '{name}'") from None
     except OSError as exc:
         raise HTTPException(500, f"the robot couldn't be deleted: {exc.strerror or exc}") from exc
+    if user_name_problem(name) is None:  # a saved robot (not a draft): its meshes go too
+        meshes = (catalog.user_directory / "meshes").resolve()
+        folder = (meshes / name).resolve()
+        if folder.parent == meshes and folder.is_dir() and not folder.is_symlink():
+            shutil.rmtree(folder, ignore_errors=True)
     return Response(status_code=204)
