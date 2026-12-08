@@ -29,7 +29,7 @@ from typing import Any
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from test_ws_hardware import ask, connect_fake, fake, hello, recv, send
+from test_ws_hardware import ask, connect_fake, fake, hello, homed, recv, send
 from test_ws_motion import ELBOW, SHOULDER, enable, nothing_sent, sent
 
 from robotic_simulator.analysis.step import step_metrics
@@ -68,7 +68,7 @@ def mapped(ws: Any, app: Any, *, hardware: bool = True) -> tuple[str, FakeDevice
     ask(ws, type="hw.map", joint="elbow", device=dev, channel=1, **ELBOW)
     if hardware:
         assert ask(ws, type="session.set_mode", mode="hardware")["mode"] == "hardware"
-    return dev, fake(app, dev)
+    return dev, homed(fake(app, dev))
 
 
 def gains_sent(device: FakeDevice, start: int = 0) -> list[dict[str, float]]:

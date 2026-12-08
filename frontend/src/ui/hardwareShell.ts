@@ -20,7 +20,7 @@ import {
   type LatchedFault,
   type ShellState,
 } from '../app/hardware';
-import { enableButtonView, speedPercent } from '../app/motion';
+import { enableButtonView, speedPercent, zeroStatus, zeroWords } from '../app/motion';
 import { byId } from './dom';
 import { deviceName, type ConnectWizard } from './connectWizard';
 
@@ -66,6 +66,7 @@ export class HardwareShellView {
   private readonly enableButton = byId<HTMLButtonElement>('btn-enable');
   private readonly enableLabel = byId('btn-enable-label');
   private readonly enableReason = byId('hw-enable-reason');
+  private readonly openZero = byId<HTMLButtonElement>('hw-open-zero');
   private readonly speedSlider = byId<HTMLInputElement>('hw-speed-slider');
   private readonly speedValue = byId('hw-speed-value');
   private readonly banner = byId('fault-banner');
@@ -90,6 +91,7 @@ export class HardwareShellView {
     this.deviceButton.addEventListener('click', () => this.wizard.open());
     this.stopButton.addEventListener('click', () => this.stop());
     this.enableButton.addEventListener('click', () => void this.toggleMotors());
+    this.openZero.addEventListener('click', () => this.openZeroStep());
     // `change`, not `input`: one hw.speed per choice, not one per pixel dragged.
     this.speedSlider.addEventListener('input', () => this.showSpeed(Number(this.speedSlider.value) / 100));
     this.speedSlider.addEventListener('change', () => void this.changeSpeed());
@@ -137,6 +139,12 @@ export class HardwareShellView {
     }
     if (view.on) await this.shell.disable();
     else await this.shell.enable();
+  }
+
+  /** The connect wizard at step ④, where each joint gets *Set zero here*. */
+  private openZeroStep(): void {
+    this.wizard.open();
+    this.wizard.goTo('test');
   }
 
   private async changeSpeed(): Promise<void> {
@@ -226,6 +234,9 @@ export class HardwareShellView {
     const reason = view.shown && !view.on ? view.blocked : null;
     if (this.enableReason.textContent !== (reason ?? '')) this.enableReason.textContent = reason ?? '';
     this.enableReason.hidden = reason === null;
+    // Waiting for zeros (SAFETY.md rule 8): offer the way there.
+    const zeros = zeroWords(zeroStatus(s.joints, s.mapping, s.devices.map((d) => d.device), s.zeroed));
+    this.openZero.hidden = reason === null || zeros === null || !reason.startsWith(zeros);
 
     // Only when the speed changes, so a render never moves the slider under a drag.
     if (s.motion.speed !== this.shownSpeed) {

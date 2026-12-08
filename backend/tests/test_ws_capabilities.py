@@ -32,7 +32,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from test_ws_hardware import ask, connect_fake, drain, fake, hello
+from test_ws_hardware import ask, connect_fake, drain, fake, hello, homed
 
 from robotic_simulator.api import schemas as s
 from robotic_simulator.api.app import create_app
@@ -247,6 +247,7 @@ async def test_a_profile_the_device_supports_configures_its_channels() -> None:
         model = rig.session.model
         assert model is not None
         dev, device = await rig.connect()
+        homed(device)
         rig.hw.use_profile(load_profile(PROFILE, model), {"fake_arm": dev})
         for joint, ch in (("shoulder", 0), ("elbow", 1)):
             assert (await rig.ask(s.HwMap(joint=joint, device=dev, channel=ch))).type == (
@@ -374,3 +375,21 @@ def test_over_tcp_a_device_without_set_zero_receives_nothing(app: Any, client: T
         not_supported(ask(ws, type="hw.map", joint="elbow", device=dev, channel=1))
         not_supported(ask(ws, type="hw.set_zero", joint="shoulder"))
         assert received_since(device, start) == []
+
+
+def test_a_device_that_cant_home_is_not_asked_to(
+    monkeypatch: pytest.MonkeyPatch, app: Any, client: TestClient
+) -> None:
+    """No ``set_zero`` in ``features``: the device vouches for its position (an absolute
+    encoder, or ``zero_offset`` in the mapping), so ``hw.enable`` doesn't need homing."""
+    smaller_fake(monkeypatch, features=["pid_tuning"])
+    with client.websocket_connect("/ws") as ws:
+        dev, device = two_link_device(ws, app)
+        assert not any(c.homed for c in device.channels)
+        for joint, ch in (("shoulder", 0), ("elbow", 1)):
+            assert ask(ws, type="hw.map", joint=joint, device=dev, channel=ch)["type"] == (
+                "hw.mapping"
+            )
+        assert ask(ws, type="session.set_mode", mode="hardware")["mode"] == "hardware"
+        reply = ask(ws, type="hw.enable")
+        assert (reply["type"], reply["enabled"]) == ("hw.motion", True), reply

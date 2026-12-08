@@ -87,6 +87,14 @@ emergency stopping needs the physical switch.
    ✅ Backend: `hw.set_zero {joint, value?}` is the explicit zeroing action,
    allowed only with the motors disabled. `hw.enable` starts from the
    position the device reports, and refuses one outside the joint limits.
+   ✅ **Enable needs homing** (owner decision, 2026-12-08): `hw.enable` is
+   refused with `HW_NOT_HOMED` (`details`: the joints) while a mapped joint
+   isn't homed. The backend asks the device (`STATUS` `homed`) at every
+   enable, so a device that restarted, or was reconnected, must be zeroed
+   again. A device that can't home (no `set_zero` in its `features`) reports
+   a position it vouches for (an absolute encoder, or a `zero_offset` in the
+   mapping) and is exempt. The order is: motors off, move each joint by hand
+   to its zero, *Set zero here* on each, then *Enable motors*.
 9. **First motion after enable is slow:** the speed is capped at 25% until
    the user raises it.
    ✅ Backend: every `hw.enable` sets the cap to 25 % of each joint's

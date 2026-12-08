@@ -97,6 +97,11 @@
           checks whether a target is reachable.
         </p>
         <p id="hw-enable-reason" class="font-semibold text-warn" hidden></p>
+        <!-- Shown when Enable motors waits for Set zero here (SAFETY.md rule 8): opens step 4 of the wizard. -->
+        <button id="hw-open-zero" type="button" hidden aria-describedby="hw-enable-reason"
+          class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-xs font-semibold hover:text-primary">
+          <i data-lucide="crosshair" class="icon"></i> Set zeros in the connect wizard
+        </button>
         <div id="hw-note-on" class="space-y-2" hidden>
           <p>
             <strong>Motors on.</strong> The joint sliders and the IK target move the real robot. The solid robot is

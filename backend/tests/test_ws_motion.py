@@ -28,7 +28,17 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from test_ws_hardware import ask, connect_fake, exchange, fake, recv, send, until, wait_for
+from test_ws_hardware import (
+    ask,
+    connect_fake,
+    exchange,
+    fake,
+    homed,
+    recv,
+    send,
+    until,
+    wait_for,
+)
 
 from robotic_simulator.api import schemas as s
 from robotic_simulator.api.app import create_app
@@ -92,7 +102,7 @@ def two_link(ws: Any, app: Any, *, mode: str = "hardware") -> tuple[str, FakeDev
     ask(ws, type="hw.map", joint="elbow", device=dev, channel=1, **ELBOW)
     if mode == "hardware":
         assert ask(ws, type="session.set_mode", mode="hardware")["mode"] == "hardware"
-    return dev, fake(app, dev)
+    return dev, homed(fake(app, dev))
 
 
 def enable(ws: Any) -> dict[str, Any]:
@@ -262,7 +272,7 @@ def test_a_colliding_target_sends_nothing(app: Any, client: TestClient) -> None:
     with client.websocket_connect("/ws") as ws:
         ask(ws, type="session.load_robot", name="articulated")
         dev = connect_fake(ws, channels=6)["device"]
-        device = fake(app, dev)
+        device = homed(fake(app, dev))
         joints = RobotCatalog().load("articulated").joint_order
         for ch, joint in enumerate(joints):
             ask(ws, type="hw.map", joint=joint, device=dev, channel=ch)
@@ -547,3 +557,38 @@ def test_set_zero_needs_the_motors_disabled(app: Any, client: TestClient) -> Non
         assert ask(ws, type="hw.set_zero", joint="elbow", value=4.0)["code"] == "OUT_OF_LIMITS"
         ask(ws, type="hw.map", joint="elbow")
         assert ask(ws, type="hw.set_zero", joint="elbow")["code"] == "HW_NOT_READY"
+
+
+# ---------------------------------------------------------------------------
+# Homing before enable (SAFETY.md rule 8, owner decision 2026-12-08)
+# ---------------------------------------------------------------------------
+def test_enable_is_refused_until_every_joint_is_homed(app: Any, client: TestClient) -> None:
+    with client.websocket_connect("/ws") as ws:
+        dev, device = two_link(ws, app)
+        for c in device.channels:
+            c.homed = False  # a fresh device: nothing homed yet
+        start = len(device.received)
+        refused = ask(ws, type="hw.enable")
+        assert refused["code"] == "HW_NOT_HOMED"
+        assert refused["details"] == ["shoulder", "elbow"]
+        assert "aren't homed" in refused["message"]
+        assert "Set zero here" in refused["hint"]
+        assert motion(device, start) == []  # nothing configured or enabled
+        # One joint zeroed: the other still blocks.
+        assert ask(ws, type="hw.set_zero", joint="shoulder")["type"] == "hw.zeroed"
+        refused = ask(ws, type="hw.enable")
+        assert refused["details"] == ["elbow"]
+        assert "isn't homed" in refused["message"]
+        assert ask(ws, type="hw.set_zero", joint="elbow")["type"] == "hw.zeroed"
+        enable(ws)
+        assert all(c.enabled for c in device.channels)
+
+
+def test_a_device_that_lost_its_homing_must_be_zeroed_again(app: Any, client: TestClient) -> None:
+    with client.websocket_connect("/ws") as ws:
+        dev, device = two_link(ws, app)
+        enable(ws)
+        ask(ws, type="hw.disable")
+        device.channels[1].homed = False  # e.g. the drive restarted (ODriveChannel clears it)
+        refused = ask(ws, type="hw.enable")
+        assert (refused["code"], refused["details"]) == ("HW_NOT_HOMED", ["elbow"])

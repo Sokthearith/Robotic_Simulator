@@ -116,6 +116,11 @@ test('telemetry dock: Advanced only, live graphs, pause, zoom, export CSV, keybo
     await expect(wizard).toContainText('shoulder');
     await page.locator('#cw-next').click(); // Save mapping
     await expect(page.locator('#cw-next')).toHaveText(/Done/);
+    // Set zero here on each joint: Enable motors waits for it (SAFETY.md rule 8).
+    for (const joint of ['shoulder', 'elbow']) {
+      await page.locator(`#cw-zero-${joint}`).click();
+      await expect(page.locator(`#cw-zeroed-${joint}`)).toHaveText('Zero set');
+    }
     await page.locator('#cw-next').click(); // Done (opened like "Connect a device": the mode stays)
     await expect(wizard).toBeHidden();
     // Telemetry already flows with the motors off and in simulation mode.

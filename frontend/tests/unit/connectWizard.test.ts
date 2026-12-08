@@ -49,6 +49,8 @@ class FakeClient {
   enabled = false;
   q = [0, 0, 0];
   qCmd = [0, 0, 0];
+  /** Joints whose channel was zeroed since the device connected (the board's `homed`). */
+  homed = new Set<string>();
 
   readonly api: WizardClient = {
     request: (async (msg: Outgoing) => {
@@ -111,6 +113,7 @@ class FakeClient {
       case 'hw.ports.list':
         return { v: 1, type: 'hw.ports', ports: this.ports };
       case 'hw.connect':
+        this.homed.clear(); // a device starts unhomed
         return msg.transport === 'fake'
           ? device('dev1', {
               ...this.deviceCaps,
@@ -151,6 +154,17 @@ class FakeClient {
         return { v: 1, type: 'session.mode', mode: msg.mode };
       case 'hw.enable':
         if (this.mode !== 'hardware') return new WsRequestError('HW_NOT_READY', 'switch to hardware mode first');
+        if ((this.deviceCaps.features ?? ['set_zero']).includes('set_zero')) {
+          // SAFETY.md rule 8: every mapped joint homed first.
+          const missing = this.mapping.map((m) => m.joint).filter((j) => !this.homed.has(j));
+          if (missing.length)
+            return new WsRequestError(
+              'HW_NOT_HOMED',
+              `${missing.join(', ')} ${missing.length === 1 ? "isn't" : "aren't"} homed: the motors can't be enabled until every joint is`,
+              'Move each joint to its zero with the motors off, then press Set zero here (hw.set_zero)',
+              missing,
+            );
+        }
         if (!this.enabled) this.qCmd = [...this.q]; // the command starts at the measured pose
         this.enabled = true;
         return this.motion();
@@ -167,6 +181,7 @@ class FakeClient {
         if (this.enabled) return new WsRequestError('HW_NOT_READY', 'a zero can only be set with the motors disabled');
         const i = ['q1', 'q2', 'q3'].indexOf(msg.joint);
         this.q[i] = this.qCmd[i] = msg.value ?? 0;
+        this.homed.add(msg.joint);
         const m = this.mapping.find((x) => x.joint === msg.joint)!;
         return {
           v: 1,
@@ -834,18 +849,32 @@ describe('navigation', () => {
 
 const DEG = Math.PI / 180;
 
-/** Connected, q1..q3 mapped on channels 0..2, at step ④. */
-async function atTest(setup?: (fake: FakeClient) => void): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
+/**
+ * Connected, q1..q3 mapped on channels 0..2, at step ④. With `zeroed`, every joint the
+ * device can zero has had *Set zero here* (the motors can't go on before, SAFETY.md rule 8).
+ */
+async function atTest(
+  setup?: (fake: FakeClient) => void,
+  { zeroed = false } = {},
+): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
   const { wizard, fake } = await connectedWizard(3, JOINTS, setup);
   wizard.goTo('map');
   await wizard.next(); // Save mapping → ④
   expect(wizard.state.step).toBe('test');
+  if (zeroed) await zeroAll(wizard);
   return { wizard, fake };
 }
 
-/** At step ④ with the motors on. */
+/** *Set zero here* on every row whose device can set a zero (motors off). */
+async function zeroAll(wizard: ConnectWizard): Promise<void> {
+  for (const r of wizard.state.test.rows) {
+    if (wizard.canSetZero(r.joint)) expect(await wizard.setZero(r.joint)).toBe(true);
+  }
+}
+
+/** At step ④ with every joint zeroed and the motors on. */
 async function motorsOn(setup?: (fake: FakeClient) => void): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
-  const { wizard, fake } = await atTest(setup);
+  const { wizard, fake } = await atTest(setup, { zeroed: true });
   expect(await wizard.motorsOn()).toBe(true);
   return { wizard, fake };
 }
@@ -870,7 +899,7 @@ describe('step ④: test and enable', () => {
   });
 
   it('turns the motors on: hardware mode first, then hw.enable', async () => {
-    const { wizard, fake } = await atTest();
+    const { wizard, fake } = await atTest(undefined, { zeroed: true });
     const n = fake.requests.length;
     expect(await wizard.motorsOn()).toBe(true);
     expect(after(fake, n)).toEqual([{ type: 'session.set_mode', mode: 'hardware' }, { type: 'hw.enable' }]);
@@ -1033,7 +1062,7 @@ describe('step ④: test and enable', () => {
     ['HW_BUSY', 'controlled elsewhere', [], 'Another window or tab controls this device.', 'STOP'],
     ['HW_NOT_CONNECTED', 'no device dev1', [], "The device isn't connected anymore.", 'connect it again'],
   ])('enable refused with %s: plain words, with the details', async (code, message, details, words, hint) => {
-    const { wizard, fake } = await atTest();
+    const { wizard, fake } = await atTest(undefined, { zeroed: true });
     const backend = fake.answer;
     fake.answer = (msg) =>
       msg.type === 'hw.enable' ? new WsRequestError(code, message, 'a technical hint', details) : backend(msg);
@@ -1063,7 +1092,7 @@ describe('step ④: test and enable', () => {
   });
 
   it('Skip tests warns first, then enables without testing', async () => {
-    const { wizard, fake } = await atTest();
+    const { wizard, fake } = await atTest(undefined, { zeroed: true });
     wizard.skipTests();
     expect(wizard.state.test.confirmSkip).toBe(true);
     wizard.cancelSkip();
@@ -1129,6 +1158,87 @@ describe('step ④: test and enable', () => {
     fake.emit(fake.state());
     expect(redraws).toBe(1);
     expect(wizard.state.test.measured).toEqual([1 * DEG, 0, 0]);
+  });
+
+  it('Turn on motors waits until every joint has its zero: it says why and sends nothing', async () => {
+    const { wizard, fake } = await atTest();
+    expect(wizard.zeros()).toEqual({ pending: ['q1', 'q2', 'q3'], total: 3 });
+    const n = fake.requests.length;
+    expect(await wizard.motorsOn()).toBe(false);
+    expect(await wizard.finish()).toBe(false); // nor Enable motors / Enable without testing
+    expect(after(fake, n)).toEqual([]);
+    expect(wizard.state.test.error).toMatchObject({
+      code: 'HW_NOT_HOMED',
+      message: 'Set zero on every joint first (0 of 3 done).',
+      hint: expect.stringMatching(/move each joint by hand to its zero position, then press Set zero here/),
+    });
+    expect(wizard.state.test.announce).toBe('Set zero on every joint first (0 of 3 done).');
+
+    expect(await wizard.setZero('q2')).toBe(true);
+    expect(wizard.isZeroed('q2')).toBe(true);
+    expect(wizard.isZeroed('q1')).toBe(false);
+    expect(wizard.zeros()).toEqual({ pending: ['q1', 'q3'], total: 3 });
+    expect(await wizard.motorsOn()).toBe(false);
+    expect(wizard.state.test.error!.message).toBe('Set zero on every joint first (1 of 3 done).');
+
+    await wizard.setZero('q1');
+    await wizard.setZero('q3');
+    expect(wizard.zeros().pending).toEqual([]);
+    expect(await wizard.motorsOn()).toBe(true);
+    expect(wizard.state.test.error).toBeNull();
+  });
+
+  it("HW_NOT_HOMED (the board restarted and lost its zeros): the backend's words, and those joints need a zero again", async () => {
+    const { wizard, fake } = await atTest(undefined, { zeroed: true });
+    fake.homed.delete('q1'); // the board restarted between Set zero and Enable
+    fake.homed.delete('q3');
+    expect(await wizard.motorsOn()).toBe(false);
+    expect(wizard.state.test.error).toEqual({
+      code: 'HW_NOT_HOMED',
+      message: "Q1, q3 aren't homed: the motors can't be enabled until every joint is.",
+      hint: 'Move each joint to its zero with the motors off, then press Set zero here (hw.set_zero).',
+    });
+    expect(wizard.zeros()).toEqual({ pending: ['q1', 'q3'], total: 3 });
+    expect(wizard.isZeroed('q2')).toBe(true);
+    // Pressing it again sends nothing until they are zeroed.
+    const n = fake.requests.length;
+    expect(await wizard.motorsOn()).toBe(false);
+    expect(after(fake, n)).toEqual([]);
+    await wizard.setZero('q1');
+    await wizard.setZero('q3');
+    expect(await wizard.motorsOn()).toBe(true);
+  });
+
+  it('forgets the zeros when the device disconnects, a robot is loaded, or a joint moves to another channel', async () => {
+    const { wizard, fake } = await atTest(undefined, { zeroed: true });
+    expect(wizard.zeros().pending).toEqual([]);
+    // Another channel for q3: its zero was for the old one.
+    fake.mapping = fake.mapping.map((m) => (m.joint === 'q3' ? { ...m, channel: 1 } : m));
+    fake.emit({ v: 1, type: 'hw.mapping', joints: [...fake.mapping] });
+    expect(wizard.zeros().pending).toEqual(['q3']);
+    // A robot load starts over.
+    wizard.setJoints(JOINTS);
+    expect(wizard.state.zeroed).toEqual([]);
+
+    const again = await atTest(undefined, { zeroed: true });
+    again.fake.emit(device('dev1', { status: 'disconnected', reason: 'unplugged' }));
+    expect(again.wizard.state.zeroed).toEqual([]);
+    // Connected again (a fresh board): still none.
+    again.fake.emit(device('dev1'));
+    expect(again.wizard.state.zeroed).toEqual([]);
+    // A plain update of a connected device (control, faults) keeps them.
+    const kept = await atTest(undefined, { zeroed: true });
+    kept.fake.emit(device('dev1', { control: 'you' }));
+    expect(kept.wizard.state.zeroed.map((z) => z.joint)).toEqual(['q1', 'q2', 'q3']);
+    kept.wizard.reset(); // a new backend session
+    expect(kept.wizard.state.zeroed).toEqual([]);
+  });
+
+  it('a board without set_zero needs no zeros: its joints count as fine', async () => {
+    const { wizard, fake } = await atTest((f) => (f.deviceCaps = { features: [] }));
+    expect(wizard.zeros()).toEqual({ pending: [], total: 0 });
+    expect(await wizard.motorsOn()).toBe(true);
+    expect(fake.types().filter((t) => t === 'hw.set_zero')).toEqual([]);
   });
 
   it('reset() clears step ④', async () => {
@@ -1298,9 +1408,10 @@ class FakeDocument {
   }
 }
 
-/** A wizard at step ④ and its dialog, drawn on a `FakeDocument`. */
+/** A wizard at step ④ and its dialog, drawn on a `FakeDocument`: motors on, unless `motorsOff`. */
 async function viewAtTest(
   setup?: (fake: FakeClient) => void,
+  { motorsOff = false } = {},
 ): Promise<{ wizard: ConnectWizard; fake: FakeClient; doc: FakeDocument }> {
   const doc = new FakeDocument();
   vi.stubGlobal('document', doc);
@@ -1308,7 +1419,7 @@ async function viewAtTest(
   vi.stubGlobal('HTMLDetailsElement', FakeDetails);
   vi.stubGlobal('HTMLInputElement', FakeInput);
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0));
-  const { wizard, fake } = await motorsOn(setup);
+  const { wizard, fake } = motorsOff ? await atTest(setup) : await motorsOn(setup);
   new ConnectWizardView(wizard, doc.body as unknown as HTMLElement);
   fake.emit(fake.state()); // the first measured positions
   await frame();
@@ -1388,6 +1499,54 @@ describe('step ④ view: telemetry does not rebuild the dialog', () => {
     const after = doc.getElementById('cw-motors')!;
     expect(after).not.toBe(motors); // a new dialog was built
     expect(after.textContent).toBe('Turn on motors for testing');
+  });
+});
+
+describe('step ④ view: zeros before the motors (SAFETY.md rule 8)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Turn on motors can't be pressed until every joint is zeroed, and says why", async () => {
+    const { wizard, doc } = await viewAtTest(undefined, { motorsOff: true });
+    const motors = doc.getElementById('cw-motors')!;
+    expect(motors.matches(':disabled')).toBe(true);
+    expect(motors.getAttribute('aria-describedby')).toBe('cw-motors-reason');
+    expect(doc.getElementById('cw-motors-reason')!.textContent).toMatch(
+      /^Set zero on every joint first \(0 of 3 done\)\. With the motors off, move each joint by hand to its zero position/,
+    );
+    expect(doc.getElementById('cw-zeroed-q1')!.textContent).toBe('Zero not set');
+    expect(doc.getElementById('cw-zero-help-q1')!.textContent).toMatch(/Move the joint by hand to where it should read 0\.0°/);
+
+    await wizard.setZero('q1');
+    await frame();
+    expect(doc.getElementById('cw-zeroed-q1')!.textContent).toBe('Zero set');
+    expect(doc.getElementById('cw-motors-reason')!.textContent).toMatch(/\(1 of 3 done\)/);
+
+    await wizard.setZero('q2');
+    await wizard.setZero('q3');
+    await frame();
+    expect(doc.getElementById('cw-motors-reason')).toBeNull();
+    const ready = doc.getElementById('cw-motors')!;
+    expect(ready.matches(':disabled')).toBe(false);
+    expect(ready.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('Enable without testing waits for the zeros too', async () => {
+    const { wizard, doc } = await viewAtTest(undefined, { motorsOff: true });
+    wizard.skipTests();
+    await frame();
+    expect(doc.getElementById('cw-skip-confirm')!.matches(':disabled')).toBe(true);
+    await zeroAll(wizard);
+    await frame();
+    expect(doc.getElementById('cw-skip-confirm')!.matches(':disabled')).toBe(false);
+  });
+
+  it('a board without set_zero: no zero badge, and the motors can go on', async () => {
+    const { doc } = await viewAtTest((f) => (f.deviceCaps = { features: [] }), { motorsOff: true });
+    expect(doc.getElementById('cw-zeroed-q1')).toBeNull();
+    expect(doc.getElementById('cw-motors-reason')).toBeNull();
+    expect(doc.getElementById('cw-motors')!.matches(':disabled')).toBe(false);
   });
 });
 

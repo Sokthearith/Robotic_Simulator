@@ -5,7 +5,8 @@
  *
  * - ② shows each channel in plain words, and which can't drive a joint.
  * - ③ won't map a joint to channel 1, says why, and sends nothing.
- * - ④ shows no *Set zero here*, with the reason instead.
+ * - ④ shows no *Set zero here*, with the reason instead, and the motors don't
+ *   wait for zeros it can't set (SAFETY.md rule 8 asks only boards with `set_zero`).
  * - axe finds nothing on each screen.
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -72,7 +73,18 @@ test('a board without set_zero and a speed-only channel: the wizard says so and 
     // ---- ④ no Set zero here, and why ----------------------------------------
     await expect(page.locator('#cw-zero-shoulder')).toHaveCount(0);
     await expect(page.locator('#cw-zero-none-shoulder')).toContainText("This board can't set its zero itself");
+    await expect(page.locator('#cw-zeroed-shoulder')).toHaveCount(0);
     await axe(page, 'dialog.cw');
+
+    // ---- ④ it can't set a zero, so the motors don't wait for one -------------
+    await expect(page.locator('#cw-motors-reason')).toHaveCount(0);
+    const motors = page.locator('#cw-motors');
+    await expect(motors).toBeEnabled();
+    await motors.click(); // hardware mode, then hw.enable
+    await expect(motors).toHaveText('Turn motors off');
+    await expect(page.locator('#mode-badge')).toHaveText('Hardware');
+    await motors.click();
+    await expect(motors).toHaveText('Turn on motors for testing');
     expect(errors).toEqual([]);
   } finally {
     fake.stop();

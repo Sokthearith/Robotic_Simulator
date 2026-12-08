@@ -8,6 +8,8 @@
  * be raised; STOP (click and `Space`) ends motion and *Enable motors* is
  * needed again. The pseudo-terminal run also injects a fault: *Enable motors*
  * can't be pressed, says why, and is needed again once the fault is cleared.
+ * Before any of it, *Enable motors* waits for *Set zero here* on every joint
+ * (SAFETY.md rule 8): it can't be pressed, says why, and offers the wizard.
  *
  * The connect wizard steps ①-③ are the Phase 2 ones (hardware.spec.ts); the
  * helpers are copied from there. two_link_arm has no pose that collides
@@ -232,6 +234,38 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       await axe(page, 'header');
       await axe(page, '#hw-motion-note');
 
+      // ---- no zeros yet: Enable motors can't be pressed, says why, sends nothing ----
+      await expect(enableButton).toHaveAttribute('aria-disabled', 'true');
+      const reason = page.locator('#hw-enable-reason');
+      await expect(reason).toBeVisible();
+      await expect(reason).toContainText('Set zero on every joint first (0 of 2 done).');
+      await expect(reason).toContainText('press Set zero here in the connect wizard');
+      await enableButton.click({ force: true, timeout: 5_000 }); // aria-disabled: says why, sends nothing
+      const toast = page.locator('#toast');
+      await expect(toast).toContainText('Set zero on every joint first');
+      expect(count(sent, 'hw.enable')).toBe(0);
+      const openZero = page.locator('#hw-open-zero');
+      await expect(openZero).toBeVisible();
+      await expect.poll(async () => (await openZero.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      await axe(page, '#hw-motion-note');
+
+      // ---- Set zero here on each joint (motors off), in step ④ of the wizard ----
+      await openZero.click();
+      await expect(wizard).toBeVisible();
+      await expect(page.locator('#cw-motors-reason')).toContainText('Set zero on every joint first (0 of 2 done).');
+      await expect(page.locator('#cw-motors')).toBeDisabled();
+      for (const joint of ['shoulder', 'elbow']) {
+        await page.locator(`#cw-zero-${joint}`).click();
+        await expect(page.locator(`#cw-zeroed-${joint}`)).toHaveText('Zero set');
+      }
+      expect(sent.filter((m) => m.type === 'hw.set_zero').map((m) => m.joint)).toEqual(['shoulder', 'elbow']);
+      await expect(page.locator('#cw-motors-reason')).toHaveCount(0);
+      await page.locator('#cw-next').click(); // Done
+      await expect(wizard).toBeHidden();
+      await expect(enableButton).toHaveAttribute('aria-disabled', 'false');
+      await expect(reason).toBeHidden();
+      await expect(openZero).toBeHidden();
+
       // Enable motors is reachable from the keyboard (Space stays STOP).
       await enableButton.focus();
       await expect(enableButton).toBeFocused();
@@ -267,7 +301,6 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       const accepted = (await viewer(page)).commanded!;
       await page.locator('#slider-q1').evaluate((el) => ((el as HTMLInputElement).max = '170'));
       await setRange(page, '#slider-q1', 170);
-      const toast = page.locator('#toast');
       await expect(toast).toContainText('Refused: that position is past a joint limit');
       await expect(toast).toContainText('shoulder');
       await expect(toast).toContainText('Nothing was sent to the robot.');
@@ -318,7 +351,6 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
         await stoppedAndLocked(page, frames, off); // a fault ends motion
         await expect(enableButton).toBeVisible();
         await expect(enableButton).toHaveAttribute('aria-disabled', 'true');
-        const reason = page.locator('#hw-enable-reason');
         await expect(reason).toBeVisible();
         await expect(reason).toContainText("Can't enable while a fault is latched");
         const enablesBefore = count(sent, 'hw.enable');

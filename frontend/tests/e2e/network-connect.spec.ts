@@ -125,9 +125,15 @@ test('connect a board over the network: the notice, a busy device, and a recent 
     await page.locator('#cw-next').click(); // Next: map joints
     await expect(wizard).toContainText('shoulder');
     await page.locator('#cw-next').click(); // Save mapping
-    await expect(wizard).toContainText("Let's check each motor turns the right way.");
+    await expect(wizard).toContainText('First give each joint its zero');
     expect(sent.filter((m) => m.type === 'hw.map')).toHaveLength(2);
+    // Set zero here on each joint first: the motors wait for it (SAFETY.md rule 8).
+    for (const joint of ['shoulder', 'elbow']) {
+      await page.locator(`#cw-zero-${joint}`).click();
+      await expect(page.locator(`#cw-zeroed-${joint}`)).toHaveText('Zero set');
+    }
     const motors = page.locator('#cw-motors');
+    await expect(motors).toBeEnabled();
     await motors.click(); // hardware mode, then hw.enable
     await expect(motors).toHaveText('Turn motors off');
     await expect(page.locator('#cw-jog-now-shoulder')).not.toHaveText('—');

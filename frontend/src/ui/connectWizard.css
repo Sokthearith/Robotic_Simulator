@@ -693,6 +693,11 @@
   font-size: 15px;
   font-weight: 700;
 }
+/* Why the motors can't go on yet (every joint needs its zero first, SAFETY.md rule 8). */
+.cw-motors-reason {
+  margin-top: 4px;
+  color: var(--warn);
+}
 .cw-jog {
   display: grid;
   gap: 12px;

@@ -259,6 +259,8 @@ export type ErrorCode =
   | 'HW_FAULT'
   | 'HW_TIMEOUT'
   | 'HW_NOT_READY'
+  /** `hw.enable`: a mapped joint isn't homed yet (`details`: the joints); press *Set zero here*. */
+  | 'HW_NOT_HOMED'
   /** The device can't do it (its `CAPABILITIES`); nothing was sent to it. */
   | 'NOT_SUPPORTED'
   /** Not available in this version yet (a request whose handler hasn't landed). */
