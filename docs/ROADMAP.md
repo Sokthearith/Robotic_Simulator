@@ -80,16 +80,16 @@ hardware work starts.
 
 Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no file.
 
-## Phase 5: Control and analysis · 🟡 in progress ([detailed plan](PLAN-phase-5.md))
+## Phase 5: Control and analysis · 🟡 done in simulation, bench tests pending ([detailed plan](PLAN-phase-5.md))
 
 | Item | Status |
 |---|---|
 | Contracts: the control and analysis WebSocket messages, `SET_GAINS` and the `DRIVER` fault in protocol v0, stubs for both phases | ✅ P5-T1 (every request has its handler since P5-T6) |
-| Telemetry graphs (uPlot), PID panel with live gains ([ADR-0011](adr/0011-live-gain-tuning.md)) | 🟡 `hw.gains`, `hw.telemetry_rate` and the 100 Hz browser cap in the backend (P5-T6); the panel is P5-T8 |
-| Step response (overshoot, settling time), tracking error ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)) | 🟡 the math (P5-T2) and `hw.step` (P5-T6) ✅; the UI is P5-T8 |
-| Filters (low-pass, Kalman), recordings and CSV export, system identification ([ADR-0012](adr/0012-telemetry-recording-and-analysis.md)) | 🟡 the math (P5-T2, P5-T3), the recorder and CSV (P5-T5) and the requests (P5-T6) ✅; the UI is P5-T8 |
-| FakeDevice with simulated motor dynamics and PID | 📋 |
-| ODrive (MKS ODrive Mini) over CAN from the ESP32, TWAI and MCP2515, with a simulated ODrive ([ADR-0014](adr/0014-odrive-can-channel.md)) | 📋 |
+| Telemetry graphs (uPlot), PID panel with live gains ([ADR-0011](adr/0011-live-gain-tuning.md)) | ✅ the telemetry dock (P5-T7) and the PID panel with confirm and restore (P5-T8), on FakeDevice; 🟡 real boards: HT-13 |
+| Step response (overshoot, settling time), tracking error ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)) | ✅ the math (P5-T2), `hw.step` (P5-T6) and the panel (P5-T8) |
+| Filters (low-pass, Kalman), recordings and CSV export, system identification ([ADR-0012](adr/0012-telemetry-recording-and-analysis.md)) | ✅ the math (P5-T2, P5-T3), the recorder and CSV (P5-T5), the requests (P5-T6) and the panel (P5-T8); 🟡 on real data: HT-14 |
+| FakeDevice with simulated motor dynamics and PID | ✅ P5-T4 (+ P5-H1) |
+| ODrive (MKS ODrive Mini) over CAN from the ESP32, TWAI and MCP2515, with a simulated ODrive ([ADR-0014](adr/0014-odrive-can-channel.md)) | 🟡 `ODriveChannel`, both CAN back ends, `esp32_odrive` and `native_device --odrive` (P5-T10, P5-T11): native tests and the conformance suite pass against the simulated ODrive; not flashed yet, bench tests HT-10…HT-12 pending |
 | A simple Arduino API on top of the library ([ADR-0015](adr/0015-simple-arduino-api.md)) | 🟡 `RoboSim.h`, three examples and [ARDUINO_API.md](ARDUINO_API.md) (P5-T12); on the PC the `01_ODriveCAN` sketch passes the conformance suite at both levels; the ESP32 builds are not flashed yet |
 | Binary protocol v1 | ➡️ moved to Phase 6: P5-T9 measured v0 at 73 % of a 921,600 baud link for 500 Hz × 2 channels × 3 fields (rule: ≤ 50 %) |
 
