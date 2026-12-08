@@ -71,7 +71,8 @@ function start(): void {
   const state = createEditorState();
   mountTable(document.getElementById('editor-table')!, state);
   mountPreview(document.getElementById('editor-preview')!, state);
-  mountDiagram(document.getElementById('editor-diagram')!, state);
+  // The 3D preview (P6-T7) fetches `state.preview` once per edit; the diagram only draws it.
+  mountDiagram(document.getElementById('editor-diagram')!, state, { fetchPreview: false });
   mountHardware(document.getElementById('editor-hardware')!, state);
   wireTabs();
   showTab(tabFromHash(location.hash), false);

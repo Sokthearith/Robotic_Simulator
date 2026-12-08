@@ -1,6 +1,6 @@
 /**
  * The robot editor's shell (P6-T1, docs/PLAN-phase-6.md Step 1): `/editor.html`
- * opens with three tabs (Robot, Diagram, Hardware) whose views are still empty,
+ * opens with three tabs (Robot, Diagram, Hardware),
  * the tabs work with the mouse, the keyboard and the URL hash, axe finds no
  * violation, and the main app links to it. The views themselves are P6-T7, T8
  * and T10's (`editor.spec.ts`, `diagram.spec.ts`, `hardware-setup.spec.ts`).
@@ -31,7 +31,8 @@ test('the robot editor opens with three empty tabs, usable by keyboard, axe clea
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Robot editor/i);
   await expect(page.getByRole('tab')).toHaveCount(3);
   await expect(tab(page, 'Robot')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#editor-table')).toContainText('Coming soon (P6-T7)');
+  // The Robot tab's table (P6-T7) opens a draft at start-up (editor.spec.ts).
+  await expect(page.locator('#editor-table tbody tr')).toHaveCount(3);
   await expect(page.locator('#editor-preview')).toBeVisible();
   await expect(page.locator('#panel-diagram')).toBeHidden();
   for (const button of await page.getByRole('tab').all()) {
@@ -43,7 +44,8 @@ test('the robot editor opens with three empty tabs, usable by keyboard, axe clea
   await tab(page, 'Diagram').click();
   await expect(page.locator('#panel-diagram')).toBeVisible();
   await expect(page.locator('#panel-robot')).toBeHidden();
-  await expect(page.locator('#editor-diagram')).toContainText('Coming soon (P6-T8)');
+  // The diagram (P6-T8) draws the draft the table opened at start-up.
+  await expect(page.locator('#editor-diagram svg[data-view]')).toHaveCount(3);
   await expect(page).toHaveURL(/#diagram$/);
   await tab(page, 'Diagram').press('ArrowRight');
   await expect(tab(page, 'Hardware')).toBeFocused();
