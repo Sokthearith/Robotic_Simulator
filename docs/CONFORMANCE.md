@@ -100,10 +100,17 @@ board. Skipped checks don't fail the run.
 
 The checks read what your board says about itself: its channel count,
 `watchdog_ms`, `max_telemetry_hz`, `features` and motor and encoder types. On a
-board, which keeps its settings between checks, each motion check first gives
-every channel the test limits and sets its reading to 0 with `SET_ZERO` (that
-moves the reading, not the motor). A board without `set_zero` should be
-powered up fresh before a motion run.
+board, which keeps its settings between checks, each motion check first
+disables every channel and waits until it is **at rest**: below 0.04 rad/s and
+its reading within 0.008 rad, both for 0.1 s (a drive that coasts when disabled,
+like an ODrive in IDLE, may still be moving from the last check; a board that
+reports a velocity of 0 while it drifts isn't at rest), then gives every channel the test limits and sets
+its reading to 0 with `SET_ZERO` (that moves the reading, not the motor). A
+joint still moving 2 s after STOP fails the check; the failure shows in the
+motion check that runs next, not the one that left the joint moving. The
+`SET_ZERO` check allows the reading to differ by twice its noise at rest (0 on a
+device program), never more than 0.01 rad. A
+board without `set_zero` should be powered up fresh before a motion run.
 
 ## Device programs: FakeDevice and `native_device`
 
