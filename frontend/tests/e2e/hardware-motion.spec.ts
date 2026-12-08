@@ -93,6 +93,10 @@ async function openApp(page: Page): Promise<void> {
 
 async function axe(page: Page, include: string): Promise<void> {
   const result = await new AxeBuilder({ page }).include(include).analyze();
+  // axe finishes its run in a blank page of the same context, which leaves this page in
+  // the background: Chromium then throttles its animation frames, and locator checks
+  // (boundingBox, visible) can stall for seconds. Bring it back to the front.
+  await page.bringToFront();
   expect(result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(', ')})`)).toEqual([]);
 }
 
