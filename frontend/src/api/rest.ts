@@ -12,6 +12,7 @@ import type {
   EditorProblem,
   HardwareCatalogJson,
   PinProblem,
+  SavedProfileJson,
   SketchJson,
   UrdfImportResult,
 } from './messages';
@@ -122,12 +123,12 @@ export async function checkProfile(profile: ProfileJson): Promise<PinProblem[]> 
   return (await json<{ problems: PinProblem[] }>('POST', '/api/editor/hardware/check', { profile })).problems;
 }
 
-/** Save a hardware profile as `name` in the user folder. P6-T9. */
-export async function saveProfile(name: string, profile: ProfileJson): Promise<void> {
-  await send('PUT', `/api/editor/profiles/${encodeURIComponent(name)}`, { profile });
+/** Save a hardware profile as `name` in the user folder; the reply says where. P6-T9. */
+export async function saveProfile(name: string, profile: ProfileJson): Promise<SavedProfileJson> {
+  return json<SavedProfileJson>('PUT', `/api/editor/profiles/${encodeURIComponent(name)}`, { profile });
 }
 
-/** The board's Arduino sketch for a profile (ADR-0015). P6-T9. */
-export async function makeSketch(profile: ProfileJson): Promise<SketchJson> {
-  return json<SketchJson>('POST', '/api/editor/hardware/sketch', { profile });
+/** The Arduino sketch of a profile's board (ADR-0015); `device` picks one when several have a board. P6-T9. */
+export async function makeSketch(profile: ProfileJson, device?: string): Promise<SketchJson> {
+  return json<SketchJson>('POST', '/api/editor/hardware/sketch', device === undefined ? { profile } : { profile, device });
 }

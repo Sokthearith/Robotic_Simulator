@@ -48,7 +48,7 @@ test('the robot editor opens with three empty tabs, usable by keyboard, axe clea
   await tab(page, 'Diagram').press('ArrowRight');
   await expect(tab(page, 'Hardware')).toBeFocused();
   await expect(tab(page, 'Hardware')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#editor-hardware')).toContainText('Coming soon (P6-T10)');
+  await expect(page.locator('#editor-hardware')).toContainText('Hardware setup'); // P6-T10's view replaces the placeholder
   await page.keyboard.press('ArrowRight');
   await expect(tab(page, 'Robot')).toBeFocused();
   await page.keyboard.press('End');
