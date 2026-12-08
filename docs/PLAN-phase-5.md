@@ -383,7 +383,7 @@ profiles/esp32_odrive_can.example.yaml
   PR creates it: the driver's status, wiring for both back ends, the 5 V
   MISO divider for MCP2515 modules, the odrivetool settings).
 
-- [ ] **P5-T12** The simple Arduino API ([ADR-0015](adr/0015-simple-arduino-api.md)):
+- [x] **P5-T12** The simple Arduino API ([ADR-0015](adr/0015-simple-arduino-api.md)):
   `RoboSim.h` and `easy/` (the global `robot`, `addJoint`, `begin`,
   `beginWiFi`, `update`, `joint(i)` / `joint("name")` read access; drivers
   `ODrive`, `StepDir`, `PwmHBridge`; encoder `Quadrature`; `CanBus::twai` /

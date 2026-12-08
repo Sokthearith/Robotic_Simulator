@@ -1,11 +1,30 @@
 {
   "name": "RoboSimDevice",
   "version": "0.1.0",
-  "description": "Device side of the Robotic_Simulator device protocol v0: framing, CRC, JSON messages, and (from Phase 3) channels and the device loop.",
-  "keywords": "robot, robotics, protocol, stepper, encoder",
+  "description": "Device side of the Robotic_Simulator device protocol v0: framing, CRC, JSON messages, channels and the device loop, board ports, and the simple Arduino API (RoboSim.h: robot.addJoint, robot.update).",
+  "keywords": "robot, robotics, protocol, stepper, encoder, odrive, can",
   "license": "MIT",
+  "homepage": "https://github.com/Sokthearith/Robotic_Simulator/blob/main/docs/ARDUINO_API.md",
   "frameworks": "*",
   "platforms": "*",
+  "headers": ["RoboSim.h", "RoboSimDevice.h"],
+  "examples": [
+    {
+      "name": "01_ODriveCAN",
+      "base": "examples/01_ODriveCAN",
+      "files": ["01_ODriveCAN.ino"]
+    },
+    {
+      "name": "02_StepDir",
+      "base": "examples/02_StepDir",
+      "files": ["02_StepDir.ino"]
+    },
+    {
+      "name": "03_WiFi",
+      "base": "examples/03_WiFi",
+      "files": ["03_WiFi.ino", "wifi_secrets.example.h"]
+    }
+  ],
   "build": {
     "srcDir": "src",
     "includeDir": "src"

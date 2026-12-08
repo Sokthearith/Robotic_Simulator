@@ -90,7 +90,7 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 | Filters (low-pass, Kalman), recordings and CSV export, system identification ([ADR-0012](adr/0012-telemetry-recording-and-analysis.md)) | 🟡 the math (P5-T2, P5-T3), the recorder and CSV (P5-T5) and the requests (P5-T6) ✅; the UI is P5-T8 |
 | FakeDevice with simulated motor dynamics and PID | 📋 |
 | ODrive (MKS ODrive Mini) over CAN from the ESP32, TWAI and MCP2515, with a simulated ODrive ([ADR-0014](adr/0014-odrive-can-channel.md)) | 📋 |
-| A simple Arduino API on top of the library ([ADR-0015](adr/0015-simple-arduino-api.md)) | 📋 |
+| A simple Arduino API on top of the library ([ADR-0015](adr/0015-simple-arduino-api.md)) | 🟡 `RoboSim.h`, three examples and [ARDUINO_API.md](ARDUINO_API.md) (P5-T12); on the PC the `01_ODriveCAN` sketch passes the conformance suite at both levels; the ESP32 builds are not flashed yet |
 | Binary protocol v1 | ➡️ moved to Phase 6: P5-T9 measured v0 at 73 % of a 921,600 baud link for 500 Hz × 2 channels × 3 fields (rule: ≤ 50 %) |
 
 ## Phase 6: Robot editor, URDF and meshes · 📋 planned ([detailed plan](PLAN-phase-6.md))
