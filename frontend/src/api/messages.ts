@@ -807,7 +807,7 @@ export interface WaypointJson {
   /** Joint values, SI, in the program's `joint_order`. */
   q: number[];
   move?: MoveKind;
-  /** Fraction of the joints' velocity and acceleration limits, (0, 1]. */
+  /** Speed %, (0, 1]: × the joints' velocity limits and (squared) × their acceleration limits. */
   speed?: number;
   /** Seconds to wait after arriving, 0-60. */
   dwell?: number;

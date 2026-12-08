@@ -173,7 +173,7 @@ class RobotSession:
         """Hardware mode: the speed cap, a fraction of each joint's velocity limit."""
         self._collision: tuple[RobotModel, tuple[float, ...], CollisionReport] | None = None
         self.motion = SessionMotion(self)
-        """``motion.*`` and ``program.*`` (Phase 7, ``session/motion.py``, P7-T3)."""
+        """``motion.*`` and ``program.*`` (Phase 7, ``session/motion.py``)."""
 
     @property
     def clock(self) -> Callable[[], float]:
@@ -211,8 +211,8 @@ class RobotSession:
         return self.source is not None and self.source.read().moving
 
     def busy(self) -> bool:
-        """Something plays (a program, P7-T3): ``api/ws.py`` keeps streaming ``state``
-        even while the joints rest (a dwell)."""
+        """A program plays (``session/motion.py``): ``api/ws.py`` keeps streaming
+        ``state`` even while the joints rest (a dwell)."""
         return self.motion.busy()
 
     def drain_events(self) -> list[BaseModel]:
@@ -254,14 +254,22 @@ class RobotSession:
     # ---- messages ------------------------------------------------------------
 
     def handle(self, msg: BaseModel) -> list[BaseModel]:
-        """Process one client message; return the replies (and state) to send."""
+        """Process one client message; return the replies (and state) to send.
+
+        A request that moves the robot, loads a robot or changes the mode
+        first ends a playing program (its ``program.done`` comes first)."""
         re = getattr(msg, "id", None)
+        ended = (
+            self.motion.interrupt(f"stopped by {getattr(msg, 'type', '?')}")
+            if (_ends_a_program(msg, self.mode))
+            else []
+        )
         try:
-            return self._dispatch(msg, re)
+            return [*ended, *self._dispatch(msg, re)]
         except SessionError as err:
-            return [err.to_message(re)]
+            return [*ended, err.to_message(re)]
         except KinematicsUnavailable as exc:
-            return [SessionError("IK_UNAVAILABLE", str(exc)).to_message(re)]
+            return [*ended, SessionError("IK_UNAVAILABLE", str(exc)).to_message(re)]
 
     def _dispatch(self, msg: BaseModel, re: str | None) -> list[BaseModel]:
         match msg:
@@ -299,7 +307,7 @@ class RobotSession:
                 model, _ = self._robot()
                 poses = self._kin.poses(model, self._joint_vector(model, q))
                 return [s.FkResultMessage(re=re, links=poses.links, ee=poses.ee)]
-            # Phase 7 (P7-T1): routed to the modules that bring them
+            # Phase 7: motion and programs (session/motion.py), the tool jog (session/jog.py)
             case s.MotionPlan() | s.ProgramCheck() | s.ProgramRun() | s.ProgramStop():
                 return self.motion.handle(msg, re)
             case s.IkJog():
@@ -350,7 +358,18 @@ class RobotSession:
         ee = self._end_effector(model, msg.ee)
         seed = source.read().q_cmd
         res = self._kin.solve_ik(model, msg.target.xyz, seed, ee, msg.target.rpy)
-        reply = s.IkResultMessage(
+        reply = self._ik_reply(re, ee, res)
+        if not msg.apply:
+            return [reply]
+        # Like v4, an unreachable target still moves the robot to the closest pose
+        # (on hardware too, once the limit and collision checks pass).
+        self._move(res.q)
+        return self._with_state([reply])
+
+    @staticmethod
+    def _ik_reply(re: str | None, ee: str, res: Any) -> s.IkResultMessage:
+        """``ik.result`` for an ``IKResult`` (``ik.solve``, ``ik.jog``)."""
+        return s.IkResultMessage(
             re=re,
             ok=res.ok,
             ee=ee,
@@ -364,12 +383,6 @@ class RobotSession:
             solver=res.solver,
             ms=res.ms,
         )
-        if not msg.apply:
-            return [reply]
-        # Like v4, an unreachable target still moves the robot to the closest pose
-        # (on hardware too, once the limit and collision checks pass).
-        self._move(res.q)
-        return self._with_state([reply])
 
     def _jog(self, joint: str, delta: float, re: str | None) -> list[BaseModel]:
         """``hw.jog``: hardware mode, motors enabled, one joint by at most 5° or 5 mm."""
@@ -519,6 +532,25 @@ class RobotSession:
     def _with_state(self, replies: list[BaseModel]) -> list[BaseModel]:
         state = self.state()
         return [*replies, state] if state is not None else replies
+
+
+def _ends_a_program(msg: BaseModel, mode: s.Mode) -> bool:
+    """Whether ``msg`` ends a playing program (another move, a new robot, a new mode)."""
+    match msg:
+        case (
+            s.JointsCommand()
+            | s.JointsHome()
+            | s.IkJog()
+            | s.HwJog()
+            | s.ProgramRun()
+            | s.SessionLoadRobot()
+        ):
+            return True
+        case s.IkSolve(apply=apply):
+            return apply
+        case s.SessionSetMode(mode=new):
+            return new != mode
+    return False
 
 
 def _violation(model: RobotModel, v: LimitViolation) -> str:

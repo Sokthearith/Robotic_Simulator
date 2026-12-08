@@ -38,13 +38,10 @@ PROGRAM = {
     "joint_order": ["shoulder", "elbow"],
     "waypoints": [{"q": [0.1, 0.2]}],
 }
+# Requests whose handlers have landed (their own tests took over).
+LANDED = {"motion.plan", "program.check", "program.run", "program.stop", "ik.jog"}
 # Each new request, and the task that brings its handler.
 PENDING: list[tuple[dict[str, Any], str]] = [
-    ({"type": "motion.plan", "q": [0.1, 0.2]}, "P7-T3"),
-    ({"type": "program.check", "program": PROGRAM}, "P7-T3"),
-    ({"type": "program.run", "program": PROGRAM}, "P7-T3"),
-    ({"type": "program.stop"}, "P7-T3"),
-    ({"type": "ik.jog", "dxyz": [0.01, 0, 0]}, "P7-T4"),
     ({"type": "hw.bench.confirm", "on_bench": True, "estop_in_reach": True}, "P7-T25"),
     ({"type": "hw.calib.wiring", "joint": "shoulder"}, "P7-T25"),
     ({"type": "hw.calib.direction", "joint": "shoulder"}, "P7-T25"),
@@ -85,7 +82,7 @@ def test_every_new_request_is_in_the_contract_examples() -> None:
     sent = {request["type"] for request, _ in PENDING}
     examples = {ex["type"] for ex in EXAMPLES["client"]}
     assert sent <= examples
-    assert sent | {"hw.enable", "analysis.filter"} == examples
+    assert sent | LANDED | {"hw.enable", "analysis.filter"} == examples
 
 
 def test_each_stub_answers_not_available_naming_its_task(client: TestClient) -> None:
@@ -138,14 +135,11 @@ def test_the_bench_check_refuses_until_confirmed() -> None:
 @pytest.mark.parametrize(
     ("method", "url", "task"),
     [
-        ("get", "/api/robots/two_link_arm/workspace?n=100", "P7-T4"),
-        ("get", "/api/motion/last.csv", "P7-T3"),
         ("get", "/api/editor/builder/catalog", "P7-T12"),
         ("post", "/api/editor/builder/parts", "P7-T12"),
         ("post", "/api/editor/builder/import-v74", "P7-T12"),
         ("put", "/api/editor/drafts/my_arm", "P7-T12"),
         ("post", "/api/editor/stats", "P7-T12"),
-        ("post", "/api/editor/hardware/wiring", "P7-T16"),
     ],
 )
 def test_each_new_route_answers_501_naming_its_task(

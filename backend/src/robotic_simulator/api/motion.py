@@ -1,23 +1,31 @@
-"""The last planned or played move, as CSV (Phase 7, P7-T3).
+"""The last planned or played move, as CSV (Phase 7).
 
-- ``GET /api/motion/last.csv``: the full-rate samples of the last move this
-  backend planned or played (``motion.planned``, ``program.done``): time,
-  each joint's position and speed, the tool's position and speed, SI units.
-  404 when there is none yet.
-
-**Stub (P7-T1):** answers 501 until P7-T3 lands.
+- ``GET /api/motion/last.csv``: every sample (100 Hz) of the last move this
+  backend planned or played (``motion.planned``, ``program.done`` finished):
+  a ``#`` header (robot, tool, units), then
+  ``t,<joint>...,<joint>_speed...,x,y,z,tool_speed``, SI units
+  (``motion/analysis.py``). 404 when there is none yet.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
+
+from robotic_simulator.motion import LAST
 
 router = APIRouter(prefix="/api/motion", tags=["simulation"])
-TASK = "P7-T3"
 
 
 @router.get("/last.csv")
-def last_csv() -> None:
-    raise HTTPException(
-        501, f"the motion CSV isn't available in this version yet: it comes with {TASK}"
+def last_csv() -> Response:
+    text = LAST.get()
+    if text is None:
+        raise HTTPException(
+            404, "no move yet: plan one (motion.plan) or play a program to the end first"
+        )
+    return Response(
+        text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="last_move.csv"'},
     )

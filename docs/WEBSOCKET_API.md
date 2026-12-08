@@ -12,6 +12,9 @@
 > ✅ Phase 4 (P4-T8): requests the device can't do are refused with
 > `NOT_SUPPORTED` ([what the device can do](#what-the-device-can-do)); ✅ the UI
 > follows the capabilities (P4-T9).
+> ✅ Phase 7 ([§8](#8-motion-programs-jog-and-workspace--phase-7)): motion
+> plans, programs (simulator only), the tool jog, the last move's CSV and
+> the workspace cloud.
 > The app uses only these. The v4 REST endpoints (`GET /api/config`,
 > `POST /api/ik`, `POST /api/fk`) were removed in the Phase 1.5 final
 > integration; `POST /api/report` stays for the browser self-test. Types:
@@ -25,6 +28,8 @@ The backend listens on **`127.0.0.1:8000`** (localhost only).
 | `GET /` | The built frontend |
 | `GET /api/robots` | ✅ List robot files: `[{name, title, description, joints, problems, source}]`. `joints` is the number of moving joints; a file that fails to load has `joints: null` and its error messages in `problems`. `source` is `"builtin"` (shipped) or `"user"` (made in the [robot editor](ROBOT_EDITOR.md), ✅ Phase 6, [ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) |
 | `GET /api/robots/{name}` | ✅ One loaded, SI-normalized robot model ([format](ROBOT_DESCRIPTION.md#10-loaded-model-served-to-the-frontend)). `404 {detail, available}` for an unknown name, `422 {detail, problems}` for a file with errors |
+| `GET /api/robots/{name}/workspace?n=3000` | ✅ Phase 7: the workspace as a point cloud ([§8](#8-motion-programs-jog-and-workspace--phase-7)) |
+| `GET /api/motion/last.csv` | ✅ Phase 7: every sample of the last planned or played move ([§8](#8-motion-programs-jog-and-workspace--phase-7)) |
 | `GET /api/health` | 📋 `{ok, version, protocol_versions}` |
 | `WS /ws` | ✅ Everything live: commands, state, hardware and telemetry |
 
@@ -123,7 +128,8 @@ closest pose; with `apply`, the robot still moves there, as in v4.
 together, move in a straight line in joint space at their `limits.velocity`
 (default 180°/s, or 0.25 m/s for prismatic joints) and arrive together. A new
 command while moving starts from where the joints are
-(`backend/src/robotic_simulator/joints/simulated.py`).
+(`backend/src/robotic_simulator/joints/simulated.py`). Programs (§8) play
+planned motion instead, with the acceleration limits and a speed profile.
 
 ## 4. State stream (server → client)
 
@@ -387,6 +393,7 @@ A **series** is `{name, unit, t: [s], y: [...]}`, at most 2,000 points
 | `NOT_SUPPORTED` | The device can't do it, by its `CAPABILITIES`; nothing was sent. `hw.set_zero` without `set_zero` in `features`; `hw.map` to a channel without `position` control or `pos` telemetry, or with a profile's motor or encoder type the channel doesn't list ([§5, What the device can do](#what-the-device-can-do)) |
 | `NOT_AVAILABLE` | Not in this version yet: a valid request whose handler hasn't landed (none today; Phase 5's control and analysis requests answered it until P5-T6, [§5](#control-and-analysis--phase-5)) |
 | `CONFIRM_NEEDED` | `hw.gains`: a gain more than 10× its current value (or non-zero where `kp` / `pos_gain` was 0); nothing was sent. Send it again with `confirm: true`. `details` is `{gains: {name: {current, requested}}}`, each gain held back; `current` is `null` when the backend doesn't know it (✅ P5-T6) |
+| `SIM_ONLY` | `program.run` in hardware mode: programs play in the simulator only ([ADR-0030](adr/0030-motion-programs-in-the-backend.md), [§8](#8-motion-programs-jog-and-workspace--phase-7)) |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
 ## 7. Types in code
@@ -402,3 +409,68 @@ A **series** is `{name, unit, t: [s], y: [...]}`, at most 2,000 points
   type. `backend/tests/test_ws_contract.py` round-trips them through pydantic;
   `frontend/tests/unit/wsContract.test.ts` and `wsContract.p5.test.ts` check
   the same examples against the TypeScript types. Change them together.
+
+## 8. Motion, programs, jog and workspace (✅ Phase 7)
+
+Planning lives in the backend (`backend/src/robotic_simulator/motion/`,
+[ADR-0030](adr/0030-motion-programs-in-the-backend.md)); the browser draws
+and edits, it never interpolates poses. **Programs play in the simulator
+only** (owner, 2026-12-08). Types: `MotionPlan` … `ProgramDone` in
+`schemas.py` / `messages.ts`; examples in `ws_examples.p7.json`.
+
+**Moves.** Every move goes from rest to rest on one speed profile:
+`trapezoid` (constant acceleration, the time-optimal ramp) or `quintic`
+(smooth acceleration). `speed` (0–1, the UI's speed %) scales each joint's
+`limits.velocity` by `speed` and its `limits.acceleration` by `speed²`, so
+50 % is the same move in twice the time. A joint without
+`limits.acceleration` reaches full speed in 0.25 s. **`joint`**: every joint
+on the same profile, so they stay on the straight joint-space line and
+arrive together; the slowest joint sets the time. **`linear`**: the tool
+(`ee`, default the first end effector) on a straight line from its pose at
+the start to its pose at `q`: IK every 5 mm or 2° seeded with the previous
+solution, the orientation by slerp (robots with `ik.orientation: full`),
+timed so no joint exceeds its limits. It ends at the IK solution for the
+target pose (normally `q`). It fails when the line leaves the reachable
+space, hits a joint limit, enters a keep-out zone or flips the arm (a joint
+turns more than 20° between two solutions: a singularity). Plans are
+sampled at 100 Hz.
+
+| Type (client → server) | Payload | Reply |
+|---|---|---|
+| `motion.plan` | `{q, start?, move?: "joint" \| "linear", speed?: 1, profile?: "trapezoid", ee?}` | `motion.planned {ok, move, profile, duration, analysis, collision?}`. Plans one move from `start` (default: the last commanded pose); **nothing moves**, so it works in both modes. `collision`: the first contact on the way, `{pairs, t}` (s); the plan is still returned. A linear move that can't be made: `ok: false`, `reason` (plain words) and `done` (m along the line before it failed), `duration: 0` |
+| `program.check` | `{program}` | `program.checked {ok, duration, segments: [{index, move, start, duration, dwell}]}`, planned from where the robot is (`q_cmd`) and checked for collisions along the whole timeline. `ok: false` with `reason` and `segment` (0-based waypoint) when a segment can't be planned (a waypoint outside the limits, a linear segment that fails), or with `collision {pairs, t, segment}` |
+| `program.run` | `{program, loop?: false, playback?: 1}` | Checked like `program.check`, then `program.checked`, `state` at 60 Hz (dwells included), `program.progress {t, segment, duration, cycle}` at most 10 per second, and `program.done {reason: "finished", t, analysis}`. Refused before anything moves: `SIM_ONLY` in hardware mode; `COLLISION` with `details {pairs, t, segment}`; `OUT_OF_LIMITS` (a waypoint outside the limits) or `BAD_MESSAGE` (a segment that can't be planned) with the reason. `playback` (0.1–4) plays the same plan faster or slower. `loop`: the first pass goes from where the robot is; every later pass from the last waypoint back to the first (planned and checked before it starts) until `program.stop` |
+| `program.stop` | `{}` | `program.done {reason: "stopped", t, message}`, then `state`: the robot stays at the current sample. With no program playing: `program.done` with `t: 0` and `message: "no program is playing"` |
+| `ik.jog` | `{frame?: "world" \| "tool", dxyz?: [m], drpy?: [rad], ee?}` | `ik.result`, then `state`. The target is the tool's pose at `q_cmd` moved by `dxyz` and turned by `drpy` (fixed-axis roll-pitch-yaw; only with `ik.orientation: full`, else `BAD_MESSAGE`) in the world frame or the tool's own, solved by the robot's IK seeded at `q_cmd`. Each axis at most 50 mm / 15°. The robot moves only when IK reaches the target (`ok`). Simulator: a short move like `joints.command`. **Hardware**: at most 5 mm and 5° per jog (`BAD_MESSAGE`), motors enabled (`HW_NOT_READY`), then the checks of every hardware move before anything is sent (`OUT_OF_LIMITS`, `COLLISION`, the speed cap) |
+
+A program is the JSON file `program/0.1`
+([schema](schema/program-0.1.json)): `{schema, name?, robot, joint_order,
+ee?, waypoints: [{name?, q, move?, speed?, dwell?, profile?}]}`, joint values
+in SI in the robot's `joint_order`. A program for another robot or other
+joints (or a waypoint with the wrong number of values) is refused with
+`BAD_MESSAGE`. The first waypoint is reached from wherever the robot is.
+
+**What ends a program.** `program.stop`; another motion request
+(`joints.command`, `joints.home`, `ik.solve` with `apply`, `ik.jog`); a new
+robot; a change of mode. The `program.done {reason: "stopped"}` comes first
+in that request's replies.
+
+**The analysis** (`analysis` in `motion.planned` and `program.done`):
+`duration` (s), `path_length` (m, along the tool's path), `peak_tool_speed`
+(m/s), `peak_joint_speeds` (in `joint_order`) and `series`: each joint's
+position (`name`: the joint) and speed (`"<joint> speed"`), and
+`"tool speed"`, at most 2,000 points each. `csv` is
+**`GET /api/motion/last.csv`**: every sample of the last move this backend
+planned (`motion.plan`) or played to the end (`program.done`): a `#` header
+(robot, tool, units), then `t,<joint>…,<joint>_speed…,x,y,z,tool_speed`, SI
+units; 404 before the first one.
+
+**The workspace.** **`GET /api/robots/{name}/workspace?n=3000`** (1 ≤ `n` ≤
+20,000): `n` joint vectors drawn uniformly within the joint limits (a fixed
+seed, so the same robot always gives the same cloud; a continuous joint over
+one turn), the first end effector's world position for each:
+`{points: [[x, y, z], …], reach, horizontal_reach, z_range: [lo, hi]}`, m,
+rounded to 0.1 mm. `reach` and `horizontal_reach` are measured from the base
+link's origin. Contacts are not removed. 3,000 points take well under a
+second (`kinematics/reach.py`). `404 {detail, available}` for an unknown
+robot, `422` for a file with errors.

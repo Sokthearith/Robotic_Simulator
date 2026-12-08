@@ -335,7 +335,8 @@ MoveKind = Literal["joint", "linear"]
 """``joint``: every joint on its own profile, arriving together. ``linear``: the
 tool in a straight line (IK every 5 mm or 2°), orientation by slerp."""
 SpeedFraction = Annotated[float, Field(gt=0, le=1)]
-"""A fraction of each joint's velocity and acceleration limits (the UI's speed %)."""
+"""The UI's speed %: each joint's velocity limit × speed and acceleration limit
+× speed², so a move at 0.5 is the same move in twice the time."""
 JOG_STEP_MAX_M = 0.05
 """``ik.jog``: the largest step along one axis, m (the simulator; hardware: 5 mm)."""
 JOG_TURN_MAX_RAD = 0.2617993877991494
