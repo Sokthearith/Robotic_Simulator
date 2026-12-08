@@ -256,8 +256,10 @@ refused one sends **nothing** to the device:
 2. **Collisions:** the interference check at the target (rule 7); a target
    that collides with the robot itself or the floor is refused with
    `COLLISION` (`details`: the pairs, `"upper_arm and floor"`). So is a move
-   that would collide on the way there, along the straight joint-space path
-   from the last command (`details`: `{pairs, at}`, §6).
+   that would collide on the way there, from the last command, along the
+   motion the device is predicted to make: the synchronized speeds of point 3,
+   each joint on its own speed ramp (`limits.acceleration`), which bends off
+   the straight joint-space line (`details`: `{pairs, at}`, §6).
 3. **Speed:** every joint's `SET_POSITION` carries `vel_max` = `speed` ×
    its `limits.velocity` (through the gear ratio). The device enforces the
    acceleration and limits sent in `CONFIGURE_JOINT` (rule 2).
@@ -333,7 +335,7 @@ Good to know:
 | `IK_UNAVAILABLE` | The robot's IK solver can't be used (unknown solver, or the robot doesn't fit it) |
 | — | An unreachable IK target is not an error: `ik.result` has `ok: false` and the closest pose |
 | `OUT_OF_LIMITS` | Hardware mode: a target outside the joint limits; nothing was sent (`details`: each joint). Simulation clamps instead. Also `hw.set_zero` with a `value` outside the limits |
-| `COLLISION` | Hardware mode: the robot would collide (itself or the floor); nothing was sent. **At the target**, `details` lists the pairs: `["upper_arm and floor"]`. **On the way there**, `details` is `{pairs, at}`: `{"pairs": [["upper_arm", "floor"]], "at": 0.42}`, the parts that would touch and how far along the move the first contact is (0 = the last command, 1 = the target). Until the session sends the structure (a P4-H1 change), a path collision still sends a list ending in `"at 0.42"` |
+| `COLLISION` | Hardware mode: the robot would collide (itself or the floor); nothing was sent. **At the target**, `details` lists the pairs: `["upper_arm and floor"]`. **On the way there**, `details` is `{pairs, at}`: `{"pairs": [["upper_arm", "floor"]], "at": 0.42}`, the parts that would touch and how far along the move the first contact is (0 = the last command, 1 = the target). `at` is the fraction of the move *time* along the motion the device is predicted to make (each joint on its own speed ramp), rounded to 4 decimals |
 | `HW_NOT_CONNECTED` / `HW_BUSY` | No device (or the port can't be opened, a network device refused the connection or its name is unknown, or another protocol version), or another session controls it (or the port or address is already connected, or a network device has another computer connected: "another computer is connected to this device") |
 | `HW_FAULT` | A fault is latched (`hw.enable`: clear it first), or the device refused a request |
 | `HW_TIMEOUT` | The device didn't acknowledge in time, or a network device didn't accept the connection within 2 s |
