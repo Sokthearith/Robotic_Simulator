@@ -14,10 +14,13 @@
 > the backend (rule 2), enable again after a fault (rule 4), `hw.set_zero`
 > only with the motors off (rule 8), **colliding targets rejected** (rule 7)
 > and the **25 % speed cap** after every enable (rule 9).
-> 📋 Phase 3: the UI for them (P3-T9, P3-T10), the firmware on a real board,
-> rule 6 on real hardware. Simulation mode has no physical risk.
-> ✅ Phase 4 (P4-T1): network devices in the backend and FakeDevice, with the
-> rules of §4; 📋 the firmware side (P4-T4) and the UI notice (P4-T9).
+> ✅ Phase 3: the UI for them (P3-T9, P3-T10). 🟡 The firmware on a real
+> board and rule 6 on real hardware wait for the bench tests
+> ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)). Simulation mode has no physical risk.
+> ✅ Phase 4: network devices with the rules of §4 in the backend and
+> FakeDevice (P4-T1), the firmware side (P4-T4, tested on the PC) and the UI
+> notice (P4-T9); the path check of rule 7 (P4-T3, P4-H3) and synchronized
+> moves (P4-H1).
 
 ## 1. Layers of protection
 
@@ -74,9 +77,11 @@ emergency stopping needs the physical switch.
    2 ms. ✅ Since Phase 3 (P3-T8), every hardware target (`joints.command`,
    `joints.home`, `ik.solve` with `apply`, `hw.jog`) is checked at the target
    before anything is sent, and a colliding one is refused with `COLLISION`
-   and the pairs (`backend/tests/test_ws_motion.py`). 📋 The path between
-   the current pose and the target isn't checked yet. The browser keeps its
-   own copy for display only.
+   and the pairs (`backend/tests/test_ws_motion.py`). ✅ Path check along the
+   predicted synchronized motion since Phase 4 (P4-T3, P4-H3): a move that
+   would collide on the way from the last command is refused too
+   (`COLLISION` with `{pairs, at}`). The browser keeps its own copy for
+   display only.
 8. **Homing and zeroing** are explicit actions. The software never assumes an
    incremental encoder's position at power-up.
    ✅ Backend: `hw.set_zero {joint, value?}` is the explicit zeroing action,
@@ -86,7 +91,9 @@ emergency stopping needs the physical switch.
    the user raises it.
    ✅ Backend: every `hw.enable` sets the cap to 25 % of each joint's
    velocity limit (each `SET_POSITION` carries `vel_max`); `hw.speed
-   {fraction}` (0.05–1) raises it, and only while enabled.
+   {fraction}` (0.05–1) raises it, and only while enabled. Since Phase 4
+   (P4-H1) the moves are synchronized: no joint goes above its cap, and the
+   faster joints are slowed so that all arrive together.
 10. **One controller per device:** a second browser tab can only watch, and
     press **STOP**. Stopping is always allowed, from any tab.
 
@@ -111,7 +118,7 @@ these rules apply on top of §2:
   network. There is **no password** in protocol v0: anyone on the same
   network who finds the device could connect and move it while no one else
   is connected. The data isn't encrypted either. Before the first network
-  connect the UI will say so (📋 P4-T9): *"Anyone on this network could connect to this
+  connect the UI says so (✅ P4-T9): *"Anyone on this network could connect to this
   device. Use it only on a network you trust, and keep the E-stop within
   reach."* A school or office network needs a pairing code or TLS first
   (ADR-0010, options 2 and 3).

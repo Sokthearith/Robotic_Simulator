@@ -63,7 +63,7 @@ flowchart LR
 | Motion on hardware: *Enable motors*, jog, speed cap, ghost robot | ✅ tested against a simulated device and the firmware's PC build |
 | Firmware library (C++, PlatformIO) | ✅ on the PC: unit tests and the conformance tool pass |
 | Boards: ESP32 (USB and Wi-Fi), STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 🟡 build in CI with example or placeholder wiring; not flashed yet, bench tests pending |
-| Connect over Wi-Fi / TCP | ✅ backend and firmware (tested on the PC); the wizard's network option is in progress |
+| Connect over Wi-Fi / TCP | ✅ backend, firmware (tested on the PC) and the wizard's **Network (Wi-Fi)** option; 🟡 ESP32 Wi-Fi bench test (HT-7) pending |
 | Device conformance tool (`robotic-simulator conformance`) | ✅ test your own board ([how](docs/CONFORMANCE.md)) |
 | The owner's bench: ESP32 → CAN → MKS ODrive Mini | 📋 Phase 5 ([wiring](docs/boards/esp32-can-odrive.md)) |
 | Telemetry graphs, PID tuning, step response, CSV, system identification | 📋 Phase 5 |

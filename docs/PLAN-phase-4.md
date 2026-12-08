@@ -1,5 +1,8 @@
 # 🌐 Phase 4: Universal hardware support, the detailed plan
 
+> **Status:** 🟡 done in simulation; bench tests HT-1…HT-9 on the new boards pending
+> ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+
 > **Why this phase exists:** Phase 3 built the firmware library and ran it on
 > the PC and (built, not yet flashed) on an ESP32. Phase 4 makes the same
 > library run on **other boards** (STM32, RP2040, an 8-bit Arduino), adds a
@@ -31,9 +34,9 @@
 |---|---|---|
 | 1 | Wi-Fi / TCP transport (backend, FakeDevice, firmware) | ✅ backend and `native_device`; 🟡 `esp32_placeholder_wifi` builds, HT-7 pending |
 | 2 | Firmware ports: STM32, RP2040, Arduino Mega | 🟡 build in CI with 0 library warnings; not flashed, HT-1…HT-9 pending |
-| 3 | The app follows the device's capabilities | ✅ backend (P4-T8); 🚧 UI (P4-T9, #71) |
+| 3 | The app follows the device's capabilities | ✅ backend (P4-T8) and UI (P4-T9) |
 | 4 | The conformance tool | ✅ (P4-T10) |
-| 5 | Phase 3 follow-up: path collision check | ✅ straight path (P4-T3), synchronized moves (P4-H1); 🚧 predicted path (P4-H3, #70) |
+| 5 | Phase 3 follow-up: path collision check | ✅ synchronized moves (P4-H1), checked along the predicted motion (P4-T3, P4-H3) |
 
 Each task on the [task board](#task-board) is its own branch and pull request,
 and each one leaves the app working.
@@ -145,7 +148,7 @@ rows. No board type reaches the backend or the frontend.
 
 ### Tasks
 - [x] **P4-T8** (#59) Backend: a request a device can't do is refused before anything is sent, with a new WebSocket error code **`NOT_SUPPORTED`** and a plain reason: `hw.set_zero` without `set_zero` in `features`; a telemetry rate above `max_telemetry_hz`; `hw.map` of a joint to a channel whose `control` has no `position`. A hardware profile whose `motor` or `encoder` type isn't in that channel's `CAPABILITIES` lists is refused at `hw.map` with the channel and the types it does support. FakeDevice gets options to describe a smaller device (`features`, and per channel `motor`, `encoder`, `control`, `telemetry`), on the command line and in-process. Docs: WEBSOCKET_API §5/§6, the contract examples, `messages.ts`.
-- [ ] **P4-T9** (🚧 #71) Frontend: the connect wizard's step ① gets **"Network (Wi-Fi)"** next to the USB ports: host and port fields, the recent addresses, and the ADR-0010 notice before the first network connect. Each device card shows its channels in plain words (motor, encoder, control modes, telemetry, max rate). Controls the device doesn't support are hidden or disabled with the reason (*Set zero here*, `vbus` in the status bar…); `NOT_SUPPORTED` refusals read in plain words. Playwright `network-connect.spec.ts` (FakeDevice `--tcp`: connect by address, map, enable, move, STOP) and `capabilities.spec.ts` (a FakeDevice without `set_zero`: no *Set zero here*); axe 0 violations. UI_DESIGN.md and GETTING_STARTED.md ("Connect over Wi-Fi").
+- [x] **P4-T9** (#71) Frontend: the connect wizard's step ① gets **"Network (Wi-Fi)"** next to the USB ports: host and port fields, the recent addresses, and the ADR-0010 notice before the first network connect. Each device card shows its channels in plain words (motor, encoder, control modes, telemetry, max rate). Controls the device doesn't support are hidden or disabled with the reason (*Set zero here*, `vbus` in the status bar…); `NOT_SUPPORTED` refusals read in plain words. Playwright `network-connect.spec.ts` (FakeDevice `--tcp`: connect by address, map, enable, move, STOP) and `capabilities.spec.ts` (a FakeDevice without `set_zero`: no *Set zero here*); axe 0 violations. UI_DESIGN.md and GETTING_STARTED.md ("Connect over Wi-Fi").
 
 ### Acceptance
 - `hw.set_zero` on a device without `set_zero` → `NOT_SUPPORTED`, and FakeDevice receives nothing. Mapping a channel to an encoder type it doesn't list → refused, naming the supported types.
@@ -211,7 +214,7 @@ Small tasks added while the phase ran (each its own PR, same rules):
 - [x] **P4-H2** (#56) The wizard-jog e2e flake: step ④'s live numbers update
   in place instead of rebuilding the dialog, and the e2e axe helpers bring the
   page back to the front (axe finishes in a blank page of the same context).
-- [ ] **P4-H3** (🚧 #70) Check the predicted synchronized motion, not only the
+- [x] **P4-H3** (#70) Check the predicted synchronized motion, not only the
   straight line; `COLLISION` details as `{pairs, at}`.
 - [x] **P4-H4** (#62) The conformance check waits for the position instead of
   a fixed 0.2 s sleep (a CI flake).
@@ -238,6 +241,8 @@ Measured by the task PRs (on a developer machine unless it says CI):
 | Path check of a 90° move of the 6-joint arm (`first_collision`) | median 10.0 ms | < 20 ms |
 | Synchronized moves: bend off the checked line at the 25 % first-motion cap | ≤ 0.38° (two-link), ≤ 1.51° (articulated) | < 2° step |
 | Browser specs against `native_device` (CI job) | `hardware`, `hardware-motion`, `wizard-jog`: 3/3 | pass |
+| Path check along the predicted motion (P4-H3): a move clear on the straight line, into the floor at full speed | refused at full speed, clear at 25 %; prediction matches FakeDevice's motion; median < 20 ms | < 20 ms |
+| Wizard network connect and capabilities (P4-T9) | unit 186 passed; `network-connect` and `capabilities` e2e pass, axe 0 violations | pass |
 
 ## Hardware tests (owner only)
 
@@ -266,7 +271,7 @@ The owner records each result in the status board as `HW_OK HT-n <board>` or
   - An example hardware profile per new board (e.g. `profiles/nucleo_f446re.yaml`, ST-LINK `0483:374B`); the board pages say to copy `placeholder_esp32.yaml` meanwhile (#60).
   - Boards that reset when the serial port opens (Mega, many ESP32s) can miss the first `HELLO`: a per-transport `open_delay_ms` in the profile (#64). The Mega page gives a hardware workaround.
   - A new command during a move is checked and synchronized from `q_cmd`, not from where the device is (slider drags in hardware mode) (#58).
-  - Above the 25 % first-motion cap, the real path can bend off the checked straight line by more than the 2° step (up to ~16° at full speed on the articulated arm); P4-H3 (#70) checks the predicted motion instead (#58).
+  - Above the 25 % first-motion cap, the real path can bend off the checked straight line by more than the 2° step (up to ~16° at full speed on the articulated arm) (#58). ✅ Fixed: P4-H3 (#70) checks the predicted motion instead.
   - `ROBOSIM_DEVICE_CMD` is split on spaces in the e2e specs, so a path with a space doesn't work (#69 review).
 
 ## Risks

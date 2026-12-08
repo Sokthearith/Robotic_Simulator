@@ -9,7 +9,7 @@ flowchart LR
     P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>✅ done"]
     P15 --> P2["2 · Local hardware comms<br/>✅ done"]
     P2 --> P3["3 · ESP32 firmware<br/>🟡 done in simulation"]
-    P3 --> P4["4 · Universal hardware<br/>🚧 in progress"]
+    P3 --> P4["4 · Universal hardware<br/>🟡 done in simulation"]
     P4 --> P5["5 · Control & analysis<br/>+ ODrive CAN · 📋"]
     P4 --> P6["6 · Robot editor · URDF · GLB<br/>📋 (beside 5)"]
     style P4 fill:#4F46E5,color:#fff
@@ -68,17 +68,15 @@ hardware work starts.
 | Real encoder feedback moving the 3D model | 🟡 works against FakeDevice and the PC firmware; on a real board after HT-6 |
 | Watchdog, limits, fault latch, safe stop ([SAFETY](SAFETY.md)) | ✅ in the firmware and FakeDevice; 🟡 on a real board after HT-3…HT-5 |
 
-## Phase 4: Universal hardware support · 🚧 in progress ([detailed plan](PLAN-phase-4.md))
-
-<!-- close: set ✅/🟡 after H3 (#70) and T9 (#71) merge -->
+## Phase 4: Universal hardware support · 🟡 done in simulation; bench tests HT-1…HT-9 on the new boards pending ([detailed plan](PLAN-phase-4.md))
 
 | Item | Status |
 |---|---|
 | Wi-Fi / TCP transport ([ADR-0010](adr/0010-tcp-transport.md)) | ✅ backend, FakeDevice and the firmware's PC build (P4-T1, P4-T4); 🟡 `esp32_placeholder_wifi` builds, bench test HT-7 pending |
 | Firmware ports: STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 🟡 build in CI with 0 library warnings and example wiring ([boards](boards/)); not flashed, HT-1…HT-9 pending (P4-T2, P4-T5…T7) |
-| The app follows the device's capabilities (`NOT_SUPPORTED`, network connect) | ✅ backend checks and a smaller FakeDevice (P4-T8); 🚧 the wizard's network connect and capability-driven controls (P4-T9, #71) |
+| The app follows the device's capabilities (`NOT_SUPPORTED`, network connect) | ✅ backend checks and a smaller FakeDevice (P4-T8); the wizard's network connect and capability-driven controls (P4-T9) |
 | Protocol conformance tool (`robotic-simulator conformance`) | ✅ levels `protocol` and `motion`, JSON report; passes against FakeDevice and `native_device` over pty and TCP (P4-T10, [CONFORMANCE.md](CONFORMANCE.md)) |
-| Path collision check (Phase 3 follow-up) | ✅ the straight joint-space path is checked (P4-T3) and moves are synchronized (P4-H1); 🚧 checking the predicted motion (P4-H3, #70) |
+| Path collision check (Phase 3 follow-up) | ✅ moves are synchronized (P4-H1) and checked along the motion the device is predicted to make (P4-T3, P4-H3) |
 
 Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no file.
 
