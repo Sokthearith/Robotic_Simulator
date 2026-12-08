@@ -1,0 +1,70 @@
+; step_generator.pio: STEP pulses at a commanded rate, for PioStepMotor.
+; Part of RoboSimDevice (MIT, see firmware/lib/RoboSimDevice/library.json).
+;
+; Assembled at build time: the PlatformIO platform runs pioasm on every .pio
+; file under lib/ and writes step_generator.pio.h next to it (git-ignored).
+; By hand: pioasm -o c-sdk step_generator.pio step_generator.pio.h
+;
+; Pins: side-set = STEP (1 pin), OUT pins = DIR (1 pin, written by MOV PINS).
+; STATUS (EXECCTRL) = all ones while the TX FIFO is empty (TX level < 1).
+;
+; The CPU writes 32-bit commands W into the TX FIFO:
+;   W = 0      stand still: no more rising edges (a low wait ends at once)
+;   W > 0      bit 0 is the DIR level, and the whole word is the low time
+;              between two steps, in passes of 6 cycles:
+;                period = 266 + 6 W cycles   (257 high, 9 + 6 W low)
+; OSR always holds the latest command; it is never shifted.
+;
+; A new rate never restarts a wait that is under way. While STEP is low, a
+; new command W' starts a second counter, and the next rising edge comes when
+; either the old wait or W' passes have run out, whichever is first: speeding
+; up takes effect within one new period, a steady rate isn't disturbed by the
+; CPU repeating it, and slowing down takes effect from the next step on.
+; DIR is written only at the start of a low wait, so it changes only while
+; STEP is low and at least one whole low time (>= the DIR setup time) before
+; the next rising edge. The CPU sends 0 before a command with the other
+; direction, so a reversal always starts from standstill.
+;
+; 25 instructions. Registers: Y = the low wait under way, X = the second
+; counter (or scratch), ISR = scratch.
+
+.pio_version 0
+.program step_generator
+.side_set 1 opt
+
+new_a:                       ; a command came in during a one-counter wait
+    pull block               ;   (doesn't block: STATUS said a word is there)
+    mov x, osr
+    jmp !x idle              ; 0: stand still now, STEP stays low
+wait_b:                      ; two counters: X (new), Y (old); 6 cycles a pass
+    mov isr, x               ; keep X while it holds STATUS
+    mov x, status
+    jmp !x new_b             ; yet another command
+    mov x, isr
+    jmp x-- b_y
+    jmp step                 ; X ran out first
+b_y:
+    jmp y-- wait_b
+    jmp step                 ; Y ran out first
+new_b:                       ; the newest command is kept in OSR for the next
+    pull block               ; step; only a 0 changes this wait (stop at once)
+    mov x, osr
+    jmp !x idle
+    mov x, isr
+    jmp b_y
+public idle:                 ; standstill, STEP low: wait for a command
+    pull block      side 0
+.wrap_target
+low:                         ; STEP falls here
+    mov pins, osr   side 0   ; DIR = bit 0 of the latest command
+    mov y, osr
+    jmp !y idle
+wait_a:                      ; one counter: 6 cycles a pass
+    mov x, status   [1]
+    jmp !x new_a    [1]
+    jmp y-- wait_a  [1]
+step:                        ; the rising edge: one step
+    set x, 31       side 1
+pulse:                       ; STEP high for 1 + 32 x 8 = 257 cycles
+    jmp x-- pulse   [7]
+.wrap

@@ -801,13 +801,16 @@ export class ConnectWizard {
       : null;
   }
 
-  /** The measured positions as step ④ shows them (0.1 of a display unit), while it is shown. */
+  /**
+   * The live numbers step ④ shows (Now and Change, formatted: 0.1 of a display unit),
+   * while it is shown. Compared as text, so `−0.0°` and `0.0°` are the same.
+   */
   private shown(t: TestState): string {
     if (!t.measured || !this.s.open || this.s.step !== 'test') return '';
     return t.rows
       .map((r) => {
-        const q = t.measured?.[this.jointIndex(r.joint)];
-        return q === undefined ? '-' : formatValue(q, r.unit);
+        const { now, change } = readoutText(r, t.measured?.[this.jointIndex(r.joint)]);
+        return `${now} ${change}`;
       })
       .join('|');
   }
@@ -1126,6 +1129,15 @@ export function formatValue(si: number, unit: DisplayUnit, signed = false): stri
   return `${sign}${text.replace('-', '−')}${symbol === '°' ? '°' : ` ${symbol}`}`;
 }
 
+/** A step ④ row's live numbers as shown: the measured position now and its change since the jog. */
+export function readoutText(row: TestRow, now: number | undefined): { now: string; change: string } {
+  const jog = row.jog;
+  return {
+    now: now === undefined ? '—' : formatValue(now, row.unit),
+    change: jog && now !== undefined ? formatValue(now - jog.before, row.unit, true) : '—',
+  };
+}
+
 // ===========================================================================
 // View
 // ===========================================================================
@@ -1186,6 +1198,8 @@ export class ConnectWizardView {
   /** Step ④'s results for screen readers. It is never redrawn, so each new text is read once. */
   private readonly live = h('p', { id: 'cw-live', class: 'cw-sr', role: 'status', 'aria-live': 'polite' });
   private shownConfirmSkip = false;
+  /** What the dialog was last built from (`structure`): the same again means nothing to rebuild. */
+  private drawn = '';
 
   constructor(
     private readonly wizard: ConnectWizard,
@@ -1225,8 +1239,19 @@ export class ConnectWizardView {
     });
   }
 
+  /**
+   * Rebuild the dialog when something it shows has changed. Telemetry alone (the
+   * 30 Hz `state` stream, the 1 Hz `hw.status`) never rebuilds it: step ④'s live
+   * numbers are updated in place, so buttons, focus and clicks survive.
+   */
   render(): void {
     const s = this.wizard.state;
+    const structure = this.structure(s);
+    if (structure === this.drawn && this.dialog.open === s.open) {
+      this.updateLive(s);
+      return;
+    }
+    this.drawn = structure;
     const active = document.activeElement;
     const inside = active instanceof HTMLElement && this.dialog.contains(active) && active !== this.dialog;
     const focusId = inside ? active.id : this.lastFocus;
@@ -1234,8 +1259,7 @@ export class ConnectWizardView {
     for (const child of [...this.dialog.childNodes]) if (child !== this.live) child.remove();
     this.live.before(this.header(s), this.stepper(s), this.alerts(s), this.body(s), this.footer(s));
     this.dialog.setAttribute('aria-busy', String(s.busy !== null || s.test.busy !== null));
-    const announce = s.step === 'test' ? s.test.announce : '';
-    if (this.live.textContent !== announce) this.live.textContent = announce;
+    this.updateLive(s);
 
     if (s.open && !this.dialog.open) this.dialog.showModal();
     if (!s.open && this.dialog.open) this.dialog.close();
@@ -1252,6 +1276,38 @@ export class ConnectWizardView {
       const next = document.getElementById('cw-next');
       if (next && !next.matches(':disabled')) next.focus();
     }
+  }
+
+  /**
+   * Everything the dialog is built from, except what `updateLive` changes in place: the
+   * measured positions (step ④'s Now and Change), the link's round trip (step ②) and
+   * the screen-reader text. The link counts only on the step that shows it.
+   */
+  private structure(s: Readonly<WizardState>): string {
+    return JSON.stringify({
+      ...s,
+      link: s.step === 'identify' ? (s.link?.link ?? 'checking') : null,
+      test: { ...s.test, measured: null, announce: '' },
+      typedPath: this.typedPath,
+    });
+  }
+
+  /** What changes without a rebuild, where the text differs: the live numbers and the announcement. */
+  private updateLive(s: Readonly<WizardState>): void {
+    const announce = s.step === 'test' ? s.test.announce : '';
+    if (this.live.textContent !== announce) this.live.textContent = announce;
+    if (s.step === 'identify') setText(this.dialog.querySelector('#cw-link-rtt'), rttText(s.link));
+    if (s.step !== 'test') return;
+    for (const row of s.test.rows) {
+      const id = domId(row.joint);
+      const { now, change } = readoutText(row, s.test.measured?.[this.jointIndexIn(s, row.joint)]);
+      setText(this.dialog.querySelector(`#cw-jog-now-${id}`), now);
+      setText(this.dialog.querySelector(`#cw-jog-change-${id}`), change);
+    }
+  }
+
+  private jointIndexIn(s: Readonly<WizardState>, joint: string): number {
+    return s.joints.findIndex((j) => j.name === joint);
   }
 
   /** Where focus goes when the focused control went away, so keyboard users keep their place in step ④. */
@@ -2253,8 +2309,7 @@ export class ConnectWizardView {
     const id = domId(row.joint);
     const busy = t.busy !== null || s.busy !== null || watching;
     const step = row.prismatic ? '5 mm' : '5°';
-    const i = s.joints.findIndex((j) => j.name === row.joint);
-    const now = t.measured?.[i];
+    const live = readoutText(row, t.measured?.[this.jointIndexIn(s, row.joint)]);
     const jog = row.jog;
     const moving = jog !== null && !jog.settled;
     const jogButton = (sign: 1 | -1): HTMLElement =>
@@ -2276,14 +2331,9 @@ export class ConnectWizardView {
     const readout = h(
       'dl',
       { class: 'cw-readout' },
-      h('div', {}, h('dt', {}, 'Now'), value(now === undefined ? '—' : formatValue(now, row.unit), `cw-jog-now-${id}`)),
+      h('div', {}, h('dt', {}, 'Now'), value(live.now, `cw-jog-now-${id}`)),
       h('div', {}, h('dt', {}, 'Before'), value(jog ? formatValue(jog.before, row.unit) : '—', `cw-jog-before-${id}`)),
-      h(
-        'div',
-        {},
-        h('dt', {}, 'Change'),
-        value(jog && now !== undefined ? formatValue(now - jog.before, row.unit, true) : '—', `cw-jog-change-${id}`),
-      ),
+      h('div', {}, h('dt', {}, 'Change'), value(live.change, `cw-jog-change-${id}`)),
     );
     return h(
       'article',
@@ -2442,11 +2492,29 @@ function controlBadge(d: HwDevice): HTMLElement {
   return h('span', { class: `cw-badge cw-badge-${d.control}` }, d.control === 'other' ? icon(Eye, 14) : null, text);
 }
 
+/** The round trip after the link pill's words (" · 1.2 ms"). It changes every second, so it is updated in place. */
+function rttText(link: HwStatus | null): string {
+  return link?.rtt_ms !== undefined ? ` · ${link.rtt_ms.toFixed(1)} ms` : '';
+}
+
+/**
+ * "Link OK · 1.2 ms". Only the words are a status for screen readers: the round
+ * trip is updated in place every second and would be read out each time.
+ */
 function linkPill(link: HwStatus | null): HTMLElement {
   if (!link)
     return h('span', { class: 'cw-pill' }, h('span', { class: 'cw-spinner', 'aria-hidden': 'true' }), 'Checking link…');
-  const rtt = link.rtt_ms !== undefined ? ` · ${link.rtt_ms.toFixed(1)} ms` : '';
-  const text = { ok: 'Link OK', degraded: 'Link unsteady', lost: 'Link lost' }[link.link];
   const glyph = link.link === 'ok' ? CircleCheck : CircleAlert;
-  return h('span', { class: `cw-pill cw-pill-${link.link}`, role: 'status' }, icon(glyph, 16), `${text}${rtt}`);
+  const words = { ok: 'Link OK', degraded: 'Link unsteady', lost: 'Link lost' }[link.link];
+  return h(
+    'span',
+    { class: `cw-pill cw-pill-${link.link}` },
+    icon(glyph, 16),
+    h('span', {}, h('span', { role: 'status' }, words), h('span', { id: 'cw-link-rtt' }, rttText(link))),
+  );
+}
+
+/** Change an element's text only when it differs, so an unchanged value is not touched (or re-read). */
+function setText(el: Element | null, text: string): void {
+  if (el && el.textContent !== text) el.textContent = text;
 }
