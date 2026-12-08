@@ -97,7 +97,7 @@ class TcpServerTransport : public ITransport {
   /// Whether a client is connected now.
   bool connected() const { return has_client_; }
   /// Clients served so far (turned-away ones not counted).
-  uint32_t clients() const { return clients_; }
+  uint32_t clients() const override { return clients_; }
   /// Connections answered `# busy` because a client was already connected.
   uint32_t turnedAway() const { return turned_away_; }
   /// Turned-away clients not closed yet.

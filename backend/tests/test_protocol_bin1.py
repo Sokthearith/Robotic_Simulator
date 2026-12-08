@@ -544,8 +544,9 @@ def test_the_committed_vector_headers_are_current() -> None:
     )
 
 
-def test_the_v0_vectors_leave_set_encoding_to_the_firmware_task() -> None:
-    """The v0 header must not change before the firmware decodes SET_ENCODING (P6-T13)."""
-    assert "SET_ENCODING" in vectors.FIRMWARE_LATER
-    assert "SET_ENCODING" not in vectors.OUT.read_text(encoding="utf-8")
+def test_the_v0_vectors_have_set_encoding_since_the_firmware_decodes_it() -> None:
+    """The firmware decodes SET_ENCODING since P6-T13, so the v0 header's vectors carry it."""
+    assert "SET_ENCODING" in vectors.HOST_FACTORIES
+    assert "SET_ENCODING" not in vectors.FIRMWARE_LATER
+    assert "SET_ENCODING" in vectors.OUT.read_text(encoding="utf-8")
     assert "kSetEncodingLines" in vectors.OUT_BIN1.read_text(encoding="utf-8")

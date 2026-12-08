@@ -12,10 +12,10 @@ and computes every frame itself (ADR-0001: the browser never runs FK).
 - ``POST /api/editor/preview``: body ``{"robot": EditorDraft, "q": [...]}``
   (``q`` optional: SI, ``joint_order``, the home pose by default) → 200
   ``EditorPreview``: ``frames`` (each link's frame, 16 numbers, row-major,
-  in the file's link order), ``joints`` (each moving joint's world origin and
-  unit axis), ``problems``, and two fields ``messages.ts`` doesn't type yet:
-  ``dh_frames`` (each D-H joint's frame *i*, ``[{name, matrix}]``, from
-  ``model.dh.dh_frames``) and ``warnings``. A draft with problems answers 200
+  in the file's link order), ``joints`` (each moving joint's ``type``, world
+  origin and unit axis), ``dh_frames`` (each D-H joint's frame *i*,
+  ``[{name, matrix}]``, from ``model.dh.dh_frames``), ``problems`` and
+  ``warnings``. A draft with problems answers 200
   with its problems and empty lists. A ``q`` of the wrong length or with a
   value that isn't a finite number answers 422.
 - ``GET /api/editor/robots/{name}/draft`` → 200 ``{"name", "source", "robot":
@@ -198,7 +198,12 @@ async def preview(request: Request) -> JSONResponse:
         if link.name in fk.links
     ]
     joints = [
-        {"name": j.name, "origin": [float(v) for v in j.origin], "axis": [float(v) for v in j.axis]}
+        {
+            "name": j.name,
+            "type": j.type,
+            "origin": [float(v) for v in j.origin],
+            "axis": [float(v) for v in j.axis],
+        }
         for j in fk.joints
     ]
     dh = [{"name": name, "matrix": _matrix(t)} for name, t in dh_frames(model, fk.links).items()]

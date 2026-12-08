@@ -2,18 +2,20 @@
  * Plain HTTP calls. Everything live goes over the WebSocket (`ws.ts`).
  *
  * The robot editor's calls (Phase 6, docs/PLAN-phase-6.md) are typed by
- * `messages.ts`; their routes live in `backend/.../api/editor/` and answer
- * 501 until their task lands. Kinematics stay in the backend (ADR-0001): the
- * editor sends a draft and draws the frames that come back.
+ * `messages.ts`; their routes live in `backend/.../api/editor/`. Kinematics
+ * stay in the backend (ADR-0001): the editor sends a draft and draws the
+ * frames that come back.
  */
 import type {
   EditorDraft,
   EditorPreview,
   EditorProblem,
   HardwareCatalogJson,
+  OpenedDraft,
   PinProblem,
   SavedProfileJson,
   SketchJson,
+  UrdfExport,
   UrdfImportResult,
 } from './messages';
 
@@ -82,6 +84,11 @@ export async function previewDraft(draft: EditorDraft, q?: readonly number[]): P
   return json<EditorPreview>('POST', '/api/editor/preview', q === undefined ? { robot: draft } : { robot: draft, q });
 }
 
+/** A built-in or user robot file as a draft, to start from or to edit again. P6-T6. */
+export async function openDraft(name: string): Promise<OpenedDraft> {
+  return json<OpenedDraft>('GET', `${robot(name)}/draft`);
+}
+
 /** Save a draft as the user robot `name` (ROBOT_DESCRIPTION.md §13). P6-T6. */
 export async function saveRobot(name: string, draft: EditorDraft): Promise<void> {
   await send('PUT', robot(name), { robot: draft });
@@ -102,9 +109,21 @@ export function urdfUrl(name: string): string {
   return `${robot(name)}.urdf`;
 }
 
-/** Robot `name` as URDF text. P6-T6. */
-export async function fetchUrdf(name: string): Promise<string> {
-  return (await send('GET', urdfUrl(name))).text();
+/**
+ * Robot `name` as URDF text, and what URDF can't say exactly: the
+ * `X-Urdf-Warnings` header, a JSON array of strings (a malformed one is
+ * ignored: the file is still good). P6-T6.
+ */
+export async function fetchUrdf(name: string): Promise<UrdfExport> {
+  const resp = await send('GET', urdfUrl(name));
+  let warnings: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(resp.headers.get('X-Urdf-Warnings') ?? '[]');
+    if (Array.isArray(parsed)) warnings = parsed.map(String);
+  } catch {
+    // a malformed header: keep the file
+  }
+  return { text: await resp.text(), warnings };
 }
 
 /** Where a mesh of robot `name` is served (`path` under its `meshes/`, slashes kept). P6-T5. */

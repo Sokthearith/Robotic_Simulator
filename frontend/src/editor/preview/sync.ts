@@ -6,10 +6,9 @@
  * queues up stale work. Every reply is handed on; the newest one is drawn last.
  * No DOM: the unit tests drive it with a fake fetcher.
  */
-import type { EditorDraft } from '../../api/messages';
-import type { PreviewReply } from './skeleton';
+import type { EditorDraft, EditorPreview } from '../../api/messages';
 
-export type PreviewFetcher = (draft: EditorDraft, q?: readonly number[]) => Promise<PreviewReply>;
+export type PreviewFetcher = (draft: EditorDraft, q?: readonly number[]) => Promise<EditorPreview>;
 
 export interface PreviewRequest {
   draft: EditorDraft;
@@ -25,7 +24,7 @@ export class PreviewSync {
 
   constructor(
     private readonly fetcher: PreviewFetcher,
-    private readonly onReply: (reply: PreviewReply, request: PreviewRequest) => void,
+    private readonly onReply: (reply: EditorPreview, request: PreviewRequest) => void,
     private readonly onError: (err: unknown, request: PreviewRequest) => void,
   ) {}
 

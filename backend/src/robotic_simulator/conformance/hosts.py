@@ -33,9 +33,11 @@ TELEMETRY_FIELDS = ["pos", "vel", "cur", "err", "out"]
 class RawHost:
     """Protocol lines in and out, no ``DeviceClient`` behaviour in between.
 
-    It starts in v0. ``use_encoding("bin1")`` switches it as ``SET_ENCODING``
-    does (ADR-0020); after a ``FAULT WATCHDOG`` received in bin1 it is back in
-    v0, like the device. ``encode`` and ``send`` use the encoding in use.
+    It starts in v0. ``use_encoding("bin1")`` and ``use_encoding("json0")``
+    switch it as ``SET_ENCODING`` does (ADR-0020: the ACK comes in the old
+    encoding, then both sides use the new one); after a ``FAULT WATCHDOG``
+    received in bin1 it is back in v0, like the device. ``encode`` and
+    ``send`` use the encoding in use.
     """
 
     def __init__(self, transport: Transport, watchdog_ms: int = 250) -> None:
@@ -45,7 +47,8 @@ class RawHost:
         self.encoding = "json0"
         """The encoding this host writes."""
         self._prefix = b""
-        self._switch_on_ack: int | None = None
+        self._switch_on_ack: tuple[int, str] | None = None
+        """The SET_ENCODING waiting for its ACK: its ``s`` and the encoding it asks for."""
         self.seq = m.SequenceCounter(1)
         self.inbox: list[tuple[float, m.Message]] = []
         self.write_started = 0.0
@@ -86,10 +89,17 @@ class RawHost:
         if not isinstance(event, Received):
             return None
         msg = event.message
-        if isinstance(msg, m.Ack) and msg.re == self._switch_on_ack:
+        if (
+            isinstance(msg, m.Ack)
+            and self._switch_on_ack is not None
+            and msg.re == self._switch_on_ack[0]
+        ):
+            encoding = self._switch_on_ack[1]
             self._switch_on_ack = None
-            self.encoding, self._prefix = "bin1", b"\x00"
-            return "bin1"
+            # The first write in the new encoding starts with its delimiter, so the
+            # device's buffer starts clean.
+            self.encoding, self._prefix = encoding, b"\x00" if encoding == "bin1" else b"\n"
+            return encoding
         if isinstance(msg, m.Fault) and msg.code == "WATCHDOG" and self.decoder.encoding == "bin1":
             self.encoding, self._prefix = "json0", b"\n"  # the device went back to v0
             return "json0"
@@ -99,7 +109,7 @@ class RawHost:
         """``SET_ENCODING``: the device must ACK it; from then on both sides use ``encoding``."""
         msg = self.make(m.SetEncoding, encoding=encoding)
         if encoding != self.encoding:
-            self._switch_on_ack = msg.s
+            self._switch_on_ack = (msg.s, encoding)
         start = len(self.inbox)
         await self.send(msg)
         _, reply = await self.wait(lambda r: getattr(r, "re", None) == msg.s, 1.0, start)

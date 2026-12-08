@@ -188,7 +188,13 @@ test('the shared selection: picked elsewhere it is highlighted here, picked here
 
   // A draft with problems keeps the last good drawing and says why, in plain words.
   await page.evaluate(() =>
-    window.__kd.state.preview.set({ frames: [], joints: [], problems: [{ path: 'joints[1].limits.lower', message: 'lower is above upper' }] }),
+    window.__kd.state.preview.set({
+      frames: [],
+      joints: [],
+      dh_frames: [],
+      problems: [{ path: 'joints[1].limits.lower', message: 'lower is above upper' }],
+      warnings: [],
+    }),
   );
   await expect(page.locator('#editor-diagram').getByRole('status')).toHaveText(/doesn’t load yet.*lower is above upper \(joints\[1\]\.limits\.lower\)/);
   await expect(view(page, 'side').locator('.kd-joint')).toHaveCount(4);

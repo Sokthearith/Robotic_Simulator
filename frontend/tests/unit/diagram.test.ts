@@ -5,7 +5,7 @@
  *
  * The previews below are what `POST /api/editor/preview` answered for the
  * built-in `scara` and `articulated` robots at their home pose (frames and
- * joints only), with the joints' types and tree from their robot files.
+ * joints only), with the tree of links from their robot files.
  */
 import { describe, expect, it } from 'vitest';
 import type { EditorDraft, EditorPreview, Vec3Tuple } from '../../src/api/messages';
@@ -36,12 +36,14 @@ const SCARA: EditorPreview = {
     { name: 'tool', matrix: at(0, -0.6499999999999999, 0.27) },
   ],
   joints: [
-    { name: 'base_yaw', origin: [0, 0, 0], axis: [0, 0, 1] },
-    { name: 'elbow_yaw', origin: [0, -0.35, 0], axis: [0, 0, 1] },
-    { name: 'z_stroke', origin: [0, -0.6499999999999999, 0.42], axis: [0, 0, -1] },
-    { name: 'tool_roll', origin: [0, -0.6499999999999999, 0.27], axis: [0, 0, 1] },
+    { name: 'base_yaw', type: 'revolute', origin: [0, 0, 0], axis: [0, 0, 1] },
+    { name: 'elbow_yaw', type: 'revolute', origin: [0, -0.35, 0], axis: [0, 0, 1] },
+    { name: 'z_stroke', type: 'prismatic', origin: [0, -0.6499999999999999, 0.42], axis: [0, 0, -1] },
+    { name: 'tool_roll', type: 'revolute', origin: [0, -0.6499999999999999, 0.27], axis: [0, 0, 1] },
   ],
+  dh_frames: [],
   problems: [],
+  warnings: [],
 };
 
 const SCARA_DRAFT: EditorDraft = {
@@ -93,14 +95,16 @@ const ARTICULATED: EditorPreview = {
     },
   ],
   joints: [
-    { name: 'base_yaw', origin: [0, 0, 0.22], axis: [0, 0, 1] },
-    { name: 'shoulder_pitch', origin: [0, 0, 0.22], axis: [0, -1, 0] },
-    { name: 'elbow_pitch', origin: [0.06598630751343353, 0, 0.594226946144639], axis: [0, -1, 0] },
-    { name: 'forearm_roll', origin: [0.06598630751343353, 0, 0.594226946144639], axis: [0.9396926207859083, 0, -0.34202014332566866] },
-    { name: 'wrist_pitch', origin: [0.36668794616492423, 0, 0.484780500280425], axis: [0, -1, 0] },
-    { name: 'tool_roll', origin: [0.36668794616492423, 0, 0.484780500280425], axis: [1.5515547370995214e-16, 0, -0.9999999999999998] },
+    { name: 'base_yaw', type: 'revolute', origin: [0, 0, 0.22], axis: [0, 0, 1] },
+    { name: 'shoulder_pitch', type: 'revolute', origin: [0, 0, 0.22], axis: [0, -1, 0] },
+    { name: 'elbow_pitch', type: 'revolute', origin: [0.06598630751343353, 0, 0.594226946144639], axis: [0, -1, 0] },
+    { name: 'forearm_roll', type: 'revolute', origin: [0.06598630751343353, 0, 0.594226946144639], axis: [0.9396926207859083, 0, -0.34202014332566866] },
+    { name: 'wrist_pitch', type: 'revolute', origin: [0.36668794616492423, 0, 0.484780500280425], axis: [0, -1, 0] },
+    { name: 'tool_roll', type: 'revolute', origin: [0.36668794616492423, 0, 0.484780500280425], axis: [1.5515547370995214e-16, 0, -0.9999999999999998] },
   ],
+  dh_frames: [],
   problems: [],
+  warnings: [],
 };
 
 const ARTICULATED_DRAFT: EditorDraft = {
@@ -362,8 +366,10 @@ describe('layout: symbols', () => {
         { name: 'base', matrix: I },
         { name: 'slider', matrix: at(0, 0, 0.3) },
       ],
-      joints: [{ name: 'lift', origin: [0, 0, 0], axis: [0, 0, 1] }],
+      joints: [{ name: 'lift', type: 'prismatic', origin: [0, 0, 0], axis: [0, 0, 1] }],
+      dh_frames: [],
       problems: [],
+      warnings: [],
     };
     const draft: EditorDraft = { base_link: 'base', joints: [{ name: 'lift', type: 'prismatic', parent: 'base', child: 'slider' }] };
     const v = views(preview, draft);
@@ -372,9 +378,9 @@ describe('layout: symbols', () => {
     expect(v['side']!.tools[0]!.angle).toBeCloseTo(-90, 9);
   });
 
-  it('without a draft, draws the frames in order as one chain of revolute joints', () => {
+  it('without a draft, draws the frames in order as one chain, with the joint types the preview gives', () => {
     const model = buildModel(SCARA, null);
-    expect(model.joints.every((j) => j.kind === 'revolute')).toBe(true);
+    expect(model.joints.map((j) => j.kind)).toEqual(['revolute', 'revolute', 'prismatic', 'revolute']);
     expect(model.segments).toHaveLength(2); // base = link1, link2, quill = tool
     expect(model.tools.map((t) => t.link)).toEqual(['tool']);
   });

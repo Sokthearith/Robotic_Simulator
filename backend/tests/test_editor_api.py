@@ -136,6 +136,7 @@ def test_preview_frames_equal_forward_kinematics(client: TestClient, name: str) 
         )
     assert [j["name"] for j in data["joints"]] == list(model.joint_order)
     for joint, ref in zip(data["joints"], fk.joints, strict=True):
+        assert joint["type"] == ref.type
         np.testing.assert_allclose(joint["origin"], ref.origin, atol=1e-12)
         np.testing.assert_allclose(joint["axis"], ref.axis, atol=1e-12)
     assert data["problems"] == []

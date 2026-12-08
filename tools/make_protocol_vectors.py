@@ -32,9 +32,9 @@ bin1 codec (P6-T13):
 - **bin1 encode vectors:** the twin of every v0 encode vector: the same C++
   (with the encoder as a template parameter) and the bytes the Python bin1
   encoder writes.
-- **SET_ENCODING lines:** v0 lines with the new message, and what the v0
-  decoder makes of them (the v0 header leaves SET_ENCODING out until the
-  firmware decodes it: ``FIRMWARE_LATER``).
+- **SET_ENCODING lines:** v0 lines with the new message and its edge cases,
+  and what the v0 decoder makes of them. (Since P6-T13 the firmware decodes
+  SET_ENCODING, so it is also in the v0 header's random vectors.)
 
 The output is deterministic (fixed seeds). Run from the repository root:
 
@@ -311,15 +311,15 @@ HOST_FACTORIES: dict[str, Callable[[random.Random, int], m.Message]] = {
         ch=a_channel(r),
         gains={k: r.uniform(0, 50) for k in r.sample(["kp", "ki", "kd", "i_max"], r.randint(1, 4))},
     ),
+    # ADR-0020: the firmware decodes it since P6-T13 (and NACKs an encoding it lacks).
+    "SET_ENCODING": lambda r, s: m.SetEncoding(s=s, encoding=r.choice(["bin1", "json0", "bin2"])),
 }
 
 # Host types the Python codec knows but the firmware decoder doesn't yet. They
 # stay out of the vectors until the firmware task that decodes them moves them
-# into HOST_FACTORIES and regenerates (SET_GAINS moved with P5-T9).
-FIRMWARE_LATER: dict[str, Callable[[random.Random, int], m.Message]] = {
-    # ADR-0020: the firmware decodes it with P6-T13; its v0 lines are in the bin1 header.
-    "SET_ENCODING": lambda r, s: m.SetEncoding(s=s, encoding=r.choice(["bin1", "json0", "bin2"])),
-}
+# into HOST_FACTORIES and regenerates (SET_GAINS moved with P5-T9, SET_ENCODING
+# with P6-T13). None today.
+FIRMWARE_LATER: dict[str, Callable[[random.Random, int], m.Message]] = {}
 assert set(HOST_FACTORIES) | set(FIRMWARE_LATER) == HOST_TYPES
 assert not set(HOST_FACTORIES) & set(FIRMWARE_LATER)
 
@@ -1888,7 +1888,7 @@ def setencoding_lines() -> list[tuple[bytes, str]]:
         encode(m.SetEncoding(s=s, encoding=e))
         for s, e in [(0, "bin1"), (7, "bin1"), (65535, "bin1"), (8, "json0"), (9, "bin2")]
     ]
-    lines += [encode(FIRMWARE_LATER["SET_ENCODING"](rng, a_seq(rng))) for _ in range(10)]
+    lines += [encode(HOST_FACTORIES["SET_ENCODING"](rng, a_seq(rng))) for _ in range(10)]
     lines += [
         raw_frame(b'{"v":0,"s":10,"t":"SET_ENCODING"}'),
         raw_frame(b'{"v":0,"s":11,"t":"SET_ENCODING","encoding":""}'),

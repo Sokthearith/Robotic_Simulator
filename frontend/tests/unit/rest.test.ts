@@ -8,6 +8,7 @@ import {
   importUrdf,
   makeSketch,
   meshUrl,
+  openDraft,
   previewDraft,
   saveProfile,
   saveRobot,
@@ -39,6 +40,7 @@ describe('the robot editor calls', () => {
     expect(await checkProfile({ robot: 'my_arm' })).toHaveLength(1);
     await previewDraft(draft);
     await previewDraft(draft, [0.1, -0.2]);
+    await openDraft('my arm');
     await saveRobot('my arm', draft);
     await deleteRobot('my_arm');
     await importUrdf('<robot name="r"/>');
@@ -50,6 +52,7 @@ describe('the robot editor calls', () => {
       { url: '/api/editor/hardware/check', method: 'POST', body: { profile: { robot: 'my_arm' } } },
       { url: '/api/editor/preview', method: 'POST', body: { robot: draft } },
       { url: '/api/editor/preview', method: 'POST', body: { robot: draft, q: [0.1, -0.2] } },
+      { url: '/api/editor/robots/my%20arm/draft', method: 'GET', body: undefined },
       { url: '/api/editor/robots/my%20arm', method: 'PUT', body: { robot: draft } },
       { url: '/api/editor/robots/my_arm', method: 'DELETE', body: undefined },
       { url: '/api/editor/urdf/import', method: 'POST', body: { urdf: '<robot name="r"/>' } },
@@ -63,7 +66,24 @@ describe('the robot editor calls', () => {
     expect(urdfUrl('two_link_arm')).toBe('/api/editor/robots/two_link_arm.urdf');
     expect(meshUrl('my arm', 'demo/upper arm.glb')).toBe('/api/robots/my%20arm/meshes/demo/upper%20arm.glb');
     serve(() => new Response('<robot name="two_link_arm"/>', { status: 200 }));
-    expect(await fetchUrdf('two_link_arm')).toBe('<robot name="two_link_arm"/>');
+    expect(await fetchUrdf('two_link_arm')).toEqual({ text: '<robot name="two_link_arm"/>', warnings: [] });
+  });
+
+  it('keep the URDF warnings header, and the file when the header is malformed', async () => {
+    const urdf = (header: string): Response =>
+      new Response('<robot name="r"/>', { status: 200, headers: { 'X-Urdf-Warnings': header } });
+    serve(() => urdf('["mesh scale dropped", "J\\u00b0"]'));
+    expect(await fetchUrdf('r')).toEqual({ text: '<robot name="r"/>', warnings: ['mesh scale dropped', 'J°'] });
+    serve(() => urdf('not json'));
+    expect(await fetchUrdf('r')).toEqual({ text: '<robot name="r"/>', warnings: [] });
+  });
+
+  it('open a robot file as a draft, with the reply as it is', async () => {
+    const reply = { name: 'scara', source: 'builtin', robot: { name: 'scara' } };
+    serve(() => ok(reply));
+    expect(await openDraft('scara')).toEqual(reply);
+    serve(() => new Response(JSON.stringify({ detail: "no robot named 'nope'" }), { status: 404 }));
+    await expect(openDraft('nope')).rejects.toMatchObject({ status: 404, message: "no robot named 'nope'" });
   });
 
   it("raise a RestError with the server's plain words", async () => {
