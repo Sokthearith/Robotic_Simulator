@@ -43,17 +43,27 @@ export interface ParamLine {
   text: string;
 }
 
+/** One side of a unit (`rad/s`, `m`, `s`) in display units: its new text and the factor to multiply by. */
+function sideDisplay(unit: string, u: JointUnits): { unit: string; scale: number } {
+  const base = u.linear ? 'm' : 'rad';
+  if (!new RegExp(`^${base}(?=$|/)`).test(unit)) return { unit, scale: 1 };
+  return { unit: `${u.symbol.trim()}${unit.slice(base.length)}`, scale: u.scale };
+}
+
 /**
  * A parameter in the joint's display unit, as the chart is: a unit that starts
- * with the joint's SI unit (`rad`, `rad/s per 1`; `m` for a sliding joint)
- * gets `°` or `mm` and its value scaled. Anything else (`s`, `A`) as sent.
+ * with the joint's SI unit (`rad`, `rad/s`; `m` for a sliding joint) gets `°`
+ * or `mm` and its value scaled. A ratio (`rad/s per 1`, `rad/s per rad/s`) is
+ * converted on both sides, so units are never mixed (`°/s per °/s`, the value
+ * unchanged). Anything else (`s`, `A`) as sent.
  */
 export function paramDisplay(value: number, unit: string, u?: JointUnits): { value: number; unit: string } {
   if (!u || u.scale === 1) return { value, unit };
-  const base = u.linear ? 'm' : 'rad';
-  const match = new RegExp(`^${base}(?=$|[/\\s])`).exec(unit);
-  if (!match) return { value, unit };
-  return { value: value * u.scale, unit: `${u.symbol.trim()}${unit.slice(base.length)}` };
+  const [num = '', den] = unit.split(' per ');
+  const top = sideDisplay(num, u);
+  if (den === undefined) return { value: value * top.scale, unit: top.unit };
+  const bottom = sideDisplay(den, u);
+  return { value: (value * top.scale) / bottom.scale, unit: `${top.unit} per ${bottom.unit}` };
 }
 
 /** Each parameter with its unit, in display units: `τ (time constant) = 0.05 s`, `K (gain) = 573 °/s per 1`. */

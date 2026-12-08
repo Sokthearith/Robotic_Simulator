@@ -27,7 +27,7 @@ import './tuning.css';
 
 /** What the panel uses: `hw.gains`, `hw.step`, `hw.record.*`, `analysis.sysid`, and the shell's devices and mapping. */
 export interface TuningDeps {
-  ws: Pick<WsClient, 'on' | 'onStatus' | 'request'>;
+  ws: Pick<WsClient, 'on' | 'onStatus' | 'request' | 'status'>;
   hardware: HardwareShell;
   /** Opens the connect wizard: the empty state's next action. */
   openWizard?: () => void;

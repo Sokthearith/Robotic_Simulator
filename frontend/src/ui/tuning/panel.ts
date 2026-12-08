@@ -28,6 +28,7 @@ import {
   appliedWords,
   channelKey,
   confirmLines,
+  confirmVerdict,
   confirmQuestion,
   forgetStale,
   gainFields,
@@ -36,9 +37,9 @@ import {
   pidAvailability,
   restorePlan,
   sameGains,
-  sameTarget,
   tuneTargets,
   validateGains,
+  type ConfirmTarget,
   type TuneTarget,
 } from './gains';
 import { metricLines, stepSummary } from './metrics';
@@ -54,7 +55,7 @@ import {
 import { fallbackUnits, fmtAmount, jointUnits, parseDelta, stepLimit, type JointUnits } from './units';
 
 export interface PanelDeps {
-  ws: Pick<WsClient, 'on' | 'onStatus' | 'request'>;
+  ws: Pick<WsClient, 'on' | 'onStatus' | 'request' | 'status'>;
   hardware: Pick<HardwareShell, 'state' | 'subscribe'>;
   view: ViewMode;
   /** Opens the connect wizard: the empty state's next action. */
@@ -96,10 +97,7 @@ function clearInvalid(ev: Event): void {
 type Busy = 'gains' | 'step' | 'record' | 'fit';
 
 /** A `CONFIRM_NEEDED` answer waiting for the user: the joint *and* the channel the backend checked. */
-interface PendingConfirm {
-  joint: string;
-  device: string;
-  channel: number;
+interface PendingConfirm extends ConfirmTarget {
   gains: Record<string, number>;
   /** It came from *Restore previous gains*. */
   restore: boolean;
@@ -113,6 +111,10 @@ interface Action {
 
 export class TuningPanel {
   private expanded = false;
+  /** The WebSocket is open: a request made while it isn't goes to the next session. */
+  private wsOpen: boolean;
+  /** The motors were enabled at the last shell update (Enable motors may send the profile's gains). */
+  private wasEnabled = false;
   private units = new Map<string, JointUnits>();
   private order: string[] = [];
   private targets: TuneTarget[] = [];
@@ -188,6 +190,7 @@ export class TuningPanel {
     private readonly root: HTMLElement,
     private readonly deps: PanelDeps,
   ) {
+    this.wsOpen = deps.ws.status === 'open';
     root.classList.add('tn-panel');
     this.toggle = h(
       'button',
@@ -487,6 +490,8 @@ export class TuningPanel {
     this.unsubscribe.push(
       deps.ws.on('hw.gains', (m) => {
         const key = channelKey(m.device, m.channel);
+        // A late reply for a channel that has gone (disconnected, unmapped): its gains went with it.
+        if (!this.liveKeys().has(key)) return;
         const before = this.applied.get(key);
         if (before && !sameGains(before, m.gains)) this.previous.set(key, before);
         this.applied.set(key, { ...m.gains });
@@ -507,7 +512,12 @@ export class TuningPanel {
         this.drawCharts();
       }),
       deps.ws.onStatus((status: ConnectionStatus) => {
-        if (status !== 'open') return;
+        this.wsOpen = status === 'open';
+        if (status !== 'open') {
+          // Send anyway now would be queued into the next session, which checked nothing.
+          this.checkPendingConfirm();
+          return;
+        }
         // A new backend session knows no gains (nor does a restarted backend): forget ours.
         this.forgetGains();
         this.onRecordings({ type: 'session' });
@@ -554,11 +564,30 @@ export class TuningPanel {
     this.targets = tuneTargets(s.devices, s.mapping, this.order);
     if (!this.targets.some((t) => t.joint === this.selected)) this.selected = this.targets[0]?.joint ?? null;
     // A channel no longer mapped on a connected device: its gains are gone with it.
-    const live = liveChannelKeys(this.targets);
+    const live = this.liveKeys();
     const forgot = forgetStale(this.applied, live);
     if (forgetStale(this.previous, live) || forgot) this.gainKey = ''; // rebuild the fields empty
+    // Enable motors sends CONFIGURE_JOINT again, with the profile's PID values when it has
+    // some: what this tab applied may be gone, so don't show it, prefill it or restore it.
+    const enabled = s.motion.enabled;
+    if (enabled && !this.wasEnabled && (this.applied.size || this.previous.size)) {
+      this.applied.clear();
+      this.previous.clear();
+      this.gainKey = '';
+      this.closePending("Enable motors sent the robot's settings to the board again");
+      this.note(
+        'gains',
+        "Enable motors sent the robot's settings to the board again, which may include its gains, so the gains applied before are no longer shown. Apply them again if you need them.",
+      );
+    }
+    this.wasEnabled = enabled;
     this.checkPendingConfirm();
     this.render();
+  }
+
+  /** The channels gains are kept for: mapped on a connected device. The one rule for what to remember. */
+  private liveKeys(): Set<string> {
+    return liveChannelKeys(this.targets);
   }
 
   /** Forget every remembered gain (a new backend session), and rebuild the fields empty. */
@@ -566,19 +595,33 @@ export class TuningPanel {
     this.applied.clear();
     this.previous.clear();
     this.gainKey = '';
-    this.checkPendingConfirm(true); // the session that asked is gone
+    this.closePending('the connection to the backend started again'); // the session that asked is gone
     this.render();
   }
 
   /** The confirm dialog is about one joint on one channel: when that changes, close it, sending nothing. */
-  private checkPendingConfirm(force = false): void {
+  private checkPendingConfirm(): void {
     const pending = this.pendingConfirm;
     if (!pending) return;
-    const target = this.targets.find((t) => t.joint === pending.joint) ?? null;
-    if (!force && sameTarget(pending, target)) return;
+    const verdict = this.verdict(pending);
+    if (!verdict.keep) this.closePending(verdict.reason);
+  }
+
+  /** May *Send anyway* still go to `pending`'s channel ({@link confirmVerdict})? */
+  private verdict(pending: ConfirmTarget): ReturnType<typeof confirmVerdict> {
+    return confirmVerdict(pending, {
+      target: this.targets.find((t) => t.joint === pending.joint) ?? null,
+      selected: this.selected,
+      wsOpen: this.wsOpen,
+      label: this.unitsOf(pending.joint).label,
+    });
+  }
+
+  /** Close an open confirm, sending nothing, and say why. */
+  private closePending(reason: string): void {
+    if (!this.pendingConfirm) return;
     this.closeConfirm(false);
-    const why = force ? 'the connection to the backend started again' : `${this.unitsOf(pending.joint).label}'s device or channel changed`;
-    this.note('gains', `Not sent: ${why}. Check the gains again.`);
+    this.note('gains', `Not sent: ${reason}. Check the gains again.`, true);
   }
 
   private onRecordings(e: RecordingsEvent): void {
@@ -1004,9 +1047,10 @@ export class TuningPanel {
     const pending = this.pendingConfirm;
     this.closeConfirm();
     if (!pending) return;
-    // confirm: true only to the channel the backend checked.
-    if (pending.joint !== this.selected || !sameTarget(pending, this.target)) {
-      this.note('gains', `Not sent: ${this.unitsOf(pending.joint).label}'s device or channel changed. Check the gains again.`);
+    // confirm: true only to the channel the backend checked, on this connection.
+    const verdict = this.verdict(pending);
+    if (!verdict.keep) {
+      this.note('gains', `Not sent: ${verdict.reason}. Check the gains again.`, true);
       return;
     }
     void this.applyGains(true, pending.gains, pending.restore);

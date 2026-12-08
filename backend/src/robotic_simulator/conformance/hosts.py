@@ -38,6 +38,7 @@ class RawHost:
         self.decoder = Json0Decoder("device")
         self.seq = m.SequenceCounter(1)
         self.inbox: list[tuple[float, m.Message]] = []
+        self.write_started = 0.0
         self.last_write = 0.0
         self._changed = asyncio.Event()
         self._task = asyncio.create_task(self._read())
@@ -74,6 +75,10 @@ class RawHost:
         return cls(s=self.seq.next(), **fields)
 
     async def write(self, data: bytes) -> None:
+        # Both ends of the write: the device can't have seen the bytes before it started
+        # (lower bounds on timing are measured from here) and has them once it returned
+        # (upper bounds). Under load the two can be several ms apart.
+        self.write_started = time.monotonic()
         await self.transport.write(data)
         self.last_write = time.monotonic()
 
