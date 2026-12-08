@@ -13,11 +13,16 @@ behaviour of docs/DEVICE_PROTOCOL.md for one board:
 - **Encoding** (ADR-0020, DEVICE_PROTOCOL.md §8): every link starts in v0's
   JSON lines. When ``HELLO_ACK`` lists ``bin1`` and ``bin1`` isn't turned off
   (``bin1=False``, or the environment variable ``ROBOTIC_SIMULATOR_BIN1=0``:
-  a debugging setting), the last step of the handshake is ``SET_ENCODING
-  bin1``. On its ``ACK`` (sent in v0) both sides switch; a ``NACK`` keeps v0.
+  a debugging setting), ``negotiate_encoding`` sends ``SET_ENCODING bin1``.
+  It is separate from ``connect`` so the caller can make the device safe
+  first, in v0: the device manager sends its ``STOP`` (SAFETY.md rules 1
+  and 5), reads the status and starts telemetry, and only then negotiates,
+  so the ``STOP`` never waits behind a ``SET_ENCODING`` that may time out.
+  On its ``ACK`` (sent in v0) both sides switch; a ``NACK`` keeps v0.
   With no answer the client stays on v0 too, but first waits out the
-  device's watchdog (a device that switched and whose ACK was lost goes back
-  to v0 by itself) and says ``HELLO`` again. A ``FAULT WATCHDOG`` received in
+  device's watchdog in silence (a device that switched and whose ACK was
+  lost goes back to v0 by itself) and says ``HELLO`` again: a new session,
+  which the caller sets up again (``HELLO`` turns telemetry off). A ``FAULT WATCHDOG`` received in
   bin1 means the device went back to v0: so does the client, for the rest of
   the link. ``encoding`` tells which is in use; at debug level the log shows
   every message decoded, the same in either encoding.
@@ -245,6 +250,9 @@ class DeviceClient:
         ``\\n`` after going back to v0, so the device's buffer starts clean."""
         self._switch_on_ack: int | None = None
         """The ``s`` of a ``SET_ENCODING`` waiting for its ACK."""
+        self._quiet = False
+        """No heartbeats or probes: waiting for the device's watchdog (a lost
+        ``SET_ENCODING`` ACK)."""
         self._pending: dict[int, _Pending] = {}
         self._outbox: deque[_Outgoing] = deque()
         self._outbox_ready = asyncio.Event()
@@ -281,7 +289,9 @@ class DeviceClient:
 
     # -- lifecycle ------------------------------------------------------------
     async def connect(self) -> DeviceInfo:
-        """Handshake. On any failure the link is closed and the error raised."""
+        """Handshake (``HELLO``, ``GET_CAPABILITIES``), in v0. On any failure the
+        link is closed and the error raised. Switching to bin1 is a separate
+        step, ``negotiate_encoding``."""
         if self._tasks:
             raise DeviceError("already connected")
         self._tasks = [
@@ -305,8 +315,6 @@ class DeviceClient:
                 )
             self._device_channels = hello.channels
             caps = await self.request(GetCapabilities)
-            if self.bin1 and "bin1" in hello.encodings:
-                hello = await self._negotiate(hello, caps)
         except BaseException:
             await self.close()
             raise
@@ -318,16 +326,27 @@ class DeviceClient:
         self._tasks.append(asyncio.create_task(self._keepalive_loop(), name="device-keepalive"))
         return self.info
 
-    async def _negotiate(self, hello: HelloAck, caps: Capabilities) -> HelloAck:
-        """``SET_ENCODING bin1`` (ADR-0020). Nothing else is in flight: it's the
-        last step of the handshake. Returns the ``HELLO_ACK`` of the session."""
+    async def negotiate_encoding(self) -> bool:
+        """``SET_ENCODING bin1`` (ADR-0020, DEVICE_PROTOCOL.md §8), when the device
+        offers it and ``bin1`` isn't turned off. Call it after ``connect`` and after
+        making the device safe, with no request in flight. ``encoding`` tells the
+        outcome. Returns ``True`` when the ACK was lost and the client had to start
+        a new session (a new ``HELLO``, after the device's watchdog): set the device
+        up again (``STOP``, telemetry). Raises ``DeviceError`` if the link fails."""
+        if self.info is None:
+            raise DeviceError("not connected")
+        if not self.bin1 or "bin1" not in self.info.hello.encodings:
+            return False
+        if self._tx_encoding == "bin1":
+            return False
+        caps = self.info.capabilities
         message = SetEncoding(s=self._seq.next(), encoding="bin1")
         self._switch_on_ack = message.s
         try:
             await self._exchange(message)
         except Nacked as exc:
             log.info("the device refused binary protocol v1; staying on json0: %s", exc)
-            return hello
+            return False
         except RequestTimeout:
             # The ACK may be lost with the device already in bin1: it goes back to v0
             # when its watchdog fires. Wait for that, then start a new v0 session.
@@ -337,13 +356,19 @@ class DeviceClient:
                 wait * 1000,
             )
             self._switch_on_ack = None
-            await asyncio.sleep(wait)
+            self._quiet = True
+            try:
+                await asyncio.sleep(wait)
+            finally:
+                self._quiet = False
             self._tx_prefix = b"\n"
-            return await self.request(Hello, host=self.host, protocols=[PROTOCOL_VERSION])
+            hello = await self.request(Hello, host=self.host, protocols=[PROTOCOL_VERSION])
+            self.info = DeviceInfo(hello, caps)
+            return True
         finally:
             self._switch_on_ack = None
         log.info("device link switched to binary protocol v1 (bin1)")
-        return hello
+        return False
 
     async def close(self) -> None:
         """Close the link. Waiting requests fail with ``ClientClosed``. Idempotent.
@@ -565,6 +590,9 @@ class DeviceClient:
         assert period is not None
         while True:
             now = self._clock()
+            if self._quiet:
+                await asyncio.sleep(period)
+                continue
             if now - self._last_tx >= period:
                 self.send(Heartbeat)
                 self._last_tx = now  # don't send another before the writer runs

@@ -135,6 +135,7 @@ async def _probe(
     )
     try:
         info = await client.connect()
+        await client.negotiate_encoding()
         if client.encoding != encoding:
             raise DeviceError(
                 f"the device doesn't switch to {encoding} "

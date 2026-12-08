@@ -33,6 +33,7 @@ from robotic_simulator.hardware.devices.fake import (
     start_fake_device,
     start_fake_tcp_device,
 )
+from robotic_simulator.hardware.manager import ConnectSpec, DeviceManager
 from robotic_simulator.hardware.protocol import bin1
 from robotic_simulator.hardware.protocol import messages as m
 from robotic_simulator.hardware.protocol.json0 import encode
@@ -56,6 +57,8 @@ async def connected(
         host, bin1=encoding == "bin1", on_fault=faults.append, on_telemetry=telemetry.append
     )
     await client.connect()
+    assert client.encoding == "json0"  # connect alone stays in v0
+    assert not await client.negotiate_encoding()
     assert client.encoding == encoding == device.encoding
     return client, device, faults, telemetry
 
@@ -103,6 +106,7 @@ async def test_the_environment_variable_turns_bin1_off(monkeypatch: pytest.Monke
     client = DeviceClient(host)
     try:
         await client.connect()
+        assert not await client.negotiate_encoding()
         assert client.encoding == "json0" and not client.bin1
     finally:
         await shut(client, device)
@@ -139,6 +143,7 @@ async def test_a_nacked_set_encoding_keeps_v0() -> None:
     client = DeviceClient(host)
     try:
         info = await client.connect()
+        assert not await client.negotiate_encoding()
         assert "bin1" in info.hello.encodings
         assert client.encoding == device.encoding == "json0"
         assert sent_types(device).count("SET_ENCODING") == 1  # never retried
@@ -155,12 +160,14 @@ async def test_a_lost_ack_waits_out_the_watchdog_then_starts_again_in_v0() -> No
     device.drop_replies(1, types=["SET_ENCODING"])
     client = DeviceClient(host)
     try:
+        await client.connect()
         t0 = time.monotonic()
-        info = await client.connect()
+        assert await client.negotiate_encoding()  # a new session: set it up again
         assert time.monotonic() - t0 >= 0.15  # 1.5 × watchdog_ms of silence
         assert client.encoding == device.encoding == "json0"
         assert sent_types(device).count("HELLO") == 2
-        assert info.hello.encodings == ["json0", "bin1"]
+        info = client.info
+        assert info is not None and info.hello.encodings == ["json0", "bin1"]
         assert isinstance(await client.status(), m.Status)
     finally:
         await shut(client, device)
@@ -267,12 +274,14 @@ async def test_a_new_tcp_client_starts_in_v0() -> None:
     try:
         first = DeviceClient(await TcpTransport.open("127.0.0.1", server.port))
         await first.connect()
+        await first.negotiate_encoding()
         assert first.encoding == device.encoding == "bin1"
         await first.close()
         await server.wait_connected(False)
         # Long before the watchdog fires: the new connection alone means v0.
         second = DeviceClient(await TcpTransport.open("127.0.0.1", server.port), bin1=False)
         await second.connect()
+        await second.negotiate_encoding()
         assert second.encoding == device.encoding == "json0"
         assert isinstance(await second.status(), m.Status)
         await second.close()
@@ -312,3 +321,55 @@ async def test_the_conformance_tool_refuses_bin1_on_a_v0_only_device() -> None:
     assert "doesn't switch to bin1" in report.error
     report = await run(SpawnTarget.fake("tcp"), "protocol", only=["handshake"], encoding="bin1")
     assert report.ok and report.target["encoding"] == "bin1", report
+
+
+# --------------------------------------------------------------------------
+# The device manager: STOP first, in v0, then SET_ENCODING
+async def test_the_manager_stops_the_device_before_switching_to_bin1() -> None:
+    """SAFETY.md rules 1 and 5: the STOP on connect never waits behind SET_ENCODING."""
+    manager = DeviceManager(status_period=None)
+    try:
+        dev = await manager.connect("A", ConnectSpec("fake", channels=2))
+        assert dev.fake is not None
+        types = sent_types(dev.fake)
+        assert types[:6] == [
+            "HELLO",
+            "GET_CAPABILITIES",
+            "STOP",
+            "GET_STATUS",
+            "SET_TELEMETRY",
+            "SET_ENCODING",
+        ]
+        stop = next(x.message for x in dev.fake.received if x.message.t == "STOP")
+        assert stop.mode == "disable"  # type: ignore[attr-defined]
+        assert dev.client.encoding == dev.fake.encoding == "bin1"
+        frames: list[m.Telemetry] = []  # telemetry keeps coming, now in bin1
+        dev.client.on_telemetry = frames.append
+        await until(lambda: len(frames) > 3, 2.0)
+    finally:
+        await manager.shutdown()
+
+
+async def test_the_manager_sets_a_new_session_up_again_after_a_lost_ack() -> None:
+    server, device = await start_fake_tcp_device(channels=1, watchdog_ms=100)
+    device.drop_replies(1, types=["SET_ENCODING"])
+    manager = DeviceManager(status_period=None)
+    try:
+        dev = await manager.connect("A", ConnectSpec("tcp", host="127.0.0.1", port=server.port))
+        types = [t for t in sent_types(device) if t != "HEARTBEAT"]
+        assert types[:6] == [
+            "HELLO",
+            "GET_CAPABILITIES",
+            "STOP",
+            "GET_STATUS",
+            "SET_TELEMETRY",
+            "SET_ENCODING",
+        ]
+        # The device's watchdog put it back in v0; HELLO turned telemetry off: all again.
+        assert types[6:10] == ["HELLO", "STOP", "GET_STATUS", "SET_TELEMETRY"]
+        assert dev.client.encoding == device.encoding == "json0"
+        assert "WATCHDOG" in dev.faults.values()
+        assert device._telemetry_hz > 0
+    finally:
+        await manager.shutdown()
+        await device.close()

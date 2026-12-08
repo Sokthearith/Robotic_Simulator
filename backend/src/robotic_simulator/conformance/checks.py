@@ -198,6 +198,7 @@ class Context:
         )
         try:
             await client.connect()
+            await client.negotiate_encoding()
             assert client.encoding == self.encoding, (
                 f"the link is in {client.encoding}, not {self.encoding}"
             )
@@ -346,6 +347,7 @@ async def handshake(ctx: Context) -> None:
         info = await client.connect()
         elapsed = time.monotonic() - t0
         assert elapsed < 0.05, f"the handshake took {elapsed * 1000:.0f} ms (limit 50 ms)"
+        await client.negotiate_encoding()
         assert client.encoding == ctx.encoding, f"the link is in {client.encoding}"
     finally:
         await client.close()

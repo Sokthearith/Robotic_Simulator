@@ -375,10 +375,12 @@ frame or a lost byte, decoding starts again at the next `0x00`.
 
 1. **Every session starts in v0.** A device that speaks `bin1` lists it:
    `"encodings":["json0","bin1"]` in `HELLO_ACK`.
-2. The host sends **`SET_ENCODING`** right after `CAPABILITIES`, as the last
-   step of the client's handshake (`HELLO`, `GET_CAPABILITIES`,
-   `SET_ENCODING`) and before any other request, with nothing else in
-   flight (so no v0 reply can arrive after the switch).
+2. The host sends **`SET_ENCODING`** only once the device is safe, in v0:
+   the backend's connect is `HELLO`, `GET_CAPABILITIES`, `STOP` (`disable`,
+   [SAFETY.md](SAFETY.md) rules 1 and 5), `GET_STATUS`, `SET_TELEMETRY`, then
+   `SET_ENCODING`, so the `STOP` never waits behind a `SET_ENCODING` that
+   may time out. Nothing else is in flight (so no v0 reply can arrive after
+   the switch); v0 `TELEMETRY` sent before the `ACK` is still read as v0.
 3. The device answers **`ACK` in v0**, then reads and writes `bin1` from the
    next byte; its `bin1` decoder starts empty. On the `ACK`, the host
    switches too. Its first `bin1` write starts with an extra `0x00`, which
@@ -386,7 +388,8 @@ frame or a lost byte, decoding starts again at the next `0x00`.
 4. **`NACK` keeps v0.** No answer within the ACK timeout: the host stays on
    v0 too, but the device may have switched and lost the `ACK`. So the host
    stays silent for 1.5 × `watchdog_ms` (the device's watchdog returns it to
-   v0) and starts again with `HELLO`.
+   v0) and starts again with `HELLO`: a new session, set up again from the
+   `STOP` (`HELLO` turns telemetry off).
 5. **Back to v0:** the device returns to v0 on reset, on a new TCP
    connection, and **when its watchdog fires**: it sends `FAULT WATCHDOG`
    in `bin1`, then a lone `\n`, and from then on reads and writes v0 (the

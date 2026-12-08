@@ -111,6 +111,7 @@ class DeviceConformance:
         client = DeviceClient(await device.open())
         try:
             info = await client.connect()
+            assert not await client.negotiate_encoding()
             assert client.encoding == ("bin1" if "bin1" in encodings else "json0")
         finally:
             await client.close()
