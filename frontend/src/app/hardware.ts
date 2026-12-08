@@ -12,6 +12,12 @@
  * `hw.disable`), the speed (`hw.speed`), the stale-telemetry flag of the
  * `state` stream, and refusals in plain words (`app/motion.ts`).
  *
+ * It also remembers which joints were zeroed (`hw.zeroed`): *Enable motors*
+ * waits until every joint that can be zeroed is (SAFETY.md rule 8). Zeros are
+ * forgotten when their device disconnects or connects again, the joint is
+ * mapped elsewhere, a robot is loaded, or the backend refuses with
+ * `HW_NOT_HOMED` (the device restarted).
+ *
  * It knows capabilities and protocol fault codes only, never board types
  * (CLAUDE.md). STOP is `send`, never a queued request, and is never refused
  * by the backend, whichever tab controls the device (SAFETY.md rule 10).
@@ -24,7 +30,16 @@ import type {
   Mode,
 } from '../api/messages';
 import { WsRequestError, type ConnectionStatus, type WsClient } from '../api/ws';
-import { FIRST_SPEED, MOTION_REFUSALS, clampSpeed, enableButtonView, refusalWords } from './motion';
+import {
+  FIRST_SPEED,
+  MOTION_REFUSALS,
+  addZeroed,
+  clampSpeed,
+  enableButtonView,
+  keepMapped,
+  refusalWords,
+  type ZeroedChannel,
+} from './motion';
 
 export type ShellClient = Pick<WsClient, 'request' | 'send' | 'on' | 'onStatus'>;
 
@@ -84,6 +99,8 @@ export interface ShellState {
   stale: boolean;
   /** The last refused motion request, in plain words (shown once, then dismissed). */
   refusal: string | null;
+  /** Joints zeroed with *Set zero here* (`hw.zeroed`) since their device connected. */
+  zeroed: ZeroedChannel[];
 }
 
 const MOTORS_OFF: MotionState = { enabled: false, speed: FIRST_SPEED };
@@ -125,6 +142,7 @@ export class HardwareShell {
     joints: [],
     stale: false,
     refusal: null,
+    zeroed: [],
   };
   private readonly listeners = new Set<Listener>();
   private readonly unsubscribe: (() => void)[];
@@ -152,7 +170,8 @@ export class HardwareShell {
         })),
       ),
       client.on('hw.telemetry', (msg) => this.onTelemetry(msg.device)),
-      client.on('hw.mapping', (msg) => this.patch({ mapping: msg.joints })),
+      client.on('hw.mapping', (msg) => this.patch({ mapping: msg.joints, zeroed: keepMapped(this.s.zeroed, msg.joints) })),
+      client.on('hw.zeroed', (msg) => this.patch({ zeroed: addZeroed(this.s.zeroed, msg) })),
       client.on('hw.stopped', (msg) => {
         if (this.s.lastStop) this.patch({ lastStop: { ...this.s.lastStop, acked: msg.devices } });
       }),
@@ -234,7 +253,8 @@ export class HardwareShell {
 
   /** The robot's moving joints (`joint_order`), each time a robot is loaded. */
   setJoints(joints: readonly string[]): void {
-    this.patch({ joints: [...joints] });
+    // A robot load starts over: its joints are zeroed again before the motors go on.
+    this.patch({ joints: [...joints], zeroed: [] });
   }
 
   /** *Enable motors*. True when the motors are on. A refusal goes to `refusal`, in plain words. */
@@ -322,7 +342,12 @@ export class HardwareShell {
       return what === 'disable' ? !reply.enabled : reply.enabled;
     } catch (err) {
       const e = toShellError(err);
-      this.patch({ refusal: refusalWords(e, what === 'disable' ? 'move' : what) });
+      // HW_NOT_HOMED names the joints that lost their zero (e.g. the device restarted).
+      const lost = e.code === 'HW_NOT_HOMED' ? new Set(e.details ?? []) : null;
+      this.patch({
+        refusal: refusalWords(e, what === 'disable' ? 'move' : what),
+        ...(lost ? { zeroed: this.s.zeroed.filter((z) => !lost.has(z.joint)) } : {}),
+      });
       return false;
     } finally {
       this.patch({ motionBusy: null });
@@ -346,6 +371,7 @@ export class HardwareShell {
         motion: MOTORS_OFF,
         motionBusy: null,
         stale: false,
+        zeroed: [],
       });
     } else {
       // The session is gone, and with it the enable (SAFETY.md rules 1 and 5).
@@ -356,7 +382,10 @@ export class HardwareShell {
   private onDevice(msg: HwDevice): void {
     if (msg.status === 'disconnected') {
       this.frames.delete(msg.device);
-      this.patch({ devices: this.s.devices.filter((d) => d.device.device !== msg.device) });
+      this.patch({
+        devices: this.s.devices.filter((d) => d.device.device !== msg.device),
+        zeroed: this.s.zeroed.filter((z) => z.device !== msg.device),
+      });
       return;
     }
     const old = this.entry(msg.device);
@@ -373,6 +402,8 @@ export class HardwareShell {
       devices: old
         ? this.s.devices.map((d) => (d.device.device === msg.device ? entry : d))
         : [...this.s.devices, entry],
+      // A device that (re)connects has lost its zeros.
+      ...(old ? {} : { zeroed: this.s.zeroed.filter((z) => z.device !== msg.device) }),
     });
   }
 

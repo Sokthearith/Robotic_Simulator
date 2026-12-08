@@ -52,7 +52,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from test_sync_moves import run
-from test_ws_hardware import ask, connect_fake, recv, send, until
+from test_ws_hardware import ask, connect_fake, homed, recv, send, until
 from test_ws_motion import enable, fake, latest_state, nothing_sent, sent
 
 from robotic_simulator.api.app import create_app
@@ -428,7 +428,7 @@ def arm_on_fake(ws: Any, app: Any, *, mode: str = "hardware") -> tuple[str, Fake
         ask(ws, type="hw.map", joint=joint, device=dev, channel=ch)
     if mode == "hardware":
         assert ask(ws, type="session.set_mode", mode="hardware")["mode"] == "hardware"
-    return dev, fake(app, dev)
+    return dev, homed(fake(app, dev))
 
 
 def move(ws: Any, device: FakeDevice, q: Sequence[float]) -> None:

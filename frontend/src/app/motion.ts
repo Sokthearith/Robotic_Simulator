@@ -4,6 +4,8 @@
  * without a DOM (`tests/unit/hardwareMotion.test.ts`).
  *
  * - **Enable motors**: when the button shows, and why it can't be pressed.
+ * - **Zeros**: which joints still need *Set zero here* before the motors may
+ *   be enabled (SAFETY.md rule 8).
  * - **Speed**: the cap, a fraction of each joint's velocity limit (0.05-1),
  *   25 % after every enable (SAFETY.md rule 9).
  * - **Ghost robot**: drawn at `q_cmd` only in hardware mode with the motors on.
@@ -11,7 +13,7 @@
  *
  * Only capabilities and error codes, never board types (CLAUDE.md).
  */
-import { detailLines, type ErrorDetails, type StateMessage } from '../api/messages';
+import { detailLines, type ErrorDetails, type HwDevice, type JointMapping, type StateMessage } from '../api/messages';
 import type { ShellState } from './hardware';
 
 /** Every `hw.enable` starts at this speed cap (SAFETY.md rule 9). */
@@ -57,6 +59,63 @@ export function blockingFaults(s: Readonly<ShellState>): { device: string; chann
     .filter((f) => f.channel === null || s.mapping.some((m) => m.device === f.device && m.channel === f.channel));
 }
 
+// ---- zeros (SAFETY.md rule 8: no enable until every joint is homed) ----------
+
+/** A joint whose channel was zeroed (`hw.zeroed`): it counts while the joint stays on that channel. */
+export interface ZeroedChannel {
+  joint: string;
+  device: string;
+  channel: number;
+}
+
+export interface ZeroStatus {
+  /** Mapped joints whose device can set a zero (`set_zero` in its features) but that aren't zeroed yet, in joint order. */
+  pending: string[];
+  /** Mapped joints whose device can set a zero. A device without `set_zero` can't home, so its joints count as fine. */
+  total: number;
+}
+
+/** The device lists `set_zero` in its CAPABILITIES `features`. */
+export function canSetZero(device: HwDevice | null | undefined): boolean {
+  return device?.capabilities?.features.includes('set_zero') ?? false;
+}
+
+/** Which mapped joints still need *Set zero here* (what the backend checks on `hw.enable`). */
+export function zeroStatus(
+  joints: readonly string[],
+  mapping: readonly JointMapping[],
+  devices: readonly HwDevice[],
+  zeroed: readonly ZeroedChannel[],
+): ZeroStatus {
+  const homing = new Set(devices.filter((d) => d.status === 'connected' && canSetZero(d)).map((d) => d.device));
+  const need = joints.flatMap((j) => {
+    const m = mapping.find((x) => x.joint === j);
+    return m && homing.has(m.device) ? [m] : [];
+  });
+  const pending = need
+    .filter((m) => !zeroed.some((z) => z.joint === m.joint && z.device === m.device && z.channel === m.channel))
+    .map((m) => m.joint);
+  return { pending, total: need.length };
+}
+
+/** "Set zero on every joint first (1 of 3 done)."; null when nothing is left to zero. */
+export function zeroWords(z: ZeroStatus): string | null {
+  if (z.pending.length === 0) return null;
+  const done = z.total - z.pending.length;
+  return `Set zero on every joint first (${done} of ${z.total} done).`;
+}
+
+/** Remember a `hw.zeroed` reply (replacing an older zero of the same joint). */
+export function addZeroed(zeroed: readonly ZeroedChannel[], z: ZeroedChannel): ZeroedChannel[] {
+  return [...zeroed.filter((x) => x.joint !== z.joint), { joint: z.joint, device: z.device, channel: z.channel }];
+}
+
+/** Keep only the zeros whose joint is still mapped to the same channel. */
+export function keepMapped(zeroed: readonly ZeroedChannel[], mapping: readonly JointMapping[]): ZeroedChannel[] {
+  const kept = zeroed.filter((z) => mapping.some((m) => m.joint === z.joint && m.device === z.device && m.channel === z.channel));
+  return kept.length === zeroed.length ? (zeroed as ZeroedChannel[]) : kept;
+}
+
 /** What the *Enable motors* button shows (UI_DESIGN.md §2, "Hardware mode additions"). */
 export function enableButtonView(s: Readonly<ShellState>): EnableButtonView {
   const on = s.motion.enabled;
@@ -79,6 +138,13 @@ export function enableButtonView(s: Readonly<ShellState>): EnableButtonView {
     blocked = 'Another window or tab controls this device: enable the motors there.';
   } else if (s.motionBusy === 'enable') {
     blocked = 'Turning the motors on…';
+  } else {
+    const zeros = zeroWords(zeroStatus(s.joints, s.mapping, s.devices.map((d) => d.device), s.zeroed));
+    if (zeros) {
+      blocked =
+        `${zeros} With the motors off, move each joint by hand to its zero position, ` +
+        'then press Set zero here in the connect wizard (step 4).';
+    }
   }
   return { shown, on, blocked, label: s.motionBusy === 'enable' ? 'Enabling…' : 'Enable motors' };
 }
@@ -101,6 +167,8 @@ export function ghostPose(
 export interface Refusal {
   code: string;
   message: string;
+  /** What to do about it, when the backend says. */
+  hint?: string;
   /** Plain lines, or the structure some codes send (`{pairs, at}` for `COLLISION`). */
   details?: ErrorDetails;
 }
@@ -118,7 +186,7 @@ export const MOTION_REFUSALS: ReadonlySet<string> = new Set([
 ]);
 
 /** Capital first letter, full stop at the end. */
-function sentence(text: string): string {
+export function sentence(text: string): string {
   const t = text.trim();
   if (!t) return t;
   const s = t[0]!.toUpperCase() + t.slice(1);
@@ -149,6 +217,9 @@ export function refusalWords(e: Refusal, what: 'move' | 'enable' | 'speed' = 'mo
       return what === 'enable'
         ? `The motors stay off: ${sentence(e.message)}`
         : `Not moved: ${sentence(e.message)} Press Enable motors first.`;
+    case 'HW_NOT_HOMED':
+      // The backend's own words: they name the joints (a device restart forgets its zeros).
+      return `${sentence(e.message)}${e.hint ? ` ${sentence(e.hint)}` : ''}`;
     case 'HW_NOT_CONNECTED':
       return `The device isn't connected: ${sentence(e.message)} Reconnect it with the connect wizard.`;
     case 'HW_TIMEOUT':

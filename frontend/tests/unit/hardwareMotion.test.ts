@@ -6,7 +6,9 @@
  *   new enable;
  * - the speed messages (`hw.speed`, 5-100 %, 25 % after every enable);
  * - the ghost robot: only in hardware mode with the motors on, at `q_cmd`;
- * - refusals (`OUT_OF_LIMITS`, `COLLISION`, `HW_NOT_READY`, `HW_FAULT`) in plain words.
+ * - refusals (`OUT_OF_LIMITS`, `COLLISION`, `HW_NOT_READY`, `HW_FAULT`) in plain words;
+ * - zeros: *Enable motors* waits until every joint whose device can set a zero
+ *   has been zeroed (`hw.zeroed`), and `HW_NOT_HOMED` (SAFETY.md rule 8).
  *
  * The test plays the backend with a fake client, as in hardwareShell.test.ts.
  */
@@ -22,6 +24,8 @@ import {
   ghostPose,
   refusalWords,
   speedPercent,
+  zeroStatus,
+  zeroWords,
 } from '../../src/app/motion';
 import type { RobotModelJson } from '../../src/robots/description';
 import { GHOST_COLOURS, GHOST_OPACITY, GhostRobot } from '../../src/viewer/ghost';
@@ -148,6 +152,34 @@ async function ready(): Promise<{ fake: FakeClient; shell: HardwareShell }> {
 }
 
 const view = (shell: HardwareShell) => enableButtonView(shell.state);
+
+/** A device that can set a zero (`set_zero` in its features), like FakeDevice: it starts unhomed. */
+function homingDevice(id: string, over: Partial<HwDevice> = {}): HwDevice {
+  return device(id, {
+    capabilities: { watchdog_ms: 250, max_telemetry_hz: 500, features: ['set_zero'], channels: [] },
+    ...over,
+  });
+}
+
+const zeroed = (joint: string, channel: number, dev = 'dev1'): ServerMessage => ({
+  v: 1,
+  type: 'hw.zeroed',
+  re: 'c-1',
+  joint,
+  device: dev,
+  channel,
+  value: 0,
+  actuator: 0,
+});
+
+/** Like `ready()`, but dev1 can set a zero and no joint is zeroed yet. */
+async function unzeroed(): Promise<{ fake: FakeClient; shell: HardwareShell }> {
+  const { fake, shell } = await ready();
+  fake.emit(homingDevice('dev1', { status: 'disconnected' }));
+  fake.emit(homingDevice('dev1'));
+  fake.emit({ v: 1, type: 'hw.mapping', joints: [map('shoulder', 0), map('elbow', 1)] });
+  return { fake, shell };
+}
 
 // ---- Enable motors --------------------------------------------------------
 
@@ -282,6 +314,114 @@ describe('Enable motors: on, off, and enabled again only on request', () => {
     expect(shell.state.refusal).toMatch(/^The motors stay off: No position telemetry for elbow/);
     shell.dismissRefusal();
     expect(shell.state.refusal).toBeNull();
+  });
+});
+
+// ---- zeros (SAFETY.md rule 8) ------------------------------------------------
+
+describe('Enable motors: every joint zeroed first', () => {
+  it("can't be pressed until each joint has had Set zero here, and says why in plain words", async () => {
+    const { fake, shell } = await unzeroed();
+    let v = view(shell);
+    expect(v.shown).toBe(true);
+    expect(v.blocked).toMatch(/^Set zero on every joint first \(0 of 2 done\)\. /);
+    expect(v.blocked).toMatch(/move each joint by hand to its zero position, then press Set zero here in the connect wizard/);
+    // Pressing it sends nothing and says why.
+    expect(await shell.enable()).toBe(false);
+    expect(fake.requests.some((r) => r.type === 'hw.enable')).toBe(false);
+    expect(shell.state.refusal).toBe(v.blocked);
+
+    fake.emit(zeroed('shoulder', 0)); // the wizard's hw.set_zero reply
+    expect(view(shell).blocked).toMatch(/\(1 of 2 done\)/);
+    fake.emit(zeroed('elbow', 1));
+    v = view(shell);
+    expect(v.blocked).toBeNull();
+    expect(await shell.enable()).toBe(true);
+  });
+
+  it('a latched fault is said first (it has to be cleared before anything)', async () => {
+    const { fake, shell } = await unzeroed();
+    fake.emit({ v: 1, type: 'hw.fault', device: 'dev1', channel: 0, code: 'FOLLOWING_ERROR', message: 'stall' });
+    expect(view(shell).blocked).toMatch(/fault is latched/);
+  });
+
+  it('forgets the zeros when the device disconnects or connects again, a joint moves channel, a robot loads, or the backend reconnects', async () => {
+    const zeroBoth = (fake: FakeClient) => {
+      fake.emit(zeroed('shoulder', 0));
+      fake.emit(zeroed('elbow', 1));
+    };
+    const { fake, shell } = await unzeroed();
+    zeroBoth(fake);
+    expect(view(shell).blocked).toBeNull();
+    fake.emit(homingDevice('dev1', { control: 'you', faults: [] })); // a plain update keeps them
+    expect(view(shell).blocked).toBeNull();
+
+    fake.emit(homingDevice('dev1', { status: 'disconnected', reason: 'unplugged' }));
+    fake.emit(homingDevice('dev1')); // back: a fresh board starts unhomed
+    fake.emit({ v: 1, type: 'hw.mapping', joints: [map('shoulder', 0), map('elbow', 1)] });
+    expect(shell.state.zeroed).toEqual([]);
+    expect(view(shell).blocked).toMatch(/\(0 of 2 done\)/);
+
+    zeroBoth(fake);
+    fake.emit({ v: 1, type: 'hw.mapping', joints: [map('shoulder', 0), map('elbow', 3)] }); // elbow rewired
+    expect(zeroStatus(shell.state.joints, shell.state.mapping, [homingDevice('dev1')], shell.state.zeroed).pending).toEqual([
+      'elbow',
+    ]);
+    expect(view(shell).blocked).toMatch(/\(1 of 2 done\)/);
+
+    shell.setJoints(['shoulder', 'elbow']); // a robot load starts over
+    expect(shell.state.zeroed).toEqual([]);
+
+    fake.emit({ v: 1, type: 'hw.mapping', joints: [map('shoulder', 0), map('elbow', 1)] });
+    zeroBoth(fake);
+    fake.status('closed');
+    fake.status('open'); // a new server session
+    expect(shell.state.zeroed).toEqual([]);
+  });
+
+  it("HW_NOT_HOMED (the device restarted): shows the backend's message and hint, and those joints need a zero again", async () => {
+    const { fake, shell } = await unzeroed();
+    fake.emit(zeroed('shoulder', 0));
+    fake.emit(zeroed('elbow', 1));
+    fake.answer = (msg) =>
+      msg.type === 'hw.enable'
+        ? new WsRequestError(
+            'HW_NOT_HOMED',
+            "elbow isn't homed: the motors can't be enabled until every joint is",
+            'Move each joint to its zero with the motors off, then press Set zero here (hw.set_zero)',
+            ['elbow'],
+          )
+        : new WsRequestError('BAD_MESSAGE', 'unexpected');
+    expect(await shell.enable()).toBe(false);
+    expect(shell.state.motion.enabled).toBe(false);
+    expect(shell.state.refusal).toBe(
+      "Elbow isn't homed: the motors can't be enabled until every joint is. " +
+        'Move each joint to its zero with the motors off, then press Set zero here (hw.set_zero).',
+    );
+    expect(shell.state.zeroed.map((z) => z.joint)).toEqual(['shoulder']);
+    expect(view(shell).blocked).toMatch(/^Set zero on every joint first \(1 of 2 done\)/);
+  });
+
+  it('a device without set_zero needs no zeros (it can never home)', async () => {
+    const { shell, fake } = await ready(); // dev1 lists no features
+    expect(view(shell).blocked).toBeNull();
+    // Two devices: only the joints on the one that can set a zero count.
+    fake.emit(homingDevice('dev2'));
+    fake.emit({ v: 1, type: 'hw.mapping', joints: [map('shoulder', 0), map('elbow', 0, 'dev2')] });
+    expect(view(shell).blocked).toMatch(/^Set zero on every joint first \(0 of 1 done\)/);
+    fake.emit(zeroed('elbow', 0, 'dev2'));
+    expect(view(shell).blocked).toBeNull();
+  });
+
+  it('zeroStatus and zeroWords', () => {
+    const devices = [homingDevice('dev1'), device('dev2')];
+    const mapping = [map('a', 0), map('b', 1), map('c', 0, 'dev2'), map('d', 2, 'dev9')];
+    const z = zeroStatus(['a', 'b', 'c', 'd', 'e'], mapping, devices, [{ joint: 'b', device: 'dev1', channel: 1 }]);
+    expect(z).toEqual({ pending: ['a'], total: 2 }); // c: no set_zero; d: device not connected; e: unmapped
+    expect(zeroWords(z)).toBe('Set zero on every joint first (1 of 2 done).');
+    expect(zeroWords({ pending: [], total: 2 })).toBeNull();
+    // A zero for another channel doesn't count.
+    expect(zeroStatus(['b'], mapping, devices, [{ joint: 'b', device: 'dev1', channel: 0 }]).pending).toEqual(['b']);
   });
 });
 
@@ -436,6 +576,23 @@ describe('Refusals in plain words', () => {
       ),
     ).toMatch(/^The motors stay off: a fault is latched \(dev1 channel 1: ENCODER\)\. .*clear it in the red banner/);
     expect(refusalWords({ code: 'HW_FAULT', message: 'refused setpoint' })).toMatch(/^Refused: the device reported a fault/);
+  });
+
+  it("HW_NOT_HOMED shows the backend's message and hint (they name the joints)", () => {
+    expect(
+      refusalWords(
+        {
+          code: 'HW_NOT_HOMED',
+          message: "shoulder, elbow aren't homed: the motors can't be enabled until every joint is",
+          hint: 'Move each joint to its zero with the motors off, then press Set zero here',
+          details: ['shoulder', 'elbow'],
+        },
+        'enable',
+      ),
+    ).toBe(
+      "Shoulder, elbow aren't homed: the motors can't be enabled until every joint is. " +
+        'Move each joint to its zero with the motors off, then press Set zero here.',
+    );
   });
 
   it('a refused joints.command (an error without re) reaches the toast; other errors do not', async () => {

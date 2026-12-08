@@ -134,6 +134,14 @@ def fake(app: Any, device: str) -> FakeDevice:
     return dev.fake
 
 
+def homed(device: FakeDevice) -> FakeDevice:
+    """Mark every channel homed, as if each joint got ``hw.set_zero`` (SAFETY.md rule 8:
+    ``hw.enable`` needs it). Tests about homing itself use ``hw.set_zero`` instead."""
+    for c in device.channels:
+        c.homed = True
+    return device
+
+
 def stops_after(device: FakeDevice, start: int) -> list[Any]:
     return [x for x in device.received[start:] if x.message.t == "STOP"]
 

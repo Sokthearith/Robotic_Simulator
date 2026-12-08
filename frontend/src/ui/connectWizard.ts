@@ -58,6 +58,15 @@ import type {
 import { WsRequestError, type WsClient } from '../api/ws';
 import { displayUnit } from '../robots/description';
 import {
+  addZeroed,
+  keepMapped,
+  sentence,
+  zeroStatus,
+  zeroWords,
+  type ZeroStatus,
+  type ZeroedChannel,
+} from '../app/motion';
+import {
   channelNote,
   channelProblem,
   channelWords,
@@ -385,6 +394,11 @@ export interface WizardState {
   mapped: JointMapping[];
   /** Step ④: test and enable. */
   test: TestState;
+  /**
+   * Joints zeroed with *Set zero here* (`hw.zeroed`) since their device connected. The motors can't
+   * be enabled until every joint whose device can set a zero is (SAFETY.md rule 8).
+   */
+  zeroed: ZeroedChannel[];
 }
 
 type Listener = (state: Readonly<WizardState>) => void;
@@ -424,6 +438,7 @@ export class ConnectWizard {
       rows: [],
       mapped: [],
       test: initialTest(),
+      zeroed: [],
     };
     this.unsubscribe = [
       client.on('hw.device', (msg) => this.onDevice(msg)),
@@ -431,11 +446,12 @@ export class ConnectWizard {
         if (msg.device === this.s.device?.device) this.patch({ link: msg });
       }),
       client.on('hw.mapping', (msg) => {
-        this.patch({ mapped: msg.joints });
+        this.patch({ mapped: msg.joints, zeroed: keepMapped(this.s.zeroed, msg.joints) });
         // Follow changes made elsewhere, but never overwrite rows the user is editing or saving.
         if (this.s.step !== 'map' && this.s.busy !== 'mapping') this.patch({ rows: this.buildRows() });
         this.patchTest({ rows: this.buildTestRows() });
       }),
+      client.on('hw.zeroed', (msg) => this.patch({ zeroed: addZeroed(this.s.zeroed, msg) })),
       client.on('session.mode', (msg) => this.onMode(msg.mode)),
       client.on('hw.motion', (msg) => this.onMotion(msg.enabled)),
       client.on('state', (msg) => this.onState(msg)),
@@ -475,6 +491,7 @@ export class ConnectWizard {
       busy: null,
       // A new session starts in simulation mode with the motors off (rule 1).
       test: initialTest(),
+      zeroed: [],
       step: 'port',
       notice: hadDevice ? 'The connection to the backend restarted. Pick your device again.' : this.s.notice,
     });
@@ -501,7 +518,8 @@ export class ConnectWizard {
 
   /** The robot's moving joints, in joint order (when a robot is loaded). */
   setJoints(joints: readonly JointJson[]): void {
-    this.patch({ joints: [...joints] });
+    // A robot load starts over: its joints are zeroed again before the motors go on.
+    this.patch({ joints: [...joints], zeroed: [] });
     this.patch({ rows: this.buildRows() });
     this.patchTest({ rows: this.buildTestRows(), measured: null });
   }
@@ -814,9 +832,28 @@ export class ConnectWizard {
     return rows.length > 0 && rows.every((r) => r.checked);
   }
 
+  /**
+   * Which mapped joints still need *Set zero here* before the motors can go on
+   * (SAFETY.md rule 8). Joints on a board without `set_zero` count as done.
+   */
+  zeros(): ZeroStatus {
+    return zeroStatus(
+      this.s.joints.map((j) => j.name),
+      this.s.mapped,
+      this.s.devices,
+      this.s.zeroed,
+    );
+  }
+
+  /** The joint has been zeroed since its device connected. */
+  isZeroed(joint: string): boolean {
+    return !this.zeros().pending.includes(joint) && this.s.zeroed.some((z) => z.joint === joint);
+  }
+
   /** "Turn on motors for testing": hardware mode (if needed), then `hw.enable`. */
   async motorsOn(): Promise<boolean> {
     if (this.s.busy || this.s.test.busy) return false;
+    if (this.zerosMissing()) return false;
     this.patchTest({ busy: 'motors-on', error: null, notice: null, confirmSkip: false });
     try {
       await this.enable();
@@ -997,6 +1034,7 @@ export class ConnectWizard {
    */
   async finish(): Promise<boolean> {
     if (this.s.busy || this.s.test.busy) return false;
+    if (!this.s.test.enabled && this.zerosMissing()) return false;
     this.patchTest({ busy: 'finish', error: null, notice: null });
     try {
       await this.enable();
@@ -1022,8 +1060,25 @@ export class ConnectWizard {
       const reply = await this.client.request({ type: 'session.set_mode', mode: 'hardware' });
       this.onMode(reply.mode);
     }
-    const motion = await this.client.request({ type: 'hw.enable' });
-    this.patchTest({ enabled: motion.enabled });
+    try {
+      const motion = await this.client.request({ type: 'hw.enable' });
+      this.patchTest({ enabled: motion.enabled });
+    } catch (err) {
+      // The backend asks the device itself: a restart forgets its zeros (HW_NOT_HOMED names the joints).
+      if (err instanceof WsRequestError && err.code === 'HW_NOT_HOMED') {
+        const lost = new Set(err.details ?? []);
+        this.patch({ zeroed: this.s.zeroed.filter((z) => !lost.has(z.joint)) });
+      }
+      throw err;
+    }
+  }
+
+  /** Some joint still needs its zero: say so on step ④ and send nothing. */
+  private zerosMissing(): boolean {
+    const words = zeroWords(this.zeros());
+    if (!words) return false;
+    this.patchTest({ error: { code: 'HW_NOT_HOMED', message: words, hint: ZERO_FIRST_HINT }, announce: words });
+    return true;
   }
 
   private async disable(): Promise<void> {
@@ -1282,8 +1337,11 @@ export class ConnectWizard {
 
   private remember(msg: HwDevice): void {
     const others = this.s.devices.filter((d) => d.device !== msg.device);
+    // A device that disconnects, or connects again, has lost its zeros.
+    const fresh = msg.status === 'disconnected' || others.length === this.s.devices.length;
     this.patch({
       devices: msg.status === 'connected' ? [...others, msg] : others,
+      ...(fresh ? { zeroed: this.s.zeroed.filter((z) => z.device !== msg.device) } : {}),
     });
   }
 
@@ -1389,6 +1447,10 @@ function turningOff(t: TestState): boolean {
   return t.busy === 'motors-off' || t.busy === 'flip';
 }
 
+/** How to zero the joints, for the motors that wait for it (SAFETY.md rule 8). */
+const ZERO_FIRST_HINT =
+  'With the motors off, move each joint by hand to its zero position, then press Set zero here on its row below.';
+
 const ZERO_NEEDS_OFF: WizardError = {
   code: 'HW_NOT_READY',
   message: 'A zero can only be set with the motors off.',
@@ -1414,6 +1476,13 @@ function plainError(err: unknown, action: TestAction): WizardError {
       if (action === 'jog') return words("The joint can't move: the motors are off.", 'Turn the motors on first.');
       if (action === 'zero') return words(ZERO_NEEDS_OFF.message, ZERO_NEEDS_OFF.hint);
       return words("That isn't possible right now.");
+    case 'HW_NOT_HOMED':
+      // The backend's words name the joints; it asks the board, so a restart that lost a zero shows here.
+      return {
+        code: e.code,
+        message: sentence(e.message),
+        hint: e.hint ? sentence(e.hint) : ZERO_FIRST_HINT,
+      };
     case 'HW_FAULT':
       return words(
         'The board reports a fault, so the motors stay off.',
@@ -1829,6 +1898,8 @@ export class ConnectWizardView {
           primaryIcon = null;
         }
         enabled &&= s.device?.control !== 'other' || !this.wizard.allChecked();
+        // Every joint needs its zero before the motors go on (SAFETY.md rule 8).
+        if (this.wizard.allChecked() && !s.test.enabled) enabled &&= this.wizard.zeros().pending.length === 0;
     }
     const label = s.busy && s.busy !== 'ports' ? busyLabel[s.busy] : primary;
     const spinning = (s.busy !== null && s.busy !== 'ports') || s.test.busy === 'finish';
@@ -2692,11 +2763,15 @@ export class ConnectWizardView {
     const t = s.test;
     const d = s.device;
     const watching = d?.control === 'other';
+    const zeros = this.wizard.zeros();
     const out: Node[] = [
       h(
         'p',
         { class: 'cw-lead' },
-        "Let's check each motor turns the right way. Keep hands clear. Each test moves a joint by 5° at slow speed.",
+        zeros.total > 0
+          ? 'First give each joint its zero: with the motors off, move it by hand to its zero position and press ' +
+              "Set zero here. Then turn the motors on and check each motor turns the right way. Keep hands clear: each test moves a joint by 5° at slow speed."
+          : "Let's check each motor turns the right way. Keep hands clear. Each test moves a joint by 5° at slow speed.",
       ),
       h(
         'div',
@@ -2785,7 +2860,8 @@ export class ConnectWizardView {
                   id: 'cw-skip-confirm',
                   type: 'button',
                   class: 'cw-button cw-button-danger',
-                  disabled: t.busy !== null || watching,
+                  disabled: t.busy !== null || watching || (!t.enabled && zeros.pending.length > 0),
+                  'aria-describedby': !t.enabled && zeros.pending.length > 0 ? 'cw-motors-reason' : null,
                   onclick: () => void this.wizard.finish(),
                 },
                 icon(Power),
@@ -2811,6 +2887,8 @@ export class ConnectWizardView {
     const t = s.test;
     const on = t.enabled;
     const busy = t.busy !== null || s.busy !== null;
+    // The motors wait until every joint has its zero (SAFETY.md rule 8).
+    const waiting = on ? null : zeroWords(this.wizard.zeros());
     const label =
       t.busy === 'motors-on'
         ? 'Turning on…'
@@ -2836,6 +2914,13 @@ export class ConnectWizardView {
               ? 'Nothing moves until you turn them on.'
               : 'Nothing moves until you turn them on. This also switches the app to Hardware mode.',
         ),
+        waiting &&
+          h(
+            'p',
+            { id: 'cw-motors-reason', class: 'cw-small cw-motors-reason' },
+            h('strong', {}, waiting),
+            ` ${ZERO_FIRST_HINT}`,
+          ),
       ),
       h(
         'button',
@@ -2843,7 +2928,8 @@ export class ConnectWizardView {
           id: 'cw-motors',
           type: 'button',
           class: on ? 'cw-button' : 'cw-button cw-button-primary',
-          disabled: busy || watching,
+          disabled: busy || watching || waiting !== null,
+          'aria-describedby': waiting ? 'cw-motors-reason' : null,
           'aria-busy': t.busy === 'motors-on' || t.busy === 'motors-off' ? 'true' : null,
           onclick: () => void (on ? this.wizard.motorsOff() : this.wizard.motorsOn()),
         },
@@ -2904,6 +2990,10 @@ export class ConnectWizardView {
         ),
         row.direction === -1 && h('span', { class: 'cw-badge' }, 'reversed'),
         h('span', { class: 'cw-spacer' }),
+        this.wizard.canSetZero(row.joint) &&
+          (this.wizard.isZeroed(row.joint)
+            ? h('span', { class: 'cw-badge cw-badge-you', id: `cw-zeroed-${id}` }, icon(Crosshair, 14), 'Zero set')
+            : h('span', { class: 'cw-badge', id: `cw-zeroed-${id}` }, 'Zero not set')),
         row.checked
           ? h('span', { class: 'cw-badge cw-badge-you', id: `cw-checked-${id}` }, icon(CircleCheck, 14), 'Checked')
           : h('span', { class: 'cw-badge' }, 'Not checked yet'),
@@ -3010,7 +3100,7 @@ export class ConnectWizardView {
             h(
               'span',
               { id: `cw-zero-help-${id}`, class: 'cw-small' },
-              `Makes this position read ${formatValue(0, row.unit)}. Only with the motors off.`,
+              `Move the joint by hand to where it should read ${formatValue(0, row.unit)}, then press this. Only with the motors off.`,
             ),
           ),
     );

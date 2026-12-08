@@ -2,7 +2,9 @@
  * Phase 3 P3-T10 (docs/PLAN-phase-3.md, Step 5): connect wizard step ④
  * "Test and enable", against FakeDevice in-process and on a pseudo-terminal.
  *
- * Connect and map `two_link_arm`, turn the motors on for testing, jog the
+ * Connect and map `two_link_arm`. The motors can't go on before every joint
+ * has had *Set zero here* (SAFETY.md rule 8): the button says why and nothing
+ * is sent. Zero both joints, turn the motors on for testing, jog the
  * shoulder +5° and see the measured change, answer "No, flip it" (disable,
  * then `hw.map` with the direction reversed), turn on and jog again (+5° in
  * joint terms), set a zero with the motors off, STOP by `Space` inside the
@@ -167,17 +169,40 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       await page.locator('#cw-next').click(); // Next: map joints
       await expect(wizard).toContainText('shoulder');
       await page.locator('#cw-next').click(); // Save mapping
-      await expect(wizard).toContainText("Let's check each motor turns the right way.");
+      await expect(wizard).toContainText('First give each joint its zero');
       await notRebuilt(page); // motors off: telemetry and hw.status only
       await expect(wizard).toContainText('E-stop');
       await expect(page.locator('#cw-row-shoulder')).toBeVisible();
       await expect(page.locator('#cw-row-elbow')).toBeVisible();
       await expect(page.locator('#cw-jog-plus-shoulder')).toBeDisabled(); // motors off
       await expect(page.locator('#cw-next')).toHaveText('Done');
-      await axe(page, 'dialog.cw');
 
-      // ---- 2. turn the motors on (hardware mode first) ----------------------
+      // ---- 2. no zeros yet: the motors can't go on, and it says why ---------
       const motors = page.locator('#cw-motors');
+      await expect(motors).toBeDisabled();
+      await expect(motors).toHaveAttribute('aria-describedby', 'cw-motors-reason');
+      await expect(page.locator('#cw-motors-reason')).toContainText('Set zero on every joint first (0 of 2 done).');
+      await expect(page.locator('#cw-zeroed-shoulder')).toHaveText('Zero not set');
+      await axe(page, 'dialog.cw');
+      expect(ofType(frames.sent, 'hw.enable')).toHaveLength(0);
+
+      // ---- 3. Set zero here on each joint, motors off -------------------------
+      await page.locator('#cw-zero-shoulder').click();
+      await expect(page.locator('#cw-row-shoulder')).toContainText('Zero set: Shoulder reads 0.0°');
+      await expect(page.locator('#cw-zeroed-shoulder')).toHaveText('Zero set');
+      await expect(page.locator('#cw-motors-reason')).toContainText('(1 of 2 done)');
+      await expect(motors).toBeDisabled();
+      await page.locator('#cw-zero-elbow').click();
+      await expect(page.locator('#cw-zeroed-elbow')).toHaveText('Zero set');
+      await expect(page.locator('#cw-motors-reason')).toHaveCount(0);
+      expect(ofType(frames.sent, 'hw.set_zero').map((m) => m.joint)).toEqual(['shoulder', 'elbow']);
+      expect(ofType(frames.received, 'hw.zeroed')).toEqual([
+        expect.objectContaining({ joint: 'shoulder', channel: 0, value: 0 }),
+        expect.objectContaining({ joint: 'elbow', channel: 1, value: 0 }),
+      ]);
+
+      // ---- 4. turn the motors on (hardware mode first) ----------------------
+      await expect(motors).toBeEnabled();
       await expect.poll(async () => (await motors.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await motors.click();
       await expect(motors).toHaveText('Turn motors off');
@@ -189,12 +214,12 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       await expect(page.locator('#cw-jog-now-shoulder')).not.toHaveText('—');
       await notRebuilt(page); // motors on, holding still: the 30 Hz state stream changes nothing shown
 
-      // ---- 3. jog the shoulder +5°: measured change ≈ +5° ------------------
+      // ---- 5. jog the shoulder +5°: measured change ≈ +5° ------------------
       await jogPlus(page, frames, 'shoulder');
       await expect.poll(async () => (await page.locator('#cw-jog-plus-shoulder').boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await axe(page, 'dialog.cw'); // with the question showing
 
-      // ---- 4. "No, flip it": disable, then hw.map with direction −1 --------
+      // ---- 6. "No, flip it": disable, then hw.map with direction −1 --------
       const enables = ofType(frames.sent, 'hw.enable').length;
       const disables = ofType(frames.sent, 'hw.disable').length;
       const maps = ofType(frames.sent, 'hw.map').length;
@@ -210,8 +235,9 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       expect(ofType(frames.sent, 'hw.enable')).toHaveLength(enables); // never re-enabled on its own
       await expect(page.locator('#cw-row-shoulder')).toContainText('reversed');
       await expect(motors).toBeFocused(); // the next step for a keyboard user
+      await expect(page.locator('#cw-zeroed-shoulder')).toHaveText('Zero set'); // same channel: the zero holds
 
-      // ---- 5. enable again, jog: ≈ +5° again in joint terms ----------------
+      // ---- 7. enable again, jog: ≈ +5° again in joint terms ----------------
       await motors.click();
       await expect(motors).toHaveText('Turn motors off');
       // Reversed, the shoulder now reads about −5°.
@@ -221,19 +247,20 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       await page.locator('#cw-yes-shoulder').click();
       await expect(page.locator('#cw-checked-shoulder')).toBeVisible();
 
-      // ---- 6. set zero: refused with the motors on, done with them off -----
+      // ---- 8. set zero again: refused with the motors on, done with them off -----
+      const zeros = ofType(frames.sent, 'hw.set_zero').length;
       await page.locator('#cw-zero-shoulder').click();
       await expect(page.locator('#cw-row-shoulder')).toContainText('A zero can only be set with the motors off.');
-      expect(ofType(frames.sent, 'hw.set_zero')).toHaveLength(0);
+      expect(ofType(frames.sent, 'hw.set_zero')).toHaveLength(zeros);
       await axe(page, 'dialog.cw'); // with the hint showing
       await page.locator('#cw-zero-off-shoulder').click();
       await expect(motors).toHaveText('Turn on motors for testing');
       await page.locator('#cw-zero-shoulder').click();
       await expect(page.locator('#cw-row-shoulder')).toContainText('Zero set: Shoulder reads 0.0°');
-      expect(ofType(frames.sent, 'hw.set_zero')).toEqual([expect.objectContaining({ joint: 'shoulder' })]);
-      expect(ofType(frames.received, 'hw.zeroed')).toEqual([
+      expect(ofType(frames.sent, 'hw.set_zero').slice(zeros)).toEqual([expect.objectContaining({ joint: 'shoulder' })]);
+      expect(ofType(frames.received, 'hw.zeroed').at(-1)).toEqual(
         expect.objectContaining({ joint: 'shoulder', channel: 0, value: 0 }),
-      ]);
+      );
 
       // ---- STOP and Space still work inside the dialog ----------------------
       await motors.click();
@@ -254,7 +281,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       await page.locator('#cw-yes-elbow').click();
       await expect(page.locator('#cw-checked-elbow')).toBeVisible();
 
-      // ---- 7. Enable motors: the wizard closes, motors on -------------------
+      // ---- 9. Enable motors: the wizard closes, motors on -------------------
       const next = page.locator('#cw-next');
       await expect(next).toHaveText('Enable motors');
       await expect.poll(async () => (await next.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
@@ -270,7 +297,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       await page.locator('#btn-stop').click();
       await expect.poll(() => ofType(frames.received, 'hw.motion').at(-1)?.enabled).toBe(false);
 
-      // ---- 9. no page errors ------------------------------------------------
+      // ---- 10. no page errors -----------------------------------------------
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

@@ -542,6 +542,7 @@ class SessionHardware:
         ]
         if problems:
             raise _profile_refused(problems)
+        await self._check_homed(mapping, devices)
         q0 = await self._measured(model, mapping)
 
         try:
@@ -652,6 +653,33 @@ class SessionHardware:
                 f"a fault is latched ({', '.join(latched)}): clear it before enabling",
                 hint="Find the cause, clear it (hw.clear_fault), then enable again",
                 details=latched,
+            )
+
+    @staticmethod
+    async def _check_homed(mapping: hwmap.RobotMapping, devices: dict[str, ManagedDevice]) -> None:
+        """Rule 8: no enable while a mapped joint isn't homed. Only devices that can
+        home (``set_zero`` in ``features``) are asked; a device without it reports a
+        position it vouches for (an absolute encoder, or ``zero_offset`` in the
+        mapping). A device restart clears ``homed``, so this asks the device now."""
+        not_homed: list[str] = []
+        for name, dev in devices.items():
+            if dev.info is None or "set_zero" not in dev.info.capabilities.features:
+                continue
+            status = await dev.client.status()
+            for c in mapping.channels:
+                if c.device != name:
+                    continue
+                if c.channel >= len(status.channels) or not status.channels[c.channel].homed:
+                    not_homed.append(c.joint)
+        if not_homed:
+            verb = "isn't" if len(not_homed) == 1 else "aren't"
+            raise SessionError(
+                "HW_NOT_HOMED",
+                f"{_listed(not_homed)} {verb} homed: "
+                "the motors can't be enabled until every joint is",
+                hint="Move each joint to its zero with the motors off, then press "
+                "Set zero here (hw.set_zero)",
+                details=not_homed,
             )
 
     async def _measured(self, model: RobotModel, mapping: hwmap.RobotMapping) -> list[float]:

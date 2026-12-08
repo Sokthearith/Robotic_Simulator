@@ -38,6 +38,7 @@ ErrorCode = Literal[
     "HW_FAULT",
     "HW_TIMEOUT",
     "HW_NOT_READY",
+    "HW_NOT_HOMED",  # hw.enable: a mapped joint isn't homed (SAFETY.md rule 8)
     "NOT_SUPPORTED",  # the device can't do it (its CAPABILITIES); nothing was sent
     "NOT_AVAILABLE",  # not available yet (a request whose handler hasn't landed)
     "CONFIRM_NEEDED",  # hw.gains: a gain over 10x its current value; resend with confirm
