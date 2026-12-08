@@ -376,3 +376,133 @@ select.hws-input {
     transition: none;
   }
 }
+
+/* ---- Phase 7 (area E): collapsible panels, driver card, wiring diagram ---- */
+.hws-panels-bar .collapsible-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.hws-boards > .hws-panel {
+  align-self: stretch;
+}
+
+.hws-panel {
+  min-width: 0;
+  border-radius: 0.875rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.hws-panel:has(> .hws-card.is-selected) {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.hws-panel:has(> .hws-card.is-unwired) {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+.hws-panel > .hws-card {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding-top: 0;
+}
+
+.hws-panel > .collapsible-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+  border-radius: 0.875rem;
+}
+.hws-panel > .collapsible-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.collapsible-line {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.hws-count:not(:empty) {
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--text);
+}
+
+.hws-check {
+  width: 22px;
+  height: 22px;
+  margin: 11px 0;
+  accent-color: var(--primary);
+}
+
+.hws-why,
+.hws-notes {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.hws-model-card {
+  margin-top: 0.875rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 0.625rem 0.75rem;
+  font-size: 12.5px;
+}
+.hws-facts {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+}
+.hws-facts dt {
+  font-weight: 600;
+  color: var(--text);
+}
+.hws-facts dd {
+  margin: 0;
+  color: var(--text);
+}
+.hws-model-card a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.hws-wiring-section {
+  margin-top: 0.5rem;
+}
+.hws-wiring {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.hws-wiring-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0.625rem;
+}
+.hws-wiring-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.hws-wiring-svg {
+  display: block;
+  max-width: none;
+  height: auto;
+}
+.hws-model-title {
+  margin-top: 0;
+}

@@ -187,7 +187,7 @@ test("a connected FakeDevice: each channel offers only what its CAPABILITIES lis
 
     // Back to the catalog: everything again.
     await page.locator('#hws-b1-live').selectOption('');
-    expect(await optionValues(page, 'hws-j-shoulder-driver')).toEqual(['odrive_can', 'step_dir', 'pwm_hbridge']);
+    expect(await optionValues(page, 'hws-j-shoulder-driver')).toEqual(['odrive_can', 'step_dir', 'pwm_hbridge', 'rc_servo', 'encoder_only']);
     expect(await optionValues(page, 'hws-j-shoulder-channel')).toHaveLength(8);
 
     // The page only listened.

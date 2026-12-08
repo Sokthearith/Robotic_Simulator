@@ -1,0 +1,420 @@
+# Driver models (Phase 7, area E; docs/HARDWARE_SETUP.md, docs/ADDING_HARDWARE.md):
+# the boards a joint's motor is wired to, how the board reaches them
+# (architecture) and the motor kinds they drive. hardware/catalog.py loads and
+# checks this file; the frontend renders it and never names a driver itself.
+#
+# The firmware side stays in drivers.yaml: a model's `firmware` is the
+# drivers.yaml entry (the simple Arduino API's driver) that runs it, or null
+# for a model that is planned but has no firmware yet (`planned` says why;
+# it blocks saving the profile and the sketch).
+#
+# Numbers come from the datasheet or the maker's page named in `source`;
+# `verified` says which ones. A number nobody has checked is null, with a
+# note. A profile channel without `driver_model` means its firmware driver's
+# `default: true` model, so every Phase 6 profile reads as before.
+#
+# Fields of a model:
+#   id, title, vendor   what the setup shows; id is the profile's driver_model
+#   architecture        an id below
+#   motor_kind          an id below (null: encoder only)
+#   firmware            a drivers.yaml id, or null with `planned: <why>`
+#   default             true: the model a channel without driver_model means
+#   logic               the driver's logic side: pin (its supply pin, null when
+#                       it has none), min/max V, from_mcu (the MCU's 3.3 V may
+#                       power it), input_high_min (V an input needs to read high)
+#   motor_supply        pin, min, max (V; null: not given, see the note)
+#   signals             the pins the MCU drives (role = the profile's pin role),
+#                       with the driver's pin name; none: the firmware driver's
+#   outputs             the driver's motor terminals
+#   tie_offs            pins to wire to a fixed level
+#   motor_feedback      a drive that reads the motor's encoder itself: the kinds
+#                       it takes (the profile's motor_feedback) and their pins
+#   servo               an RC servo's pulse range (µs) and travel (degrees)
+#   pwm_hz              the PWM frequency the sketch asks for (dual-PWM bridges)
+#   notes, source, verified
+
+# architectures: motor is none (no motor), module (a motor with its driver
+# inside, wired to the board's pins) or driver (a separate driver).
+architectures:
+  - id: can
+    motor: driver
+    title: CAN motor driver
+    chain: [MCU, CAN transceiver, CAN bus, Driver, Motor]
+    blurb: >-
+      The board sends targets over CAN; a smart driver (ODrive / MKS ODrive
+      Mini) runs the motor and reads its encoder.
+  - id: mcu_driver
+    motor: driver
+    title: Driver on the board's pins
+    chain: [MCU, GPIO / PWM, Driver, Motor]
+    blurb: >-
+      The board's pins drive a motor driver (step/dir, H-bridge). The board
+      reads the encoder and runs the position loop.
+  - id: direct
+    motor: module
+    title: Direct (motor module)
+    chain: [MCU, Signal, Motor module]
+    blurb: >-
+      Only for motors with their driver built in, such as RC servos: the board
+      sends a signal, a separate supply powers the motor.
+  - id: encoder_only
+    motor: none
+    title: Encoder only
+    chain: [Encoder, MCU]
+    blurb: "No motor: the joint is only measured."
+
+motor_kinds:
+  - {id: bldc, title: BLDC, blurb: "Brushless, 3 phases: needs a FOC driver", needs_driver: true}
+  - {id: stepper, title: Stepper, blurb: "Bipolar, 2 coils: needs a step/dir driver", needs_driver: true}
+  - {id: dc, title: Brushed DC, blurb: "Needs an H-bridge, and an encoder for position", needs_driver: true}
+  - {id: rc_servo, title: RC servo, blurb: "Driver and position loop inside: a signal only", needs_driver: false}
+
+models:
+  # ------------------------------------------------------------------ CAN
+  - id: odrive
+    title: ODrive v3.x / MKS ODrive Mini (CAN)
+    vendor: ODrive Robotics / Makerbase
+    architecture: can
+    motor_kind: bldc
+    firmware: odrive_can
+    default: true
+    logic: null
+    motor_supply:
+      pin: DC+
+      min: null
+      max: null
+      note: >-
+        The range depends on the board version (an ODrive v3.6 comes in 24 V
+        and 56 V versions): check its documentation.
+    outputs: [Phase A, Phase B, Phase C]
+    motor_feedback:
+      abz: {title: Incremental encoder A/B/Z, pins: [A, B, Z, 5V, GND]}
+      spi: {title: SPI absolute encoder, pins: [SCK, MISO, MOSI, CS, 3V3, GND]}
+      hall: {title: Hall sensors, pins: [Hall A, Hall B, Hall C, 5V, GND]}
+    notes:
+      - Set up the motor, its encoder and the CAN node id on the ODrive itself (odrivetool, firmware 0.5.x); the board only talks to it over CAN.
+      - Put 120 Ω across CANH and CANL at both ends of the bus.
+    source: https://docs.odriverobotics.com/v/0.5.6/can-protocol.html
+    verified: CAN interface (firmware 0.5.x)
+
+  # ------------------------------------------------------------------ steppers
+  - id: a4988
+    title: Pololu A4988 carrier
+    vendor: Pololu (Allegro A4988)
+    architecture: mcu_driver
+    motor_kind: stepper
+    firmware: step_dir
+    logic: {pin: VDD, min: 3, max: 5.5, from_mcu: true}
+    motor_supply: {pin: VMOT, min: 8, max: 35}
+    signals:
+      - {role: step, title: STEP, driver_pin: STEP, kind: pwm, direction: out, required: true}
+      - {role: dir, title: DIR, driver_pin: DIR, kind: digital, direction: out, required: true}
+      - {role: en, title: EN (active low), driver_pin: EN, kind: digital, direction: out}
+    outputs: [1A, 1B, 2A, 2B]
+    tie_offs:
+      - {pin: RST and SLP, to: connect them together (RESET floats otherwise)}
+      - {pin: MS1 to MS3, to: VDD or GND to choose the microstepping}
+    notes:
+      - Set the current limit (VREF) before you connect the motor.
+      - Put a 100 µF capacitor across VMOT and GND, close to the board.
+    source: https://www.pololu.com/product/1182
+    verified: logic and motor supply ranges, EN polarity
+
+  - id: drv8825
+    title: Pololu DRV8825 carrier
+    vendor: Pololu (TI DRV8825)
+    architecture: mcu_driver
+    motor_kind: stepper
+    firmware: step_dir
+    logic: {pin: null, min: null, max: null, from_mcu: false, note: No logic supply pin (an internal regulator); 3.3 V and 5 V inputs work.}
+    motor_supply: {pin: VMOT, min: 8.2, max: 45}
+    signals:
+      - {role: step, title: STEP, driver_pin: STEP, kind: pwm, direction: out, required: true}
+      - {role: dir, title: DIR, driver_pin: DIR, kind: digital, direction: out, required: true}
+      - {role: en, title: ENBL (active low), driver_pin: ENBL, kind: digital, direction: out}
+    outputs: [A1, A2, B1, B2]
+    tie_offs:
+      - {pin: RST and SLP, to: pull them up (connect together) so the driver is awake}
+      - {pin: M0 to M2, to: choose the microstepping}
+    notes:
+      - Set the current limit (VREF) before you connect the motor.
+      - Put a 100 µF capacitor across VMOT and GND, close to the board.
+    source: https://www.pololu.com/product/2133
+    verified: motor supply range, EN polarity, 3.3 V inputs
+
+  - id: tmc2209
+    title: BIGTREETECH TMC2209 V1.3 (step/dir)
+    vendor: BIGTREETECH (Trinamic TMC2209)
+    architecture: mcu_driver
+    motor_kind: stepper
+    firmware: step_dir
+    logic: {pin: VIO, min: 3, max: 5, from_mcu: true}
+    motor_supply: {pin: VM, min: 5.5, max: 28}
+    signals:
+      - {role: step, title: STEP, driver_pin: STEP, kind: pwm, direction: out, required: true}
+      - {role: dir, title: DIR, driver_pin: DIR, kind: digital, direction: out, required: true}
+      - {role: en, title: EN (active low), driver_pin: EN, kind: digital, direction: out}
+    outputs: [A1, A2, B1, B2]
+    tie_offs:
+      - {pin: MS1 and MS2, to: choose the microstepping (the UART isn't used)}
+    notes:
+      - Used in step/dir mode; the UART and DIAG pins aren't used.
+      - Check the coil terminal names on your module's silkscreen.
+    source: BIGTREETECH TMC2209 V1.3 user manual
+    verified: logic and motor supply ranges, EN polarity
+
+  - id: step_dir_generic
+    title: Step/dir stepper driver (generic)
+    vendor: any step/dir driver
+    architecture: mcu_driver
+    motor_kind: stepper
+    firmware: step_dir
+    default: true
+    logic: null
+    motor_supply: null
+    outputs: [Coil A+, Coil A-, Coil B+, Coil B-]
+    notes:
+      - A generic entry (what a profile without a driver model means). Pick your exact driver to get its voltages checked.
+    source: null
+    verified: false
+
+  # ------------------------------------------------------------------ brushed DC
+  - id: tb6612fng
+    title: TB6612FNG carrier (channel A)
+    vendor: Pololu / SparkFun (Toshiba TB6612FNG)
+    architecture: mcu_driver
+    motor_kind: dc
+    firmware: pwm_hbridge
+    logic: {pin: VCC, min: 2.7, max: 5.5, from_mcu: true}
+    motor_supply: {pin: VM, min: 4.5, max: 13.5}
+    signals:
+      - {role: in1, title: AIN1 (PWM forward), driver_pin: AIN1, kind: pwm, direction: out, required: true}
+      - {role: in2, title: AIN2 (PWM reverse), driver_pin: AIN2, kind: pwm, direction: out, required: true}
+    outputs: [AO1, AO2]
+    tie_offs:
+      - {pin: PWMA, to: VCC (full on; the speed PWM is on AIN1 and AIN2)}
+      - {pin: STBY, to: VCC (driver on)}
+    pwm_hz: 20000
+    notes:
+      - "Driven in IN1/IN2 mode: the PWM goes on AIN1 or AIN2, PWMA is held high."
+    source: https://www.pololu.com/product/713
+    verified: logic and motor supply ranges, STBY polarity
+
+  - id: drv8871
+    title: Adafruit DRV8871 breakout
+    vendor: Adafruit (TI DRV8871)
+    architecture: mcu_driver
+    motor_kind: dc
+    firmware: pwm_hbridge
+    logic: {pin: null, min: null, max: null, from_mcu: false, note: No logic supply pin; its inputs take 1.8 V to 5.5 V logic.}
+    motor_supply: {pin: Power +, min: 6.5, max: 45}
+    signals:
+      - {role: in1, title: IN1 (PWM forward), driver_pin: IN1, kind: pwm, direction: out, required: true}
+      - {role: in2, title: IN2 (PWM reverse), driver_pin: IN2, kind: pwm, direction: out, required: true}
+    outputs: [Motor +, Motor -]
+    pwm_hz: 20000
+    notes:
+      - The current limit is set by the resistor on the breakout.
+    source: https://www.adafruit.com/product/3190
+    verified: logic inputs, motor supply range
+
+  - id: md10c
+    title: Cytron MD10C (Rev 3)
+    vendor: Cytron
+    architecture: mcu_driver
+    motor_kind: dc
+    firmware: pwm_hbridge
+    logic: {pin: null, min: null, max: null, from_mcu: false, note: Its inputs take 3.3 V and 5 V logic.}
+    motor_supply: {pin: Power +, min: 5, max: 30}
+    signals:
+      - {role: pwm, title: PWM (speed), driver_pin: PWM, kind: pwm, direction: out, required: true}
+      - {role: dir, title: DIR (direction), driver_pin: DIR, kind: digital, direction: out, required: true}
+    outputs: [Motor A, Motor B]
+    notes:
+      - Sign-magnitude drive, PWM + DIR.
+    source: https://www.cytron.io/p-10amp-5v-30v-dc-motor-driver
+    verified: motor supply range, 3.3 V logic
+
+  - id: l298n
+    title: L298N dual H-bridge module (channel A)
+    vendor: generic module (ST L298)
+    architecture: mcu_driver
+    motor_kind: dc
+    firmware: pwm_hbridge
+    logic: {pin: +5V, min: 4.5, max: 7, from_mcu: false, input_high_min: 2.3}
+    motor_supply:
+      pin: +12V (VS)
+      min: null
+      max: 46
+      note: The chip's VS maximum; the module's own limit depends on its 5 V regulator jumper. Check your board.
+    signals:
+      - {role: in1, title: IN1 (PWM forward), driver_pin: IN1, kind: pwm, direction: out, required: true}
+      - {role: in2, title: IN2 (PWM reverse), driver_pin: IN2, kind: pwm, direction: out, required: true}
+    outputs: [OUT1, OUT2]
+    tie_offs:
+      - {pin: ENA, to: keep the jumper on (channel on; the PWM goes on IN1 and IN2)}
+    pwm_hz: 20000
+    notes:
+      - The L298 is a bipolar bridge that loses about 2 V or more; a TB6612FNG or DRV8871 suits small motors better.
+    source: https://www.st.com/resource/en/datasheet/l298.pdf
+    verified: input-high threshold, VS maximum (the chip)
+
+  - id: bts7960
+    title: BTS7960 "IBT-2" 43 A module
+    vendor: generic module (Infineon BTS7960)
+    architecture: mcu_driver
+    motor_kind: dc
+    firmware: pwm_hbridge
+    logic:
+      pin: VCC
+      min: 4.5
+      max: 5.5
+      from_mcu: false
+      input_high_min: 3.5
+      note: VCC 5 V; its 74HC244 buffer needs at least 3.5 V for a logic high.
+    motor_supply: {pin: B+, min: 6, max: 27}
+    signals:
+      - {role: in1, title: RPWM (PWM forward), driver_pin: RPWM, kind: pwm, direction: out, required: true}
+      - {role: in2, title: LPWM (PWM reverse), driver_pin: LPWM, kind: pwm, direction: out, required: true}
+    outputs: [M+, M-]
+    tie_offs:
+      - {pin: R_EN and L_EN, to: "VCC (5 V): both halves on"}
+    pwm_hz: 20000
+    notes:
+      - "A 3.3 V board's signals are below the buffer's 3.5 V input-high level: fit a 3.3 V to 5 V level shifter (e.g. 74AHCT125)."
+    source: https://mechanics.ju.se/Mechatronics/BTS7960.html
+    verified: logic buffer and level, motor supply range
+
+  - id: hbridge_generic
+    title: H-bridge, PWM + DIR (generic)
+    vendor: any PWM/DIR H-bridge
+    architecture: mcu_driver
+    motor_kind: dc
+    firmware: pwm_hbridge
+    default: true
+    logic: null
+    motor_supply: null
+    outputs: [Motor +, Motor -]
+    notes:
+      - A generic entry (what a profile without a driver model means). Pick your exact driver to get its voltages checked.
+    source: null
+    verified: false
+
+  - id: hbridge_in_in_generic
+    title: H-bridge, IN1 + IN2 dual PWM (generic)
+    vendor: any IN/IN H-bridge
+    architecture: mcu_driver
+    motor_kind: dc
+    firmware: pwm_hbridge
+    logic: null
+    motor_supply: null
+    signals:
+      - {role: in1, title: IN1 (PWM forward), driver_pin: IN1, kind: pwm, direction: out, required: true}
+      - {role: in2, title: IN2 (PWM reverse), driver_pin: IN2, kind: pwm, direction: out, required: true}
+    outputs: [Motor +, Motor -]
+    pwm_hz: 20000
+    notes:
+      - A generic entry. Pick your exact driver to get its voltages checked.
+    source: null
+    verified: false
+
+  # ------------------------------------------------------------------ BLDC from the board's pins (planned)
+  - id: simplefoc_mini
+    title: SimpleFOC Mini (DRV8313)
+    vendor: SimpleFOC
+    architecture: mcu_driver
+    motor_kind: bldc
+    firmware: null
+    planned: >-
+      Field-oriented control on the board isn't in the firmware yet: you can
+      plan and wire this joint here, but not save it or make its sketch. Run a
+      BLDC on an ODrive (CAN) today.
+    logic: {pin: null, min: null, max: null, from_mcu: false, note: 3.3 V logic (the board has a 3.3 V output).}
+    motor_supply:
+      pin: VIN
+      min: null
+      max: null
+      note: See the SimpleFOC Mini page for the supply range of your board revision.
+    signals:
+      - {role: in1, title: IN1 (phase A PWM), driver_pin: IN1, kind: pwm, direction: out, required: true}
+      - {role: in2, title: IN2 (phase B PWM), driver_pin: IN2, kind: pwm, direction: out, required: true}
+      - {role: in3, title: IN3 (phase C PWM), driver_pin: IN3, kind: pwm, direction: out, required: true}
+      - {role: en, title: EN, driver_pin: EN, kind: digital, direction: out, required: true}
+    outputs: [M1 (A), M2 (B), M3 (C)]
+    tie_offs:
+      - {pin: nRT and nSLP, to: high (driver awake); see the SimpleFOC docs}
+    notes: []
+    source: https://docs.simplefoc.com/simplefocmini
+    verified: pinout
+
+  # ------------------------------------------------------------------ RC servos (direct)
+  - id: servo_sg90
+    title: TowerPro SG90 micro servo
+    vendor: TowerPro
+    architecture: direct
+    motor_kind: rc_servo
+    firmware: rc_servo
+    logic: null
+    motor_supply: {pin: V+ (red), min: 4.8, max: 6}
+    signals:
+      - {role: signal, title: Signal (50 Hz pulse), driver_pin: Signal (orange), kind: pwm, direction: out, required: true}
+    servo: {min_us: 500, max_us: 2400, range_deg: 180}
+    tie_offs:
+      - {pin: GND (brown), to: the board's GND (a common ground)}
+    notes:
+      - Power it from its own 5 V to 6 V supply, never from the board's 3.3 V or 5 V pins.
+      - The datasheet doesn't specify a 3.3 V signal; most servos take it. Use a level shifter if it jitters.
+    source: https://servodatabase.com/servo/towerpro/sg90
+    verified: supply range, 20 ms period, pulse range
+
+  - id: servo_mg996r
+    title: TowerPro MG996R servo
+    vendor: TowerPro
+    architecture: direct
+    motor_kind: rc_servo
+    firmware: rc_servo
+    logic: null
+    motor_supply: {pin: V+ (red), min: 4.8, max: 6.6}
+    signals:
+      - {role: signal, title: Signal (50 Hz pulse), driver_pin: Signal (orange), kind: pwm, direction: out, required: true}
+    servo: {min_us: 500, max_us: 2400, range_deg: 180}
+    tie_offs:
+      - {pin: GND (brown), to: the board's GND (a common ground)}
+    notes:
+      - "It stalls at over 1 A: use a supply rated for that, not the board."
+      - The datasheet doesn't specify a 3.3 V signal; most servos take it. Use a level shifter if it jitters.
+    source: https://towerpro.com.tw/product/mg996r/
+    verified: supply range, 20 ms period, pulse range
+
+  - id: servo_generic
+    title: RC servo (generic)
+    vendor: any 3-wire hobby servo
+    architecture: direct
+    motor_kind: rc_servo
+    firmware: rc_servo
+    default: true
+    logic: null
+    motor_supply: null
+    signals:
+      - {role: signal, title: Signal (50 Hz pulse), driver_pin: Signal, kind: pwm, direction: out, required: true}
+    tie_offs:
+      - {pin: GND, to: the board's GND (a common ground)}
+    notes:
+      - Take the supply range and pulse limits from your servo's datasheet, and power it from its own supply.
+    source: null
+    verified: false
+
+  # ------------------------------------------------------------------ no motor
+  - id: encoder_only
+    title: No motor (encoder only)
+    vendor: ""
+    architecture: encoder_only
+    motor_kind: null
+    firmware: encoder_only
+    default: true
+    logic: null
+    motor_supply: null
+    notes:
+      - The joint is only measured; it never moves.
+    source: null
+    verified: false

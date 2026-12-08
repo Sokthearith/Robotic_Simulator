@@ -1,0 +1,3464 @@
+{
+ "boards": [
+  {
+   "id": "esp32_devkit",
+   "title": "ESP32 DevKit (ESP32-WROOM-32)",
+   "family": "esp32",
+   "simple_api": "tested",
+   "sketch": true,
+   "arduino_board": "ESP32 Dev Module",
+   "logic_v": 3.3,
+   "links": [
+    "usb",
+    "wifi"
+   ],
+   "can_backends": [
+    "twai",
+    "mcp2515"
+   ],
+   "pin_checks": true,
+   "defaults": {
+    "spi": {
+     "sck": 18,
+     "miso": 19,
+     "mosi": 23
+    },
+    "i2c": {
+     "sda": 21,
+     "scl": 22
+    },
+    "twai": {
+     "tx": 5,
+     "rx": 4
+    },
+    "mcp2515": {
+     "cs": 5
+    }
+   },
+   "doc": "docs/ARDUINO_API.md",
+   "notes": "The board the simple Arduino API is built for in CI (esp32_easy_example).",
+   "pins": [
+    {
+     "pin": 0,
+     "name": "GPIO 0",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a boot strapping pin (it must be high at boot, or the board waits for a download)"
+    },
+    {
+     "pin": 1,
+     "name": "GPIO 1",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "the USB serial port's TX (the link to the computer)",
+     "warning": "the USB serial port's TX (the link to the computer)"
+    },
+    {
+     "pin": 2,
+     "name": "GPIO 2",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin (it must be low or floating at boot)"
+    },
+    {
+     "pin": 3,
+     "name": "GPIO 3",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "the USB serial port's RX (the link to the computer)",
+     "warning": "the USB serial port's RX (the link to the computer)"
+    },
+    {
+     "pin": 4,
+     "name": "GPIO 4",
+     "roles": [
+      "twai_rx"
+     ]
+    },
+    {
+     "pin": 5,
+     "name": "GPIO 5",
+     "roles": [
+      "twai_tx",
+      "mcp2515_cs",
+      "strapping"
+     ],
+     "warning": "a strapping pin (SDIO timing at boot); fine for a chip-select, which idles high"
+    },
+    {
+     "pin": 6,
+     "name": "GPIO 6",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 7,
+     "name": "GPIO 7",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 8,
+     "name": "GPIO 8",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 9,
+     "name": "GPIO 9",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 10,
+     "name": "GPIO 10",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 11,
+     "name": "GPIO 11",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 12,
+     "name": "GPIO 12",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin (it sets the flash voltage); a pull-up on it can stop the board booting"
+    },
+    {
+     "pin": 13,
+     "name": "GPIO 13",
+     "roles": []
+    },
+    {
+     "pin": 14,
+     "name": "GPIO 14",
+     "roles": []
+    },
+    {
+     "pin": 15,
+     "name": "GPIO 15",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin (boot messages); keep it free of pull-downs"
+    },
+    {
+     "pin": 16,
+     "name": "GPIO 16",
+     "roles": []
+    },
+    {
+     "pin": 17,
+     "name": "GPIO 17",
+     "roles": []
+    },
+    {
+     "pin": 18,
+     "name": "GPIO 18",
+     "roles": [
+      "spi_sck"
+     ]
+    },
+    {
+     "pin": 19,
+     "name": "GPIO 19",
+     "roles": [
+      "spi_miso"
+     ]
+    },
+    {
+     "pin": 21,
+     "name": "GPIO 21",
+     "roles": [
+      "i2c_sda"
+     ]
+    },
+    {
+     "pin": 22,
+     "name": "GPIO 22",
+     "roles": [
+      "i2c_scl"
+     ]
+    },
+    {
+     "pin": 23,
+     "name": "GPIO 23",
+     "roles": [
+      "spi_mosi"
+     ]
+    },
+    {
+     "pin": 25,
+     "name": "GPIO 25",
+     "roles": []
+    },
+    {
+     "pin": 26,
+     "name": "GPIO 26",
+     "roles": []
+    },
+    {
+     "pin": 27,
+     "name": "GPIO 27",
+     "roles": []
+    },
+    {
+     "pin": 32,
+     "name": "GPIO 32",
+     "roles": []
+    },
+    {
+     "pin": 33,
+     "name": "GPIO 33",
+     "roles": []
+    },
+    {
+     "pin": 34,
+     "name": "GPIO 34",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 35,
+     "name": "GPIO 35",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 36,
+     "name": "GPIO 36",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 37,
+     "name": "GPIO 37",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 38,
+     "name": "GPIO 38",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 39,
+     "name": "GPIO 39",
+     "roles": [
+      "input_only"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "firebeetle2_esp32e",
+   "title": "FireBeetle 2 ESP32-E (DFRobot)",
+   "family": "esp32",
+   "simple_api": "tested",
+   "sketch": true,
+   "arduino_board": "ESP32 Dev Module",
+   "logic_v": 3.3,
+   "links": [
+    "usb",
+    "wifi"
+   ],
+   "can_backends": [
+    "twai",
+    "mcp2515"
+   ],
+   "pin_checks": true,
+   "defaults": {
+    "spi": {
+     "sck": 18,
+     "miso": 19,
+     "mosi": 23
+    },
+    "i2c": {
+     "sda": 21,
+     "scl": 22
+    },
+    "twai": {
+     "tx": 5,
+     "rx": 4
+    },
+    "mcp2515": {
+     "cs": 5
+    }
+   },
+   "doc": "docs/boards/esp32-can-odrive.md",
+   "notes": "The owner's bench board: an ESP32-WROOM-32E module, so the same GPIOs and rules as the ESP32 DevKit. Not every GPIO is on its header: check DFRobot's pinout before you wire.",
+   "pins": [
+    {
+     "pin": 0,
+     "name": "GPIO 0",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a boot strapping pin (it must be high at boot, or the board waits for a download)"
+    },
+    {
+     "pin": 1,
+     "name": "GPIO 1",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "the USB serial port's TX (the link to the computer)",
+     "warning": "the USB serial port's TX (the link to the computer)"
+    },
+    {
+     "pin": 2,
+     "name": "GPIO 2",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin (it must be low or floating at boot)"
+    },
+    {
+     "pin": 3,
+     "name": "GPIO 3",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "the USB serial port's RX (the link to the computer)",
+     "warning": "the USB serial port's RX (the link to the computer)"
+    },
+    {
+     "pin": 4,
+     "name": "GPIO 4",
+     "roles": [
+      "twai_rx"
+     ]
+    },
+    {
+     "pin": 5,
+     "name": "GPIO 5",
+     "roles": [
+      "twai_tx",
+      "mcp2515_cs",
+      "strapping"
+     ],
+     "warning": "a strapping pin (SDIO timing at boot); fine for a chip-select, which idles high"
+    },
+    {
+     "pin": 6,
+     "name": "GPIO 6",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 7,
+     "name": "GPIO 7",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 8,
+     "name": "GPIO 8",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 9,
+     "name": "GPIO 9",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 10,
+     "name": "GPIO 10",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 11,
+     "name": "GPIO 11",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 12,
+     "name": "GPIO 12",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin (it sets the flash voltage); a pull-up on it can stop the board booting"
+    },
+    {
+     "pin": 13,
+     "name": "GPIO 13",
+     "roles": []
+    },
+    {
+     "pin": 14,
+     "name": "GPIO 14",
+     "roles": []
+    },
+    {
+     "pin": 15,
+     "name": "GPIO 15",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin (boot messages); keep it free of pull-downs"
+    },
+    {
+     "pin": 16,
+     "name": "GPIO 16",
+     "roles": []
+    },
+    {
+     "pin": 17,
+     "name": "GPIO 17",
+     "roles": []
+    },
+    {
+     "pin": 18,
+     "name": "GPIO 18",
+     "roles": [
+      "spi_sck"
+     ]
+    },
+    {
+     "pin": 19,
+     "name": "GPIO 19",
+     "roles": [
+      "spi_miso"
+     ]
+    },
+    {
+     "pin": 21,
+     "name": "GPIO 21",
+     "roles": [
+      "i2c_sda"
+     ]
+    },
+    {
+     "pin": 22,
+     "name": "GPIO 22",
+     "roles": [
+      "i2c_scl"
+     ]
+    },
+    {
+     "pin": 23,
+     "name": "GPIO 23",
+     "roles": [
+      "spi_mosi"
+     ]
+    },
+    {
+     "pin": 25,
+     "name": "GPIO 25",
+     "roles": []
+    },
+    {
+     "pin": 26,
+     "name": "GPIO 26",
+     "roles": []
+    },
+    {
+     "pin": 27,
+     "name": "GPIO 27",
+     "roles": []
+    },
+    {
+     "pin": 32,
+     "name": "GPIO 32",
+     "roles": []
+    },
+    {
+     "pin": 33,
+     "name": "GPIO 33",
+     "roles": []
+    },
+    {
+     "pin": 34,
+     "name": "GPIO 34",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 35,
+     "name": "GPIO 35",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 36,
+     "name": "GPIO 36",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 37,
+     "name": "GPIO 37",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 38,
+     "name": "GPIO 38",
+     "roles": [
+      "input_only"
+     ]
+    },
+    {
+     "pin": 39,
+     "name": "GPIO 39",
+     "roles": [
+      "input_only"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "esp32_s3_devkitc",
+   "title": "ESP32-S3 (DevKitC-1 and USB-C boards)",
+   "family": "esp32s3",
+   "simple_api": "untested",
+   "sketch": true,
+   "arduino_board": "ESP32S3 Dev Module",
+   "logic_v": 3.3,
+   "links": [
+    "usb",
+    "wifi"
+   ],
+   "can_backends": [
+    "twai"
+   ],
+   "pin_checks": true,
+   "defaults": {
+    "spi": {
+     "sck": 12,
+     "miso": 13,
+     "mosi": 11
+    },
+    "i2c": {
+     "sda": 8,
+     "scl": 9
+    },
+    "twai": {
+     "tx": 5,
+     "rx": 4
+    },
+    "mcp2515": {
+     "cs": 10
+    }
+   },
+   "doc": null,
+   "notes": "The simple Arduino API should build for it but isn't tested yet. CAN: TWAI with a transceiver only, since the simple API wires an MCP2515 to GPIO 18, 19 and 23, the ESP32's SPI pins (this chip has no GPIO 23).",
+   "pins": [
+    {
+     "pin": 0,
+     "name": "GPIO 0",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a boot strapping pin"
+    },
+    {
+     "pin": 1,
+     "name": "GPIO 1",
+     "roles": []
+    },
+    {
+     "pin": 2,
+     "name": "GPIO 2",
+     "roles": []
+    },
+    {
+     "pin": 3,
+     "name": "GPIO 3",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin"
+    },
+    {
+     "pin": 4,
+     "name": "GPIO 4",
+     "roles": [
+      "twai_rx"
+     ]
+    },
+    {
+     "pin": 5,
+     "name": "GPIO 5",
+     "roles": [
+      "twai_tx"
+     ]
+    },
+    {
+     "pin": 6,
+     "name": "GPIO 6",
+     "roles": []
+    },
+    {
+     "pin": 7,
+     "name": "GPIO 7",
+     "roles": []
+    },
+    {
+     "pin": 8,
+     "name": "GPIO 8",
+     "roles": [
+      "i2c_sda"
+     ]
+    },
+    {
+     "pin": 9,
+     "name": "GPIO 9",
+     "roles": [
+      "i2c_scl"
+     ]
+    },
+    {
+     "pin": 10,
+     "name": "GPIO 10",
+     "roles": [
+      "mcp2515_cs"
+     ]
+    },
+    {
+     "pin": 11,
+     "name": "GPIO 11",
+     "roles": [
+      "spi_mosi"
+     ]
+    },
+    {
+     "pin": 12,
+     "name": "GPIO 12",
+     "roles": [
+      "spi_sck"
+     ]
+    },
+    {
+     "pin": 13,
+     "name": "GPIO 13",
+     "roles": [
+      "spi_miso"
+     ]
+    },
+    {
+     "pin": 14,
+     "name": "GPIO 14",
+     "roles": []
+    },
+    {
+     "pin": 15,
+     "name": "GPIO 15",
+     "roles": []
+    },
+    {
+     "pin": 16,
+     "name": "GPIO 16",
+     "roles": []
+    },
+    {
+     "pin": 17,
+     "name": "GPIO 17",
+     "roles": []
+    },
+    {
+     "pin": 18,
+     "name": "GPIO 18",
+     "roles": []
+    },
+    {
+     "pin": 19,
+     "name": "GPIO 19",
+     "roles": [],
+     "warning": "native USB D- (in use when Serial is the USB-C port)"
+    },
+    {
+     "pin": 20,
+     "name": "GPIO 20",
+     "roles": [],
+     "warning": "native USB D+ (in use when Serial is the USB-C port)"
+    },
+    {
+     "pin": 21,
+     "name": "GPIO 21",
+     "roles": []
+    },
+    {
+     "pin": 26,
+     "name": "GPIO 26",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 27,
+     "name": "GPIO 27",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 28,
+     "name": "GPIO 28",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 29,
+     "name": "GPIO 29",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 30,
+     "name": "GPIO 30",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 31,
+     "name": "GPIO 31",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 32,
+     "name": "GPIO 32",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 33,
+     "name": "GPIO 33",
+     "roles": [],
+     "warning": "used by the PSRAM on octal-PSRAM modules (N8R8, N16R8)"
+    },
+    {
+     "pin": 34,
+     "name": "GPIO 34",
+     "roles": [],
+     "warning": "used by the PSRAM on octal-PSRAM modules (N8R8, N16R8)"
+    },
+    {
+     "pin": 35,
+     "name": "GPIO 35",
+     "roles": [],
+     "warning": "used by the PSRAM on octal-PSRAM modules (N8R8, N16R8)"
+    },
+    {
+     "pin": 36,
+     "name": "GPIO 36",
+     "roles": [],
+     "warning": "used by the PSRAM on octal-PSRAM modules (N8R8, N16R8)"
+    },
+    {
+     "pin": 37,
+     "name": "GPIO 37",
+     "roles": [],
+     "warning": "used by the PSRAM on octal-PSRAM modules (N8R8, N16R8)"
+    },
+    {
+     "pin": 38,
+     "name": "GPIO 38",
+     "roles": []
+    },
+    {
+     "pin": 39,
+     "name": "GPIO 39",
+     "roles": []
+    },
+    {
+     "pin": 40,
+     "name": "GPIO 40",
+     "roles": []
+    },
+    {
+     "pin": 41,
+     "name": "GPIO 41",
+     "roles": []
+    },
+    {
+     "pin": 42,
+     "name": "GPIO 42",
+     "roles": []
+    },
+    {
+     "pin": 43,
+     "name": "GPIO 43",
+     "roles": [],
+     "warning": "UART0 TX (in use when Serial is the USB-UART port)"
+    },
+    {
+     "pin": 44,
+     "name": "GPIO 44",
+     "roles": [],
+     "warning": "UART0 RX (in use when Serial is the USB-UART port)"
+    },
+    {
+     "pin": 45,
+     "name": "GPIO 45",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin"
+    },
+    {
+     "pin": 46,
+     "name": "GPIO 46",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin"
+    },
+    {
+     "pin": 47,
+     "name": "GPIO 47",
+     "roles": []
+    },
+    {
+     "pin": 48,
+     "name": "GPIO 48",
+     "roles": []
+    }
+   ]
+  },
+  {
+   "id": "esp32_c3_devkitm",
+   "title": "ESP32-C3 (DevKitM and Super Mini)",
+   "family": "esp32c3",
+   "simple_api": "untested",
+   "sketch": true,
+   "arduino_board": "ESP32C3 Dev Module",
+   "logic_v": 3.3,
+   "links": [
+    "usb",
+    "wifi"
+   ],
+   "can_backends": [
+    "twai"
+   ],
+   "pin_checks": true,
+   "defaults": {
+    "spi": {
+     "sck": 4,
+     "miso": 5,
+     "mosi": 6
+    },
+    "i2c": {
+     "sda": 8,
+     "scl": 9
+    },
+    "twai": {
+     "tx": 1,
+     "rx": 0
+    },
+    "mcp2515": {
+     "cs": 7
+    }
+   },
+   "doc": null,
+   "notes": "The simple Arduino API should build for it but isn't tested yet; the C3 has no pulse counter, so an A/B encoder may not work. CAN: TWAI with a transceiver only, since the simple API wires an MCP2515 to GPIO 18, 19 and 23 (this chip has no GPIO 23).",
+   "pins": [
+    {
+     "pin": 0,
+     "name": "GPIO 0",
+     "roles": [
+      "twai_rx"
+     ]
+    },
+    {
+     "pin": 1,
+     "name": "GPIO 1",
+     "roles": [
+      "twai_tx"
+     ]
+    },
+    {
+     "pin": 2,
+     "name": "GPIO 2",
+     "roles": [
+      "strapping"
+     ],
+     "warning": "a strapping pin"
+    },
+    {
+     "pin": 3,
+     "name": "GPIO 3",
+     "roles": []
+    },
+    {
+     "pin": 4,
+     "name": "GPIO 4",
+     "roles": [
+      "spi_sck"
+     ]
+    },
+    {
+     "pin": 5,
+     "name": "GPIO 5",
+     "roles": [
+      "spi_miso"
+     ]
+    },
+    {
+     "pin": 6,
+     "name": "GPIO 6",
+     "roles": [
+      "spi_mosi"
+     ]
+    },
+    {
+     "pin": 7,
+     "name": "GPIO 7",
+     "roles": [
+      "mcp2515_cs"
+     ]
+    },
+    {
+     "pin": 8,
+     "name": "GPIO 8",
+     "roles": [
+      "i2c_sda",
+      "strapping"
+     ],
+     "warning": "a strapping pin (the onboard LED on many boards)"
+    },
+    {
+     "pin": 9,
+     "name": "GPIO 9",
+     "roles": [
+      "i2c_scl",
+      "strapping"
+     ],
+     "warning": "the BOOT button and a strapping pin"
+    },
+    {
+     "pin": 10,
+     "name": "GPIO 10",
+     "roles": []
+    },
+    {
+     "pin": 11,
+     "name": "GPIO 11",
+     "roles": []
+    },
+    {
+     "pin": 12,
+     "name": "GPIO 12",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 13,
+     "name": "GPIO 13",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 14,
+     "name": "GPIO 14",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 15,
+     "name": "GPIO 15",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 16,
+     "name": "GPIO 16",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 17,
+     "name": "GPIO 17",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "used by the flash chip",
+     "warning": "used by the flash chip"
+    },
+    {
+     "pin": 18,
+     "name": "GPIO 18",
+     "roles": [],
+     "warning": "native USB D- (in use when Serial is the USB-C port)"
+    },
+    {
+     "pin": 19,
+     "name": "GPIO 19",
+     "roles": [],
+     "warning": "native USB D+ (in use when Serial is the USB-C port)"
+    },
+    {
+     "pin": 20,
+     "name": "GPIO 20",
+     "roles": [],
+     "warning": "UART0 RX (in use when Serial is a USB-UART chip)"
+    },
+    {
+     "pin": 21,
+     "name": "GPIO 21",
+     "roles": [],
+     "warning": "UART0 TX (in use when Serial is a USB-UART chip)"
+    }
+   ]
+  },
+  {
+   "id": "arduino_mega2560",
+   "title": "Arduino Mega 2560",
+   "family": "avr",
+   "simple_api": "no",
+   "sketch": false,
+   "arduino_board": "Arduino Mega or Mega 2560",
+   "logic_v": 5.0,
+   "links": [
+    "usb"
+   ],
+   "can_backends": [],
+   "pin_checks": true,
+   "defaults": {
+    "spi": {
+     "sck": 52,
+     "miso": 50,
+     "mosi": 51
+    },
+    "i2c": {
+     "sda": 20,
+     "scl": 21
+    }
+   },
+   "doc": "docs/boards/arduino-mega2560.md",
+   "notes": "Pins 54 to 69 are A0 to A15. Encoders need interrupt pins (2, 3, 18, 19, 20, 21). Its firmware is the arduino_mega2560 build; the simple Arduino API doesn't run on it.",
+   "pins": [
+    {
+     "pin": 0,
+     "name": "pin 0",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "the USB serial port's RX (the link to the computer)",
+     "warning": "the USB serial port's RX (the link to the computer)"
+    },
+    {
+     "pin": 1,
+     "name": "pin 1",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "the USB serial port's TX (the link to the computer)",
+     "warning": "the USB serial port's TX (the link to the computer)"
+    },
+    {
+     "pin": 2,
+     "name": "pin 2",
+     "roles": [
+      "encoder"
+     ]
+    },
+    {
+     "pin": 3,
+     "name": "pin 3",
+     "roles": [
+      "encoder"
+     ]
+    },
+    {
+     "pin": 4,
+     "name": "pin 4",
+     "roles": []
+    },
+    {
+     "pin": 5,
+     "name": "pin 5",
+     "roles": []
+    },
+    {
+     "pin": 6,
+     "name": "pin 6",
+     "roles": []
+    },
+    {
+     "pin": 7,
+     "name": "pin 7",
+     "roles": []
+    },
+    {
+     "pin": 8,
+     "name": "pin 8",
+     "roles": []
+    },
+    {
+     "pin": 9,
+     "name": "pin 9",
+     "roles": []
+    },
+    {
+     "pin": 10,
+     "name": "pin 10",
+     "roles": []
+    },
+    {
+     "pin": 11,
+     "name": "pin 11",
+     "roles": []
+    },
+    {
+     "pin": 12,
+     "name": "pin 12",
+     "roles": []
+    },
+    {
+     "pin": 13,
+     "name": "pin 13",
+     "roles": [],
+     "warning": "the onboard LED"
+    },
+    {
+     "pin": 14,
+     "name": "pin 14",
+     "roles": []
+    },
+    {
+     "pin": 15,
+     "name": "pin 15",
+     "roles": []
+    },
+    {
+     "pin": 16,
+     "name": "pin 16",
+     "roles": []
+    },
+    {
+     "pin": 17,
+     "name": "pin 17",
+     "roles": []
+    },
+    {
+     "pin": 18,
+     "name": "pin 18",
+     "roles": [
+      "encoder"
+     ]
+    },
+    {
+     "pin": 19,
+     "name": "pin 19",
+     "roles": [
+      "encoder"
+     ]
+    },
+    {
+     "pin": 20,
+     "name": "pin 20",
+     "roles": [
+      "encoder",
+      "i2c_sda"
+     ]
+    },
+    {
+     "pin": 21,
+     "name": "pin 21",
+     "roles": [
+      "encoder",
+      "i2c_scl"
+     ]
+    },
+    {
+     "pin": 22,
+     "name": "pin 22",
+     "roles": []
+    },
+    {
+     "pin": 23,
+     "name": "pin 23",
+     "roles": []
+    },
+    {
+     "pin": 24,
+     "name": "pin 24",
+     "roles": []
+    },
+    {
+     "pin": 25,
+     "name": "pin 25",
+     "roles": []
+    },
+    {
+     "pin": 26,
+     "name": "pin 26",
+     "roles": []
+    },
+    {
+     "pin": 27,
+     "name": "pin 27",
+     "roles": []
+    },
+    {
+     "pin": 28,
+     "name": "pin 28",
+     "roles": []
+    },
+    {
+     "pin": 29,
+     "name": "pin 29",
+     "roles": []
+    },
+    {
+     "pin": 30,
+     "name": "pin 30",
+     "roles": []
+    },
+    {
+     "pin": 31,
+     "name": "pin 31",
+     "roles": []
+    },
+    {
+     "pin": 32,
+     "name": "pin 32",
+     "roles": []
+    },
+    {
+     "pin": 33,
+     "name": "pin 33",
+     "roles": []
+    },
+    {
+     "pin": 34,
+     "name": "pin 34",
+     "roles": []
+    },
+    {
+     "pin": 35,
+     "name": "pin 35",
+     "roles": []
+    },
+    {
+     "pin": 36,
+     "name": "pin 36",
+     "roles": []
+    },
+    {
+     "pin": 37,
+     "name": "pin 37",
+     "roles": []
+    },
+    {
+     "pin": 38,
+     "name": "pin 38",
+     "roles": []
+    },
+    {
+     "pin": 39,
+     "name": "pin 39",
+     "roles": []
+    },
+    {
+     "pin": 40,
+     "name": "pin 40",
+     "roles": []
+    },
+    {
+     "pin": 41,
+     "name": "pin 41",
+     "roles": []
+    },
+    {
+     "pin": 42,
+     "name": "pin 42",
+     "roles": []
+    },
+    {
+     "pin": 43,
+     "name": "pin 43",
+     "roles": []
+    },
+    {
+     "pin": 44,
+     "name": "pin 44",
+     "roles": []
+    },
+    {
+     "pin": 45,
+     "name": "pin 45",
+     "roles": []
+    },
+    {
+     "pin": 46,
+     "name": "pin 46",
+     "roles": []
+    },
+    {
+     "pin": 47,
+     "name": "pin 47",
+     "roles": []
+    },
+    {
+     "pin": 48,
+     "name": "pin 48",
+     "roles": []
+    },
+    {
+     "pin": 49,
+     "name": "pin 49",
+     "roles": []
+    },
+    {
+     "pin": 50,
+     "name": "pin 50",
+     "roles": [
+      "spi_miso"
+     ]
+    },
+    {
+     "pin": 51,
+     "name": "pin 51",
+     "roles": [
+      "spi_mosi"
+     ]
+    },
+    {
+     "pin": 52,
+     "name": "pin 52",
+     "roles": [
+      "spi_sck"
+     ]
+    },
+    {
+     "pin": 53,
+     "name": "pin 53",
+     "roles": []
+    },
+    {
+     "pin": 54,
+     "name": "pin 54",
+     "roles": []
+    },
+    {
+     "pin": 55,
+     "name": "pin 55",
+     "roles": []
+    },
+    {
+     "pin": 56,
+     "name": "pin 56",
+     "roles": []
+    },
+    {
+     "pin": 57,
+     "name": "pin 57",
+     "roles": []
+    },
+    {
+     "pin": 58,
+     "name": "pin 58",
+     "roles": []
+    },
+    {
+     "pin": 59,
+     "name": "pin 59",
+     "roles": []
+    },
+    {
+     "pin": 60,
+     "name": "pin 60",
+     "roles": []
+    },
+    {
+     "pin": 61,
+     "name": "pin 61",
+     "roles": []
+    },
+    {
+     "pin": 62,
+     "name": "pin 62",
+     "roles": []
+    },
+    {
+     "pin": 63,
+     "name": "pin 63",
+     "roles": []
+    },
+    {
+     "pin": 64,
+     "name": "pin 64",
+     "roles": []
+    },
+    {
+     "pin": 65,
+     "name": "pin 65",
+     "roles": []
+    },
+    {
+     "pin": 66,
+     "name": "pin 66",
+     "roles": []
+    },
+    {
+     "pin": 67,
+     "name": "pin 67",
+     "roles": []
+    },
+    {
+     "pin": 68,
+     "name": "pin 68",
+     "roles": []
+    },
+    {
+     "pin": 69,
+     "name": "pin 69",
+     "roles": []
+    }
+   ]
+  },
+  {
+   "id": "rp2040_pico",
+   "title": "Raspberry Pi Pico (RP2040)",
+   "family": "rp2040",
+   "simple_api": "no",
+   "sketch": false,
+   "arduino_board": "Raspberry Pi Pico (earlephilhower core)",
+   "logic_v": 3.3,
+   "links": [
+    "usb"
+   ],
+   "can_backends": [],
+   "pin_checks": true,
+   "defaults": {
+    "spi": {
+     "sck": 18,
+     "miso": 16,
+     "mosi": 19
+    },
+    "i2c": {
+     "sda": 4,
+     "scl": 5
+    }
+   },
+   "doc": "docs/boards/rp2040-pico.md",
+   "notes": "Pin numbers are GPIO numbers (GP2), not the header's physical pins. Its firmware is the rp2040_pico build; the simple Arduino API doesn't run on it.",
+   "pins": [
+    {
+     "pin": 0,
+     "name": "GP0",
+     "roles": []
+    },
+    {
+     "pin": 1,
+     "name": "GP1",
+     "roles": []
+    },
+    {
+     "pin": 2,
+     "name": "GP2",
+     "roles": []
+    },
+    {
+     "pin": 3,
+     "name": "GP3",
+     "roles": []
+    },
+    {
+     "pin": 4,
+     "name": "GP4",
+     "roles": [
+      "i2c_sda"
+     ]
+    },
+    {
+     "pin": 5,
+     "name": "GP5",
+     "roles": [
+      "i2c_scl"
+     ]
+    },
+    {
+     "pin": 6,
+     "name": "GP6",
+     "roles": []
+    },
+    {
+     "pin": 7,
+     "name": "GP7",
+     "roles": []
+    },
+    {
+     "pin": 8,
+     "name": "GP8",
+     "roles": []
+    },
+    {
+     "pin": 9,
+     "name": "GP9",
+     "roles": []
+    },
+    {
+     "pin": 10,
+     "name": "GP10",
+     "roles": []
+    },
+    {
+     "pin": 11,
+     "name": "GP11",
+     "roles": []
+    },
+    {
+     "pin": 12,
+     "name": "GP12",
+     "roles": []
+    },
+    {
+     "pin": 13,
+     "name": "GP13",
+     "roles": []
+    },
+    {
+     "pin": 14,
+     "name": "GP14",
+     "roles": []
+    },
+    {
+     "pin": 15,
+     "name": "GP15",
+     "roles": []
+    },
+    {
+     "pin": 16,
+     "name": "GP16",
+     "roles": [
+      "spi_miso"
+     ]
+    },
+    {
+     "pin": 17,
+     "name": "GP17",
+     "roles": []
+    },
+    {
+     "pin": 18,
+     "name": "GP18",
+     "roles": [
+      "spi_sck"
+     ]
+    },
+    {
+     "pin": 19,
+     "name": "GP19",
+     "roles": [
+      "spi_mosi"
+     ]
+    },
+    {
+     "pin": 20,
+     "name": "GP20",
+     "roles": []
+    },
+    {
+     "pin": 21,
+     "name": "GP21",
+     "roles": []
+    },
+    {
+     "pin": 22,
+     "name": "GP22",
+     "roles": []
+    },
+    {
+     "pin": 23,
+     "name": "GP23",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "the Pico's power-supply mode pin (not on the header)",
+     "warning": "the Pico's power-supply mode pin (not on the header)"
+    },
+    {
+     "pin": 24,
+     "name": "GP24",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "VBUS sense (not on the header)",
+     "warning": "VBUS sense (not on the header)"
+    },
+    {
+     "pin": 25,
+     "name": "GP25",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "the onboard LED (not on the header)",
+     "warning": "the onboard LED (not on the header)"
+    },
+    {
+     "pin": 26,
+     "name": "GP26",
+     "roles": []
+    },
+    {
+     "pin": 27,
+     "name": "GP27",
+     "roles": []
+    },
+    {
+     "pin": 28,
+     "name": "GP28",
+     "roles": []
+    },
+    {
+     "pin": 29,
+     "name": "GP29",
+     "roles": [
+      "reserved"
+     ],
+     "reserved": "VSYS sense, ADC3 (not on the header)",
+     "warning": "VSYS sense, ADC3 (not on the header)"
+    }
+   ]
+  },
+  {
+   "id": "stm32_nucleo_f446re",
+   "title": "STM32 Nucleo-F446RE",
+   "family": "stm32",
+   "simple_api": "no",
+   "sketch": false,
+   "arduino_board": "Nucleo-64 (board part number Nucleo F446RE)",
+   "logic_v": 3.3,
+   "links": [
+    "usb"
+   ],
+   "can_backends": [],
+   "pin_checks": false,
+   "defaults": {},
+   "doc": "docs/boards/stm32-nucleo-f446re.md",
+   "notes": "Its pins have port names (PB10), which this catalog doesn't hold yet, so they aren't checked. Its firmware is the stm32_nucleo_f446re build; the simple Arduino API doesn't run on it.",
+   "pins": []
+  }
+ ],
+ "links": [
+  {
+   "id": "usb",
+   "title": "USB cable",
+   "notes": "The protocol over the board's USB serial port, 921600 baud by default."
+  },
+  {
+   "id": "wifi",
+   "title": "Wi-Fi",
+   "notes": "The board joins your network and listens on TCP port 5757; the USB serial port shows its address. Anyone on the network can connect: use one you trust."
+  }
+ ],
+ "can_backends": [
+  {
+   "id": "twai",
+   "title": "The ESP32's own CAN (TWAI) + a transceiver",
+   "pins": [
+    "tx",
+    "rx"
+   ],
+   "crystals_hz": [],
+   "warning": null,
+   "notes": "A transceiver chip between the ESP32's TX/RX pins and the CAN wires. A 3.3 V one (SN65HVD230, TJA1051T/3) can be wired straight to the ESP32.",
+   "pin_roles": [
+    {
+     "role": "tx",
+     "title": "CAN TX",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "rx",
+     "title": "CAN RX",
+     "direction": "in",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    }
+   ]
+  },
+  {
+   "id": "mcp2515",
+   "title": "An MCP2515 SPI CAN module",
+   "pins": [
+    "cs",
+    "sck",
+    "miso",
+    "mosi",
+    "int"
+   ],
+   "crystals_hz": [
+    8000000,
+    16000000,
+    20000000
+   ],
+   "warning": "Most MCP2515 modules run at 5 V, so their SO (MISO) line puts out 5 V: put a 1 k\u03a9 / 2 k\u03a9 divider on it, or the ESP32 pin can be damaged.",
+   "notes": "The crystal is printed on the module's metal can (8.000 = 8 MHz): a wrong value gives a wrong bit rate and nothing is received. Needs the autowp-mcp2515 library (Library Manager: \"mcp2515\"). INT isn't used.",
+   "pin_roles": [
+    {
+     "role": "cs",
+     "title": "MCP2515 CS",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "sck",
+     "title": "SPI SCK",
+     "direction": "out",
+     "required": false,
+     "fixed": 18,
+     "bus": "spi",
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "miso",
+     "title": "SPI MISO",
+     "direction": "in",
+     "required": false,
+     "fixed": 19,
+     "bus": "spi",
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "mosi",
+     "title": "SPI MOSI",
+     "direction": "out",
+     "required": false,
+     "fixed": 23,
+     "bus": "spi",
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "int",
+     "title": "MCP2515 INT",
+     "direction": "in",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    }
+   ]
+  }
+ ],
+ "bitrates": [
+  125000,
+  250000,
+  500000,
+  1000000
+ ],
+ "transceivers": [
+  {
+   "id": "SN65HVD230",
+   "title": "SN65HVD230 (3.3 V)",
+   "backend": "twai",
+   "warning": null
+  },
+  {
+   "id": "TJA1051T/3",
+   "title": "TJA1051T/3 (3.3 V I/O)",
+   "backend": "twai",
+   "warning": null
+  },
+  {
+   "id": "MCP2562",
+   "title": "MCP2562 (5 V, VIO at 3.3 V)",
+   "backend": "twai",
+   "warning": null
+  },
+  {
+   "id": "TJA1050",
+   "title": "TJA1050 or MCP2551 (5 V)",
+   "backend": "twai",
+   "warning": "Its RX output is 5 V: put a 1 k\u03a9 / 2 k\u03a9 divider (or a level shifter) on RX, or use a 3.3 V transceiver, or the ESP32 pin can be damaged."
+  },
+  {
+   "id": "MCP2515",
+   "title": "MCP2515 module (its own TJA1050)",
+   "backend": "mcp2515",
+   "warning": null
+  }
+ ],
+ "drivers": [
+  {
+   "id": "odrive_can",
+   "title": "ODrive / MKS ODrive Mini (CAN)",
+   "sketch": "ODrive(can, node)",
+   "needs_can": true,
+   "variants": [
+    {
+     "motor": "odrive_can",
+     "encoder": "odrive"
+    }
+   ],
+   "pins": [],
+   "settings": [
+    {
+     "name": "node_id",
+     "title": "CAN node id",
+     "min": 0,
+     "max": 63,
+     "required": true
+    }
+   ],
+   "notes": "The ODrive runs the motor's loop. Set it up with odrivetool first (docs/boards/esp32-can-odrive.md), and give the sketch its current limit.",
+   "pin_roles": []
+  },
+  {
+   "id": "step_dir",
+   "title": "Stepper on a step/dir driver (A4988, DRV8825, TMC2209)",
+   "sketch": "StepDir(step, dir, en)",
+   "needs_can": false,
+   "variants": [
+    {
+     "motor": "stepper_open_loop",
+     "encoder": "step_count"
+    },
+    {
+     "motor": "stepper_closed_loop",
+     "encoder": "quadrature"
+    },
+    {
+     "motor": "stepper_closed_loop",
+     "encoder": "as5047_spi"
+    },
+    {
+     "motor": "stepper_closed_loop",
+     "encoder": "as5600"
+    }
+   ],
+   "pins": [
+    "step",
+    "dir",
+    "en"
+   ],
+   "settings": [
+    {
+     "name": "steps_per_rev",
+     "title": "Full steps per turn",
+     "min": 1,
+     "max": 100000,
+     "required": false
+    },
+    {
+     "name": "microsteps",
+     "title": "Microsteps",
+     "min": 1,
+     "max": 256,
+     "required": false
+    }
+   ],
+   "notes": "Put a resistor on EN so the driver stays off while the board boots.",
+   "pin_roles": [
+    {
+     "role": "step",
+     "title": "STEP",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "dir",
+     "title": "DIR",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "en",
+     "title": "EN",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    }
+   ]
+  },
+  {
+   "id": "pwm_hbridge",
+   "title": "DC motor on an H-bridge (L298N, TB6612FNG, MD10C)",
+   "sketch": "PwmHBridge(pwm, dir) or PwmHBridge::inIn(in1, in2)",
+   "needs_can": false,
+   "variants": [
+    {
+     "motor": "dc",
+     "encoder": "quadrature"
+    },
+    {
+     "motor": "dc",
+     "encoder": "as5047_spi"
+    },
+    {
+     "motor": "dc",
+     "encoder": "as5600"
+    }
+   ],
+   "pins": [
+    "pwm",
+    "dir",
+    "in2",
+    "en"
+   ],
+   "settings": [],
+   "notes": "A DC motor always needs an encoder. A dual-PWM bridge (TB6612FNG, DRV8871, L298N, BTS7960) takes its in1 and in2 pins from its driver model instead.",
+   "pin_roles": [
+    {
+     "role": "pwm",
+     "title": "PWM",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "dir",
+     "title": "DIR (or IN1)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "in2",
+     "title": "IN2",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "en",
+     "title": "EN / STBY",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    }
+   ]
+  },
+  {
+   "id": "rc_servo",
+   "title": "RC servo (pulse signal)",
+   "sketch": "Servo(pin, min_us, max_us, range_deg)",
+   "needs_can": false,
+   "variants": [
+    {
+     "motor": "rc_servo",
+     "encoder": "commanded"
+    }
+   ],
+   "pins": [
+    "signal"
+   ],
+   "settings": [],
+   "notes": "The servo closes its own loop: the board reports the commanded angle. Power it from its own supply, never from the board.",
+   "pin_roles": [
+    {
+     "role": "signal",
+     "title": "Servo signal",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    }
+   ]
+  },
+  {
+   "id": "encoder_only",
+   "title": "No motor (encoder only)",
+   "sketch": "robot.addEncoder(name, encoder)",
+   "needs_can": false,
+   "variants": [
+    {
+     "motor": "none",
+     "encoder": "quadrature"
+    },
+    {
+     "motor": "none",
+     "encoder": "as5047_spi"
+    },
+    {
+     "motor": "none",
+     "encoder": "as5600"
+    }
+   ],
+   "pins": [],
+   "settings": [],
+   "notes": "The joint is only measured; enabling it is refused (NO_MOTOR).",
+   "pin_roles": []
+  }
+ ],
+ "encoders": [
+  {
+   "id": "odrive",
+   "title": "The ODrive's own encoder",
+   "sketch": null,
+   "pins": [],
+   "settings": [],
+   "pin_roles": []
+  },
+  {
+   "id": "step_count",
+   "title": "None (open loop, counts the steps sent)",
+   "sketch": null,
+   "pins": [],
+   "settings": [],
+   "pin_roles": []
+  },
+  {
+   "id": "quadrature",
+   "title": "A/B quadrature encoder",
+   "sketch": "Quadrature(a, b, cpr)",
+   "pins": [
+    "enc_a",
+    "enc_b"
+   ],
+   "settings": [
+    {
+     "name": "cpr",
+     "title": "Counts per turn (4 \u00d7 lines)",
+     "min": 1,
+     "max": 10000000,
+     "required": true
+    }
+   ],
+   "pin_roles": [
+    {
+     "role": "enc_a",
+     "title": "encoder A",
+     "direction": "in",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "enc_b",
+     "title": "encoder B",
+     "direction": "in",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    }
+   ]
+  },
+  {
+   "id": "as5047_spi",
+   "title": "AS5047 magnetic encoder (SPI)",
+   "sketch": "As5047(cs)",
+   "pins": [
+    "cs",
+    "sck",
+    "miso",
+    "mosi"
+   ],
+   "settings": [
+    {
+     "name": "cpr",
+     "title": "Counts per turn",
+     "min": 1,
+     "max": 16384,
+     "required": false
+    }
+   ],
+   "pin_roles": [
+    {
+     "role": "cs",
+     "title": "encoder CS",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "sck",
+     "title": "SPI SCK",
+     "direction": "out",
+     "required": false,
+     "fixed": 18,
+     "bus": "spi",
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "miso",
+     "title": "SPI MISO",
+     "direction": "in",
+     "required": false,
+     "fixed": 19,
+     "bus": "spi",
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "mosi",
+     "title": "SPI MOSI",
+     "direction": "out",
+     "required": false,
+     "fixed": 23,
+     "bus": "spi",
+     "driver_pin": null,
+     "kind": null
+    }
+   ]
+  },
+  {
+   "id": "as5600",
+   "title": "AS5600 magnetic encoder (I2C)",
+   "sketch": "As5600()",
+   "pins": [
+    "sda",
+    "scl"
+   ],
+   "settings": [],
+   "pin_roles": [
+    {
+     "role": "sda",
+     "title": "I2C SDA",
+     "direction": "in",
+     "required": false,
+     "fixed": 21,
+     "bus": "i2c",
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "scl",
+     "title": "I2C SCL",
+     "direction": "out",
+     "required": false,
+     "fixed": 22,
+     "bus": "i2c",
+     "driver_pin": null,
+     "kind": null
+    }
+   ]
+  },
+  {
+   "id": "commanded",
+   "title": "None (the servo's commanded angle)",
+   "sketch": null,
+   "pins": [],
+   "settings": [],
+   "pin_roles": []
+  }
+ ],
+ "architectures": [
+  {
+   "id": "can",
+   "title": "CAN motor driver",
+   "chain": [
+    "MCU",
+    "CAN transceiver",
+    "CAN bus",
+    "Driver",
+    "Motor"
+   ],
+   "blurb": "The board sends targets over CAN; a smart driver (ODrive / MKS ODrive Mini) runs the motor and reads its encoder.",
+   "motor": "driver"
+  },
+  {
+   "id": "mcu_driver",
+   "title": "Driver on the board's pins",
+   "chain": [
+    "MCU",
+    "GPIO / PWM",
+    "Driver",
+    "Motor"
+   ],
+   "blurb": "The board's pins drive a motor driver (step/dir, H-bridge). The board reads the encoder and runs the position loop.",
+   "motor": "driver"
+  },
+  {
+   "id": "direct",
+   "title": "Direct (motor module)",
+   "chain": [
+    "MCU",
+    "Signal",
+    "Motor module"
+   ],
+   "blurb": "Only for motors with their driver built in, such as RC servos: the board sends a signal, a separate supply powers the motor.",
+   "motor": "module"
+  },
+  {
+   "id": "encoder_only",
+   "title": "Encoder only",
+   "chain": [
+    "Encoder",
+    "MCU"
+   ],
+   "blurb": "No motor: the joint is only measured.",
+   "motor": "none"
+  }
+ ],
+ "motor_kinds": [
+  {
+   "id": "bldc",
+   "title": "BLDC",
+   "blurb": "Brushless, 3 phases: needs a FOC driver",
+   "needs_driver": true
+  },
+  {
+   "id": "stepper",
+   "title": "Stepper",
+   "blurb": "Bipolar, 2 coils: needs a step/dir driver",
+   "needs_driver": true
+  },
+  {
+   "id": "dc",
+   "title": "Brushed DC",
+   "blurb": "Needs an H-bridge, and an encoder for position",
+   "needs_driver": true
+  },
+  {
+   "id": "rc_servo",
+   "title": "RC servo",
+   "blurb": "Driver and position loop inside: a signal only",
+   "needs_driver": false
+  }
+ ],
+ "models": [
+  {
+   "id": "odrive",
+   "title": "ODrive v3.x / MKS ODrive Mini (CAN)",
+   "vendor": "ODrive Robotics / Makerbase",
+   "architecture": "can",
+   "motor_kind": "bldc",
+   "firmware": "odrive_can",
+   "planned": null,
+   "default": true,
+   "logic": null,
+   "motor_supply": {
+    "pin": "DC+",
+    "min": null,
+    "max": null,
+    "note": "The range depends on the board version (an ODrive v3.6 comes in 24 V and 56 V versions): check its documentation."
+   },
+   "signals": [],
+   "outputs": [
+    "Phase A",
+    "Phase B",
+    "Phase C"
+   ],
+   "tie_offs": [],
+   "motor_feedback": {
+    "abz": {
+     "title": "Incremental encoder A/B/Z",
+     "pins": [
+      "A",
+      "B",
+      "Z",
+      "5V",
+      "GND"
+     ]
+    },
+    "spi": {
+     "title": "SPI absolute encoder",
+     "pins": [
+      "SCK",
+      "MISO",
+      "MOSI",
+      "CS",
+      "3V3",
+      "GND"
+     ]
+    },
+    "hall": {
+     "title": "Hall sensors",
+     "pins": [
+      "Hall A",
+      "Hall B",
+      "Hall C",
+      "5V",
+      "GND"
+     ]
+    }
+   },
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "Set up the motor, its encoder and the CAN node id on the ODrive itself (odrivetool, firmware 0.5.x); the board only talks to it over CAN.",
+    "Put 120 \u03a9 across CANH and CANL at both ends of the bus."
+   ],
+   "source": "https://docs.odriverobotics.com/v/0.5.6/can-protocol.html",
+   "verified": "CAN interface (firmware 0.5.x)"
+  },
+  {
+   "id": "a4988",
+   "title": "Pololu A4988 carrier",
+   "vendor": "Pololu (Allegro A4988)",
+   "architecture": "mcu_driver",
+   "motor_kind": "stepper",
+   "firmware": "step_dir",
+   "planned": null,
+   "default": false,
+   "logic": {
+    "pin": "VDD",
+    "min": 3.0,
+    "max": 5.5,
+    "note": null,
+    "from_mcu": true,
+    "input_high_min": null
+   },
+   "motor_supply": {
+    "pin": "VMOT",
+    "min": 8.0,
+    "max": 35.0,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "step",
+     "title": "STEP",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "STEP",
+     "kind": "pwm"
+    },
+    {
+     "role": "dir",
+     "title": "DIR",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "DIR",
+     "kind": "digital"
+    },
+    {
+     "role": "en",
+     "title": "EN (active low)",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "EN",
+     "kind": "digital"
+    }
+   ],
+   "outputs": [
+    "1A",
+    "1B",
+    "2A",
+    "2B"
+   ],
+   "tie_offs": [
+    {
+     "pin": "RST and SLP",
+     "to": "connect them together (RESET floats otherwise)"
+    },
+    {
+     "pin": "MS1 to MS3",
+     "to": "VDD or GND to choose the microstepping"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "Set the current limit (VREF) before you connect the motor.",
+    "Put a 100 \u00b5F capacitor across VMOT and GND, close to the board."
+   ],
+   "source": "https://www.pololu.com/product/1182",
+   "verified": "logic and motor supply ranges, EN polarity"
+  },
+  {
+   "id": "drv8825",
+   "title": "Pololu DRV8825 carrier",
+   "vendor": "Pololu (TI DRV8825)",
+   "architecture": "mcu_driver",
+   "motor_kind": "stepper",
+   "firmware": "step_dir",
+   "planned": null,
+   "default": false,
+   "logic": {
+    "pin": null,
+    "min": null,
+    "max": null,
+    "note": "No logic supply pin (an internal regulator); 3.3 V and 5 V inputs work.",
+    "from_mcu": false,
+    "input_high_min": null
+   },
+   "motor_supply": {
+    "pin": "VMOT",
+    "min": 8.2,
+    "max": 45.0,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "step",
+     "title": "STEP",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "STEP",
+     "kind": "pwm"
+    },
+    {
+     "role": "dir",
+     "title": "DIR",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "DIR",
+     "kind": "digital"
+    },
+    {
+     "role": "en",
+     "title": "ENBL (active low)",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "ENBL",
+     "kind": "digital"
+    }
+   ],
+   "outputs": [
+    "A1",
+    "A2",
+    "B1",
+    "B2"
+   ],
+   "tie_offs": [
+    {
+     "pin": "RST and SLP",
+     "to": "pull them up (connect together) so the driver is awake"
+    },
+    {
+     "pin": "M0 to M2",
+     "to": "choose the microstepping"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "Set the current limit (VREF) before you connect the motor.",
+    "Put a 100 \u00b5F capacitor across VMOT and GND, close to the board."
+   ],
+   "source": "https://www.pololu.com/product/2133",
+   "verified": "motor supply range, EN polarity, 3.3 V inputs"
+  },
+  {
+   "id": "tmc2209",
+   "title": "BIGTREETECH TMC2209 V1.3 (step/dir)",
+   "vendor": "BIGTREETECH (Trinamic TMC2209)",
+   "architecture": "mcu_driver",
+   "motor_kind": "stepper",
+   "firmware": "step_dir",
+   "planned": null,
+   "default": false,
+   "logic": {
+    "pin": "VIO",
+    "min": 3.0,
+    "max": 5.0,
+    "note": null,
+    "from_mcu": true,
+    "input_high_min": null
+   },
+   "motor_supply": {
+    "pin": "VM",
+    "min": 5.5,
+    "max": 28.0,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "step",
+     "title": "STEP",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "STEP",
+     "kind": "pwm"
+    },
+    {
+     "role": "dir",
+     "title": "DIR",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "DIR",
+     "kind": "digital"
+    },
+    {
+     "role": "en",
+     "title": "EN (active low)",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "EN",
+     "kind": "digital"
+    }
+   ],
+   "outputs": [
+    "A1",
+    "A2",
+    "B1",
+    "B2"
+   ],
+   "tie_offs": [
+    {
+     "pin": "MS1 and MS2",
+     "to": "choose the microstepping (the UART isn't used)"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "Used in step/dir mode; the UART and DIAG pins aren't used.",
+    "Check the coil terminal names on your module's silkscreen."
+   ],
+   "source": "BIGTREETECH TMC2209 V1.3 user manual",
+   "verified": "logic and motor supply ranges, EN polarity"
+  },
+  {
+   "id": "step_dir_generic",
+   "title": "Step/dir stepper driver (generic)",
+   "vendor": "any step/dir driver",
+   "architecture": "mcu_driver",
+   "motor_kind": "stepper",
+   "firmware": "step_dir",
+   "planned": null,
+   "default": true,
+   "logic": null,
+   "motor_supply": null,
+   "signals": [
+    {
+     "role": "step",
+     "title": "STEP",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "dir",
+     "title": "DIR",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "en",
+     "title": "EN",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    }
+   ],
+   "outputs": [
+    "Coil A+",
+    "Coil A-",
+    "Coil B+",
+    "Coil B-"
+   ],
+   "tie_offs": [],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "A generic entry (what a profile without a driver model means). Pick your exact driver to get its voltages checked."
+   ],
+   "source": null,
+   "verified": false
+  },
+  {
+   "id": "tb6612fng",
+   "title": "TB6612FNG carrier (channel A)",
+   "vendor": "Pololu / SparkFun (Toshiba TB6612FNG)",
+   "architecture": "mcu_driver",
+   "motor_kind": "dc",
+   "firmware": "pwm_hbridge",
+   "planned": null,
+   "default": false,
+   "logic": {
+    "pin": "VCC",
+    "min": 2.7,
+    "max": 5.5,
+    "note": null,
+    "from_mcu": true,
+    "input_high_min": null
+   },
+   "motor_supply": {
+    "pin": "VM",
+    "min": 4.5,
+    "max": 13.5,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "in1",
+     "title": "AIN1 (PWM forward)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "AIN1",
+     "kind": "pwm"
+    },
+    {
+     "role": "in2",
+     "title": "AIN2 (PWM reverse)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "AIN2",
+     "kind": "pwm"
+    }
+   ],
+   "outputs": [
+    "AO1",
+    "AO2"
+   ],
+   "tie_offs": [
+    {
+     "pin": "PWMA",
+     "to": "VCC (full on; the speed PWM is on AIN1 and AIN2)"
+    },
+    {
+     "pin": "STBY",
+     "to": "VCC (driver on)"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": 20000,
+   "notes": [
+    "Driven in IN1/IN2 mode: the PWM goes on AIN1 or AIN2, PWMA is held high."
+   ],
+   "source": "https://www.pololu.com/product/713",
+   "verified": "logic and motor supply ranges, STBY polarity"
+  },
+  {
+   "id": "drv8871",
+   "title": "Adafruit DRV8871 breakout",
+   "vendor": "Adafruit (TI DRV8871)",
+   "architecture": "mcu_driver",
+   "motor_kind": "dc",
+   "firmware": "pwm_hbridge",
+   "planned": null,
+   "default": false,
+   "logic": {
+    "pin": null,
+    "min": null,
+    "max": null,
+    "note": "No logic supply pin; its inputs take 1.8 V to 5.5 V logic.",
+    "from_mcu": false,
+    "input_high_min": null
+   },
+   "motor_supply": {
+    "pin": "Power +",
+    "min": 6.5,
+    "max": 45.0,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "in1",
+     "title": "IN1 (PWM forward)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN1",
+     "kind": "pwm"
+    },
+    {
+     "role": "in2",
+     "title": "IN2 (PWM reverse)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN2",
+     "kind": "pwm"
+    }
+   ],
+   "outputs": [
+    "Motor +",
+    "Motor -"
+   ],
+   "tie_offs": [],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": 20000,
+   "notes": [
+    "The current limit is set by the resistor on the breakout."
+   ],
+   "source": "https://www.adafruit.com/product/3190",
+   "verified": "logic inputs, motor supply range"
+  },
+  {
+   "id": "md10c",
+   "title": "Cytron MD10C (Rev 3)",
+   "vendor": "Cytron",
+   "architecture": "mcu_driver",
+   "motor_kind": "dc",
+   "firmware": "pwm_hbridge",
+   "planned": null,
+   "default": false,
+   "logic": {
+    "pin": null,
+    "min": null,
+    "max": null,
+    "note": "Its inputs take 3.3 V and 5 V logic.",
+    "from_mcu": false,
+    "input_high_min": null
+   },
+   "motor_supply": {
+    "pin": "Power +",
+    "min": 5.0,
+    "max": 30.0,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "pwm",
+     "title": "PWM (speed)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "PWM",
+     "kind": "pwm"
+    },
+    {
+     "role": "dir",
+     "title": "DIR (direction)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "DIR",
+     "kind": "digital"
+    }
+   ],
+   "outputs": [
+    "Motor A",
+    "Motor B"
+   ],
+   "tie_offs": [],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "Sign-magnitude drive, PWM + DIR."
+   ],
+   "source": "https://www.cytron.io/p-10amp-5v-30v-dc-motor-driver",
+   "verified": "motor supply range, 3.3 V logic"
+  },
+  {
+   "id": "l298n",
+   "title": "L298N dual H-bridge module (channel A)",
+   "vendor": "generic module (ST L298)",
+   "architecture": "mcu_driver",
+   "motor_kind": "dc",
+   "firmware": "pwm_hbridge",
+   "planned": null,
+   "default": false,
+   "logic": {
+    "pin": "+5V",
+    "min": 4.5,
+    "max": 7.0,
+    "note": null,
+    "from_mcu": false,
+    "input_high_min": 2.3
+   },
+   "motor_supply": {
+    "pin": "+12V (VS)",
+    "min": null,
+    "max": 46.0,
+    "note": "The chip's VS maximum; the module's own limit depends on its 5 V regulator jumper. Check your board."
+   },
+   "signals": [
+    {
+     "role": "in1",
+     "title": "IN1 (PWM forward)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN1",
+     "kind": "pwm"
+    },
+    {
+     "role": "in2",
+     "title": "IN2 (PWM reverse)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN2",
+     "kind": "pwm"
+    }
+   ],
+   "outputs": [
+    "OUT1",
+    "OUT2"
+   ],
+   "tie_offs": [
+    {
+     "pin": "ENA",
+     "to": "keep the jumper on (channel on; the PWM goes on IN1 and IN2)"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": 20000,
+   "notes": [
+    "The L298 is a bipolar bridge that loses about 2 V or more; a TB6612FNG or DRV8871 suits small motors better."
+   ],
+   "source": "https://www.st.com/resource/en/datasheet/l298.pdf",
+   "verified": "input-high threshold, VS maximum (the chip)"
+  },
+  {
+   "id": "bts7960",
+   "title": "BTS7960 \"IBT-2\" 43 A module",
+   "vendor": "generic module (Infineon BTS7960)",
+   "architecture": "mcu_driver",
+   "motor_kind": "dc",
+   "firmware": "pwm_hbridge",
+   "planned": null,
+   "default": false,
+   "logic": {
+    "pin": "VCC",
+    "min": 4.5,
+    "max": 5.5,
+    "note": "VCC 5 V; its 74HC244 buffer needs at least 3.5 V for a logic high.",
+    "from_mcu": false,
+    "input_high_min": 3.5
+   },
+   "motor_supply": {
+    "pin": "B+",
+    "min": 6.0,
+    "max": 27.0,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "in1",
+     "title": "RPWM (PWM forward)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "RPWM",
+     "kind": "pwm"
+    },
+    {
+     "role": "in2",
+     "title": "LPWM (PWM reverse)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "LPWM",
+     "kind": "pwm"
+    }
+   ],
+   "outputs": [
+    "M+",
+    "M-"
+   ],
+   "tie_offs": [
+    {
+     "pin": "R_EN and L_EN",
+     "to": "VCC (5 V): both halves on"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": 20000,
+   "notes": [
+    "A 3.3 V board's signals are below the buffer's 3.5 V input-high level: fit a 3.3 V to 5 V level shifter (e.g. 74AHCT125)."
+   ],
+   "source": "https://mechanics.ju.se/Mechatronics/BTS7960.html",
+   "verified": "logic buffer and level, motor supply range"
+  },
+  {
+   "id": "hbridge_generic",
+   "title": "H-bridge, PWM + DIR (generic)",
+   "vendor": "any PWM/DIR H-bridge",
+   "architecture": "mcu_driver",
+   "motor_kind": "dc",
+   "firmware": "pwm_hbridge",
+   "planned": null,
+   "default": true,
+   "logic": null,
+   "motor_supply": null,
+   "signals": [
+    {
+     "role": "pwm",
+     "title": "PWM",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "dir",
+     "title": "DIR (or IN1)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "in2",
+     "title": "IN2",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    },
+    {
+     "role": "en",
+     "title": "EN / STBY",
+     "direction": "out",
+     "required": false,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": null,
+     "kind": null
+    }
+   ],
+   "outputs": [
+    "Motor +",
+    "Motor -"
+   ],
+   "tie_offs": [],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "A generic entry (what a profile without a driver model means). Pick your exact driver to get its voltages checked."
+   ],
+   "source": null,
+   "verified": false
+  },
+  {
+   "id": "hbridge_in_in_generic",
+   "title": "H-bridge, IN1 + IN2 dual PWM (generic)",
+   "vendor": "any IN/IN H-bridge",
+   "architecture": "mcu_driver",
+   "motor_kind": "dc",
+   "firmware": "pwm_hbridge",
+   "planned": null,
+   "default": false,
+   "logic": null,
+   "motor_supply": null,
+   "signals": [
+    {
+     "role": "in1",
+     "title": "IN1 (PWM forward)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN1",
+     "kind": "pwm"
+    },
+    {
+     "role": "in2",
+     "title": "IN2 (PWM reverse)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN2",
+     "kind": "pwm"
+    }
+   ],
+   "outputs": [
+    "Motor +",
+    "Motor -"
+   ],
+   "tie_offs": [],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": 20000,
+   "notes": [
+    "A generic entry. Pick your exact driver to get its voltages checked."
+   ],
+   "source": null,
+   "verified": false
+  },
+  {
+   "id": "simplefoc_mini",
+   "title": "SimpleFOC Mini (DRV8313)",
+   "vendor": "SimpleFOC",
+   "architecture": "mcu_driver",
+   "motor_kind": "bldc",
+   "firmware": null,
+   "planned": "Field-oriented control on the board isn't in the firmware yet: you can plan and wire this joint here, but not save it or make its sketch. Run a BLDC on an ODrive (CAN) today.",
+   "default": false,
+   "logic": {
+    "pin": null,
+    "min": null,
+    "max": null,
+    "note": "3.3 V logic (the board has a 3.3 V output).",
+    "from_mcu": false,
+    "input_high_min": null
+   },
+   "motor_supply": {
+    "pin": "VIN",
+    "min": null,
+    "max": null,
+    "note": "See the SimpleFOC Mini page for the supply range of your board revision."
+   },
+   "signals": [
+    {
+     "role": "in1",
+     "title": "IN1 (phase A PWM)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN1",
+     "kind": "pwm"
+    },
+    {
+     "role": "in2",
+     "title": "IN2 (phase B PWM)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN2",
+     "kind": "pwm"
+    },
+    {
+     "role": "in3",
+     "title": "IN3 (phase C PWM)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "IN3",
+     "kind": "pwm"
+    },
+    {
+     "role": "en",
+     "title": "EN",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "EN",
+     "kind": "digital"
+    }
+   ],
+   "outputs": [
+    "M1 (A)",
+    "M2 (B)",
+    "M3 (C)"
+   ],
+   "tie_offs": [
+    {
+     "pin": "nRT and nSLP",
+     "to": "high (driver awake); see the SimpleFOC docs"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [],
+   "source": "https://docs.simplefoc.com/simplefocmini",
+   "verified": "pinout"
+  },
+  {
+   "id": "servo_sg90",
+   "title": "TowerPro SG90 micro servo",
+   "vendor": "TowerPro",
+   "architecture": "direct",
+   "motor_kind": "rc_servo",
+   "firmware": "rc_servo",
+   "planned": null,
+   "default": false,
+   "logic": null,
+   "motor_supply": {
+    "pin": "V+ (red)",
+    "min": 4.8,
+    "max": 6.0,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "signal",
+     "title": "Signal (50 Hz pulse)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "Signal (orange)",
+     "kind": "pwm"
+    }
+   ],
+   "outputs": [],
+   "tie_offs": [
+    {
+     "pin": "GND (brown)",
+     "to": "the board's GND (a common ground)"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": {
+    "min_us": 500,
+    "max_us": 2400,
+    "range_deg": 180.0
+   },
+   "pwm_hz": null,
+   "notes": [
+    "Power it from its own 5 V to 6 V supply, never from the board's 3.3 V or 5 V pins.",
+    "The datasheet doesn't specify a 3.3 V signal; most servos take it. Use a level shifter if it jitters."
+   ],
+   "source": "https://servodatabase.com/servo/towerpro/sg90",
+   "verified": "supply range, 20 ms period, pulse range"
+  },
+  {
+   "id": "servo_mg996r",
+   "title": "TowerPro MG996R servo",
+   "vendor": "TowerPro",
+   "architecture": "direct",
+   "motor_kind": "rc_servo",
+   "firmware": "rc_servo",
+   "planned": null,
+   "default": false,
+   "logic": null,
+   "motor_supply": {
+    "pin": "V+ (red)",
+    "min": 4.8,
+    "max": 6.6,
+    "note": null
+   },
+   "signals": [
+    {
+     "role": "signal",
+     "title": "Signal (50 Hz pulse)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "Signal (orange)",
+     "kind": "pwm"
+    }
+   ],
+   "outputs": [],
+   "tie_offs": [
+    {
+     "pin": "GND (brown)",
+     "to": "the board's GND (a common ground)"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": {
+    "min_us": 500,
+    "max_us": 2400,
+    "range_deg": 180.0
+   },
+   "pwm_hz": null,
+   "notes": [
+    "It stalls at over 1 A: use a supply rated for that, not the board.",
+    "The datasheet doesn't specify a 3.3 V signal; most servos take it. Use a level shifter if it jitters."
+   ],
+   "source": "https://towerpro.com.tw/product/mg996r/",
+   "verified": "supply range, 20 ms period, pulse range"
+  },
+  {
+   "id": "servo_generic",
+   "title": "RC servo (generic)",
+   "vendor": "any 3-wire hobby servo",
+   "architecture": "direct",
+   "motor_kind": "rc_servo",
+   "firmware": "rc_servo",
+   "planned": null,
+   "default": true,
+   "logic": null,
+   "motor_supply": null,
+   "signals": [
+    {
+     "role": "signal",
+     "title": "Signal (50 Hz pulse)",
+     "direction": "out",
+     "required": true,
+     "fixed": null,
+     "bus": null,
+     "driver_pin": "Signal",
+     "kind": "pwm"
+    }
+   ],
+   "outputs": [],
+   "tie_offs": [
+    {
+     "pin": "GND",
+     "to": "the board's GND (a common ground)"
+    }
+   ],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "Take the supply range and pulse limits from your servo's datasheet, and power it from its own supply."
+   ],
+   "source": null,
+   "verified": false
+  },
+  {
+   "id": "encoder_only",
+   "title": "No motor (encoder only)",
+   "vendor": "",
+   "architecture": "encoder_only",
+   "motor_kind": null,
+   "firmware": "encoder_only",
+   "planned": null,
+   "default": true,
+   "logic": null,
+   "motor_supply": null,
+   "signals": [],
+   "outputs": [],
+   "tie_offs": [],
+   "motor_feedback": {},
+   "servo": null,
+   "pwm_hz": null,
+   "notes": [
+    "The joint is only measured; it never moves."
+   ],
+   "source": null,
+   "verified": false
+  }
+ ],
+ "pairs": [
+  {
+   "architecture": "can",
+   "motor_kind": "bldc",
+   "reason": null
+  },
+  {
+   "architecture": "can",
+   "motor_kind": "stepper",
+   "reason": "The catalog has no CAN motor driver for Stepper motors yet (docs/ADDING_HARDWARE.md says how to add one)."
+  },
+  {
+   "architecture": "can",
+   "motor_kind": "dc",
+   "reason": "The catalog has no CAN motor driver for Brushed DC motors yet (docs/ADDING_HARDWARE.md says how to add one)."
+  },
+  {
+   "architecture": "can",
+   "motor_kind": "rc_servo",
+   "reason": "An RC servo has its driver built in: choose Direct (motor module)."
+  },
+  {
+   "architecture": "mcu_driver",
+   "motor_kind": "bldc",
+   "reason": null
+  },
+  {
+   "architecture": "mcu_driver",
+   "motor_kind": "stepper",
+   "reason": null
+  },
+  {
+   "architecture": "mcu_driver",
+   "motor_kind": "dc",
+   "reason": null
+  },
+  {
+   "architecture": "mcu_driver",
+   "motor_kind": "rc_servo",
+   "reason": "An RC servo has its driver built in: choose Direct (motor module)."
+  },
+  {
+   "architecture": "direct",
+   "motor_kind": "bldc",
+   "reason": "BLDC motors can't be wired straight to the board's pins: they give a few milliamps of logic signal, not motor current. Use a driver."
+  },
+  {
+   "architecture": "direct",
+   "motor_kind": "stepper",
+   "reason": "Stepper motors can't be wired straight to the board's pins: they give a few milliamps of logic signal, not motor current. Use a driver."
+  },
+  {
+   "architecture": "direct",
+   "motor_kind": "dc",
+   "reason": "Brushed DC motors can't be wired straight to the board's pins: they give a few milliamps of logic signal, not motor current. Use a driver."
+  },
+  {
+   "architecture": "direct",
+   "motor_kind": "rc_servo",
+   "reason": null
+  },
+  {
+   "architecture": "encoder_only",
+   "motor_kind": "bldc",
+   "reason": "An encoder-only joint has no motor."
+  },
+  {
+   "architecture": "encoder_only",
+   "motor_kind": "stepper",
+   "reason": "An encoder-only joint has no motor."
+  },
+  {
+   "architecture": "encoder_only",
+   "motor_kind": "dc",
+   "reason": "An encoder-only joint has no motor."
+  },
+  {
+   "architecture": "encoder_only",
+   "motor_kind": "rc_servo",
+   "reason": "An encoder-only joint has no motor."
+  }
+ ]
+}

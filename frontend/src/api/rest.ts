@@ -9,6 +9,7 @@
 import type {
   BuilderCatalogJson,
   BuilderPartsResult,
+  CatalogBoardJson,
   DraftStatsJson,
   EditorDraft,
   EditorPreview,
@@ -16,6 +17,7 @@ import type {
   HardwareCatalogJson,
   OpenedDraft,
   PinProblem,
+  PinRoleJson,
   SavedDraftJson,
   SavedProfileJson,
   SketchJson,
@@ -105,9 +107,18 @@ export async function deleteRobot(name: string): Promise<void> {
   await send('DELETE', robot(name));
 }
 
-/** A URDF file as a draft, with a warning for each element that didn't carry over. P6-T6. */
-export async function importUrdf(urdf: string): Promise<UrdfImportResult> {
-  return json<UrdfImportResult>('POST', '/api/editor/urdf/import', { urdf });
+/**
+ * A URDF file as a draft, with a warning for each element that didn't carry
+ * over. P6-T6. Phase 7 (ADR-0021): `meshes` are the STL, OBJ or GLB files it
+ * names, base64 by file name; the backend converts them to GLB in the user
+ * folder and lists them in the reply's `meshes`.
+ */
+export async function importUrdf(urdf: string, meshes: Record<string, string> = {}): Promise<UrdfImportResult & { meshes?: string[] }> {
+  return json<UrdfImportResult & { meshes?: string[] }>(
+    'POST',
+    '/api/editor/urdf/import',
+    Object.keys(meshes).length ? { urdf, meshes } : { urdf },
+  );
 }
 
 /** Where robot `name` downloads as URDF (a link's `href`). P6-T6. */
@@ -138,9 +149,112 @@ export function meshUrl(name: string, path: string): string {
   return `/api/robots/${encodeURIComponent(name)}/meshes/${parts}`;
 }
 
-/** The boards, drivers and encoders the hardware setup offers. P6-T9. */
-export async function fetchHardwareCatalog(): Promise<HardwareCatalogJson> {
-  return json<HardwareCatalogJson>('GET', '/api/editor/hardware/catalog');
+// ---------------------------------------------------------------------------
+// Hardware setup v2 (Phase 7, area E): the catalog's driver models and the
+// wiring diagram. Mirrors backend/.../hardware/catalog.py (`to_json`) and
+// hardware/wiring.py; extra fields on top of `messages.ts`'s Phase 6 types.
+
+/** How the board reaches the motor: `motor` none (encoder only), a module (RC servo) or a separate driver. */
+export interface ArchitectureJson {
+  id: string;
+  title: string;
+  chain: string[];
+  blurb: string;
+  motor: 'none' | 'module' | 'driver';
+}
+
+export interface MotorKindJson {
+  id: string;
+  title: string;
+  blurb: string;
+  needs_driver: boolean;
+}
+
+/** A voltage range, V; null: not given (`note` says where to look). */
+export interface VoltsJson {
+  pin: string | null;
+  min: number | null;
+  max: number | null;
+  note: string | null;
+}
+
+export interface LogicJson extends VoltsJson {
+  /** The board's 3.3 V may power it. */
+  from_mcu: boolean;
+  /** The lowest voltage its inputs read as high (a 5 V-logic driver needs a level shifter). */
+  input_high_min: number | null;
+}
+
+/** A pin the board drives for a driver model, with the driver's name for it. */
+export interface SignalJson extends PinRoleJson {
+  bus?: string | null;
+  driver_pin?: string | null;
+  kind?: 'pwm' | 'digital' | null;
+}
+
+/** A driver board, servo, or "no motor": the profile's `driver_model`. */
+export interface DriverModelJson {
+  id: string;
+  title: string;
+  vendor: string;
+  architecture: string;
+  motor_kind: string | null;
+  /** The firmware driver (`drivers[].id`) that runs it; null: planned (`planned` says why). */
+  firmware: string | null;
+  planned: string | null;
+  /** The model a channel without `driver_model` means (its firmware driver's generic entry). */
+  default: boolean;
+  logic: LogicJson | null;
+  motor_supply: VoltsJson | null;
+  signals: SignalJson[];
+  outputs: string[];
+  tie_offs: { pin: string; to: string }[];
+  motor_feedback: Record<string, { title: string; pins: string[] }>;
+  servo: { min_us: number; max_us: number; range_deg: number } | null;
+  pwm_hz: number | null;
+  notes: string[];
+  source: string | null;
+  /** What was checked against the source; false: nothing (a generic entry). */
+  verified: string | false;
+}
+
+/** One architecture × motor kind: `reason` is why it is blocked, or null. */
+export interface PairJson {
+  architecture: string;
+  motor_kind: string;
+  reason: string | null;
+}
+
+/** The Phase 7 catalog: Phase 6's, plus architectures, motor kinds, driver models and their table. */
+export type HardwareCatalogV2Json = Omit<HardwareCatalogJson, 'boards'> & {
+  boards: (CatalogBoardJson & { logic_v?: number })[];
+  architectures?: ArchitectureJson[];
+  motor_kinds?: MotorKindJson[];
+  models?: DriverModelJson[];
+  pairs?: PairJson[];
+};
+
+/** A box of the wiring diagram; `col`/`row` place it (the board is column 0, supplies row -1, encoders row 1). */
+export interface WiringNodeJson {
+  id: string;
+  kind: string;
+  label: string;
+  pins: string[];
+  col: number;
+  row: number;
+  note: string | null;
+}
+
+/** `POST /api/editor/hardware/wiring`: one channel's wiring (`from`/`to` are `"<node id>:<pin>"`). */
+export interface WiringV2Json extends Omit<WiringJson, 'nodes'> {
+  title: string;
+  architecture: string | null;
+  nodes: WiringNodeJson[];
+}
+
+/** The boards, drivers, encoders and (Phase 7) driver models the hardware setup offers. P6-T9. */
+export async function fetchHardwareCatalog(): Promise<HardwareCatalogV2Json> {
+  return json<HardwareCatalogV2Json>('GET', '/api/editor/hardware/catalog');
 }
 
 /** The pin problems of a profile (`[]`: none). P6-T9. */
@@ -195,7 +309,7 @@ export async function draftStats(draft: EditorDraft): Promise<DraftStatsJson> {
   return json<DraftStatsJson>('POST', '/api/editor/stats', { robot: draft });
 }
 
-/** One channel's wiring diagram as data. P7-T16. */
-export async function fetchWiring(profile: ProfileJson, device: string, channel: number): Promise<WiringJson> {
-  return json<WiringJson>('POST', '/api/editor/hardware/wiring', { profile, device, channel });
+/** One channel's wiring diagram as data (Phase 7, area E). */
+export async function fetchWiring(profile: ProfileJson, device: string, channel: number): Promise<WiringV2Json> {
+  return json<WiringV2Json>('POST', '/api/editor/hardware/wiring', { profile, device, channel });
 }

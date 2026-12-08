@@ -20,3 +20,30 @@ encoders:
       - {role: enc_b, title: encoder B, direction: in, required: true}
     settings:
       - {name: cpr, title: Counts per turn (4 × lines), min: 1, max: 10000000, required: true}
+
+  # Phase 7: absolute encoders (as a motor encoder, or a joint encoder:
+  # encoder2, ADR-0025) and the RC servo's commanded position (ADR-0026).
+  # bus: pins on one bus (spi, i2c) may be shared by several parts.
+  - id: as5047_spi
+    title: AS5047 magnetic encoder (SPI)
+    sketch: As5047(cs)
+    pins:
+      - {role: cs, title: encoder CS, direction: out, required: true}
+      - {role: sck, title: SPI SCK, direction: out, fixed: 18, bus: spi}
+      - {role: miso, title: SPI MISO, direction: in, fixed: 19, bus: spi}
+      - {role: mosi, title: SPI MOSI, direction: out, fixed: 23, bus: spi}
+    settings:
+      - {name: cpr, title: Counts per turn, min: 1, max: 16384}
+
+  - id: as5600
+    title: AS5600 magnetic encoder (I2C)
+    sketch: As5600()
+    pins:
+      - {role: sda, title: I2C SDA, direction: in, fixed: 21, bus: i2c}
+      - {role: scl, title: I2C SCL, direction: out, fixed: 22, bus: i2c}
+    settings: []
+
+  - id: commanded
+    title: None (the servo's commanded angle)
+    pins: []
+    settings: []

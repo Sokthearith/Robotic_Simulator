@@ -2,7 +2,8 @@
 # ODrive axes. The simple Arduino API's CanBus::twai() and CanBus::mcp2515().
 #
 # pins: each role the back end takes; direction out (the board drives it) or
-# in; fixed: the simple API always uses this GPIO (the profile may leave it out).
+# in; fixed: the simple API always uses this GPIO (the profile may leave it out);
+# bus: a shared bus (spi): other parts on the same bus may use the same GPIO.
 
 bitrates: [125000, 250000, 500000, 1000000]
 
@@ -20,9 +21,9 @@ backends:
     title: An MCP2515 SPI CAN module
     pins:
       - {role: cs, title: MCP2515 CS, direction: out, required: true}
-      - {role: sck, title: SPI SCK, direction: out, fixed: 18}
-      - {role: miso, title: SPI MISO, direction: in, fixed: 19}
-      - {role: mosi, title: SPI MOSI, direction: out, fixed: 23}
+      - {role: sck, title: SPI SCK, direction: out, fixed: 18, bus: spi}
+      - {role: miso, title: SPI MISO, direction: in, fixed: 19, bus: spi}
+      - {role: mosi, title: SPI MOSI, direction: out, fixed: 23, bus: spi}
       - {role: int, title: MCP2515 INT, direction: in, required: false}
     crystals_hz: [8000000, 16000000, 20000000]
     warning: >-

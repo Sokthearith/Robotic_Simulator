@@ -10,6 +10,7 @@ flowchart LR
     S -->|POST …/check| P["⚠️ Problems<br/>in plain words"]
     S -->|PUT …/profiles/name| F["💾 Profile<br/>~/.robotic_simulator/profiles"]
     S -->|POST …/sketch| K["📝 Sketch<br/>RoboSim.h, for the board"]
+    S -->|POST …/wiring| W["🔌 Wiring<br/>a diagram per joint"]
 ```
 
 > **Status (Phase 6, [ADR-0019](adr/0019-editor-files-and-hardware-setup.md)).**
@@ -22,6 +23,19 @@ flowchart LR
 > gives a profile and a sketch equal to the golden files.
 > 🟡 On a real board: nobody has flashed a generated sketch yet (agents never
 > flash; the owner's bench test is HT-20 in [HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+>
+> **Phase 7 (area E, setup v2).** ✅ Driver models (`models.yaml`: 16 boards
+> and servos with their datasheet limits, plus generic entries), the
+> architecture × motor table, the supply, level-shifter and servo checks,
+> a sketch per supported model (golden files), the wiring diagram
+> (`POST hardware/wiring`, drawn as SVG per joint) and collapsible panels on
+> the page, with tests. 📋 The SimpleFOC Mini is listed as *planned*: no
+> firmware driver runs it yet, so it blocks saving and the sketch.
+> 🟡 The sketch's `Servo`, `PwmHBridge::inIn`, `As5047`, `As5600`,
+> `.jointEncoder(...)` and `robot.addEncoder(...)` follow the Phase 7 names
+> of the simple API; until the firmware has them all, such a sketch may not
+> build. Owner's bench profiles and sketch: unchanged.
+> How to add a driver: [ADDING_HARDWARE.md](ADDING_HARDWARE.md).
 
 ## Use the setup page
 
@@ -30,11 +44,27 @@ flowchart LR
 2. Open the **Hardware** tab. Fill in the board card: board, link and, for
    CAN, the back end, bit rate, crystal and pins (**Add another board** if
    your robot has more than one).
-3. Fill in a card per joint: board, channel, driver, encoder, CAN node id,
+3. Fill in a card per joint: board and channel, then **architecture**
+   (a CAN drive, a driver on the board's pins, a servo wired straight to
+   the board, or an encoder only), **motor** (greyed out when that
+   architecture can't drive it, with the reason under the list) and
+   **driver**. The driver card shows its logic and supply ranges, its
+   motor terminals and where the numbers come from. Then the motor supply,
+   a level shifter when a 5 V-logic driver meets a 3.3 V board, an RC
+   servo's pulse range, travel and park angle, the firmware driver and
+   encoder (set by the driver; change them only for an unusual setup),
    pins, gear ratio and direction. If a board is connected, the cards offer
    only what its channels report.
-4. Problems show in plain words next to their field. Fix them all.
-5. **Save profile** writes it to `~/.robotic_simulator/profiles/`;
+4. Each joint card ends with its **wiring diagram**: every wire from the
+   board, the supplies and the encoder, coloured by kind (legend below it),
+   a pin you haven't chosen as a dashed red wire, the same wiring as a text
+   list for screen readers, and **Download SVG**. Motor power always comes
+   from a supply, never from the board.
+5. Boards and joints are panels: click a title (or press Enter on it) to
+   close it down to one line, or use **Open all** / **Close all**. The page
+   remembers which were open.
+6. Problems show in plain words next to their field. Fix them all.
+7. **Save profile** writes it to `~/.robotic_simulator/profiles/`;
    **Download sketch** gives you the board's Arduino sketch. Set the
    `FILL IN` values (such as the ODrive current limit) before you upload it.
 
@@ -53,7 +83,17 @@ The rest of this page explains what each field means and how the checks work.
 | CAN node id | `devices[].channels[].motor.node_id` | `2` |
 | Encoder | `devices[].channels[].encoder.type` | `odrive` |
 | Driver and encoder pins | `devices[].board.channels[].pins` | (an ODrive has none) |
+| Driver (Phase 7) | `devices[].channels[].driver_model`, only when it isn't the generic one | `tmc2209` |
+| Motor supply (V) | `devices[].channels[].supply_v` | `24` |
+| Level shifter fitted | `devices[].channels[].level_shifter: true` | (BTS7960 on an ESP32) |
+| The drive's motor encoder | `devices[].channels[].motor_feedback` | `abz` |
+| RC servo pulse range, travel, park | `devices[].channels[].servo` | `{min_us: 500, max_us: 2400, range: 180deg, park: 0deg}` |
 | Gear ratio, direction | `mapping.<joint>` | `gear_ratio: 100` |
+
+A profile that uses none of the Phase 7 fields is still written as
+`hardware-profile/0.1`, byte for byte as before: a channel without
+`driver_model` means its firmware driver's generic entry, which adds no
+checks. One field makes it `hardware-profile/0.2`.
 
 When a board is connected, the setup offers what its `CAPABILITIES` say;
 otherwise it offers the catalog. The **frontend never names a board**: it
@@ -118,8 +158,11 @@ an error.
 
 The catalog is data in
 [`backend/src/robotic_simulator/hardware/catalog/`](../backend/src/robotic_simulator/hardware/catalog/):
-`boards.yaml`, `links.yaml`, `can.yaml`, `drivers.yaml`, `encoders.yaml`. The
-ESP32 boards were ported from the owner's v6 prototype (`hw-catalog.js`).
+`boards.yaml`, `links.yaml`, `can.yaml`, `drivers.yaml`, `encoders.yaml` and
+(Phase 7) `models.yaml`. The ESP32 boards were ported from the owner's v6
+prototype (`hw-catalog.js`), the driver models from v7.4 (`hw-arch.js`). A
+board's `logic_v` (3.3 V unless given; the Mega is 5 V) decides the
+level-shifter check.
 
 | Board (`id`) | Sketch | CAN back ends | Notes |
 |---|---|---|---|
@@ -138,7 +181,44 @@ ESP32 boards were ported from the owner's v6 prototype (`hw-catalog.js`).
 |---|---|---|---|
 | ODrive / MKS ODrive Mini (`odrive_can`) | `odrive_can` + `odrive` | none (the CAN bus) | `node_id` 0–63, required |
 | Step/dir stepper (`step_dir`) | `stepper_open_loop` + `step_count`, or `stepper_closed_loop` + `quadrature` | `step`, `dir`, `en`? (+ `enc_a`, `enc_b`) | `steps_per_rev`, `microsteps`; `cpr` for the encoder |
-| DC motor on an H-bridge (`pwm_hbridge`) | `dc` + `quadrature` | `pwm`, `dir` (IN1), `in2`?, `en`?, `enc_a`, `enc_b` | `cpr`, required |
+| DC motor on an H-bridge (`pwm_hbridge`) | `dc` + `quadrature`, `as5047_spi` or `as5600` | `pwm`, `dir` (IN1), `in2`?, `en`?, or `in1` + `in2` (dual PWM); + the encoder's | `cpr`, required for `quadrature` |
+| RC servo (`rc_servo`) | `rc_servo` + `commanded` | `signal` | the `servo` block |
+| Encoder only (`encoder_only`) | `none` + `quadrature`, `as5047_spi` or `as5600` | the encoder's | — |
+
+The step/dir driver also takes `stepper_closed_loop` with an AS5047 (SPI:
+`cs`, the bus pins shared) or an AS5600 (I²C, shared). A **joint encoder**
+(`encoder2`, on the joint's output) uses the same pins prefixed `joint_`
+(`joint_enc_a`, `joint_cs`).
+
+**Driver models** (`models.yaml`): what the user picks. Each names its
+architecture, motor, the firmware driver that runs it, its logic and motor
+supply ranges, the pins the board drives (with the driver's own names),
+tie-offs, notes, a `source` and what was `verified` against it. Numbers come
+only from the datasheet or the maker's page.
+
+| Driver | Architecture | Motor | Firmware driver | Motor supply |
+|---|---|---|---|---|
+| ODrive v3.x / MKS ODrive Mini (`odrive`) | CAN | BLDC | `odrive_can` | see the drive's docs |
+| Pololu A4988 (`a4988`) | on the board's pins | stepper | `step_dir` | 8–35 V |
+| Pololu DRV8825 (`drv8825`) | on the board's pins | stepper | `step_dir` | 8.2–45 V |
+| BTT TMC2209 V1.3 (`tmc2209`) | on the board's pins | stepper | `step_dir` | 5.5–28 V |
+| TB6612FNG, channel A (`tb6612fng`) | on the board's pins | DC | `pwm_hbridge` (IN1/IN2) | 4.5–13.5 V |
+| Adafruit DRV8871 (`drv8871`) | on the board's pins | DC | `pwm_hbridge` (IN1/IN2) | 6.5–45 V |
+| Cytron MD10C (`md10c`) | on the board's pins | DC | `pwm_hbridge` (PWM/DIR) | 5–30 V |
+| L298N, channel A (`l298n`) | on the board's pins | DC | `pwm_hbridge` | up to 46 V |
+| BTS7960 "IBT-2" (`bts7960`) | on the board's pins | DC | `pwm_hbridge` (RPWM/LPWM) | 6–27 V; 5 V logic: level shifter |
+| SimpleFOC Mini (`simplefoc_mini`) | on the board's pins | BLDC | 📋 planned | — |
+| TowerPro SG90 (`servo_sg90`) | direct | RC servo | `rc_servo` | 4.8–6 V |
+| TowerPro MG996R (`servo_mg996r`) | direct | RC servo | `rc_servo` | 4.8–6.6 V |
+
+Plus the generic entries, one per firmware driver (`step_dir_generic`,
+`hbridge_generic`, `hbridge_in_in_generic`, `servo_generic`, `encoder_only`;
+the ODrive is its own driver's): no numbers, so no supply checks. The
+**architecture × motor table** (`pairs` in the catalog) blocks what can't
+work, with the reason: a stepper, DC or BLDC motor straight on the board's
+pins ("they give a few milliamps of logic signal, not motor current"), an RC
+servo behind a separate driver ("it has its driver built in"), a motor on an
+encoder-only joint. A pair the catalog simply has no driver for yet says so.
 
 ---
 
@@ -162,6 +242,17 @@ there is one, and a `message` in plain words.
 | A strapping pin | ⚠️ warning | `EN: GPIO 12 is a strapping pin (it sets the flash voltage); …` |
 | A 5 V signal into a 3.3 V pin (MCP2515 MISO, TJA1050 RX) | ⚠️ warning | `Most MCP2515 modules run at 5 V, so their SO (MISO) line puts out 5 V: …` |
 | Something skipped (STM32 pins, a CAN bus nobody uses) | ℹ️ info | `pins on the STM32 Nucleo-F446RE aren't checked yet: …` |
+| The driver model exists and runs on the channel's firmware driver | ❌ error | `… the Pololu A4988 carrier runs on step_dir, not pwm_hbridge` |
+| A planned driver | ❌ error | `channel 0 (shoulder): the SimpleFOC Mini (DRV8313) is planned only. …` |
+| The supply is inside the driver's range | ❌ error | `channel 0 (shoulder): 60 V is above the BIGTREETECH TMC2209 V1.3's VM maximum of 28 V` |
+| A named driver without `supply_v` | ⚠️ warning | `… give the motor supply voltage (supply_v) to check it against …` |
+| 5 V logic on a 3.3 V board needs `level_shifter: true` | ❌ error | `… needs at least 3.5 V for a logic high, and the ESP32 DevKit gives 3.3 V: fit a … level shifter …` |
+| An RC servo has its `servo` block, inside the servo's pulse range, travel 1–360° | ❌ error | `… pulses of 100 to 2400 µs are outside the TowerPro SG90 micro servo's 500 to 2400 µs` |
+| The encoder goes with the motor | ❌ error | `… goes with encoder 'quadrature', 'as5047_spi' or 'as5600', not 'odrive'` |
+| A joint encoder is A/B, AS5047 or AS5600; an ODrive's loop can't follow it | ❌ error | `pid_source: joint` on an ODrive |
+
+Bus pins (SPI SCK/MISO/MOSI, I²C SDA/SCL) may be shared by an encoder and
+the MCP2515: they are one bus, not a pin used twice.
 
 The owner's bench gets **no errors** and two warnings: the MCP2515's 5 V MISO
 line, and GPIO 5 being a strapping pin (fine for a chip-select, which idles
@@ -214,6 +305,23 @@ your network's name and password from `wifi_secrets.h`, as the library's
 Boards with their own firmware (the Mega, the Pico, the STM32) get no sketch:
 the answer says which firmware build to use instead.
 
+**Per driver model (Phase 7).** Each supported model has a golden sketch in
+[`backend/tests/data/sketch/`](../backend/tests/data/sketch/) (`<model>.ino`).
+What changes is the joint's line and its wiring comment, which names the
+driver and its pins (`Pololu A4988 carrier: STEP -> GPIO 26, …`):
+
+| Driver | `addJoint` line |
+|---|---|
+| Step/dir (A4988, DRV8825, TMC2209) | `StepDir(26, 27, 25)`, + `Quadrature(…)`, `As5047(cs)` or `As5600()` |
+| PWM + DIR H-bridge (MD10C, L298N) | `PwmHBridge(pwm, dir)` |
+| Dual-PWM H-bridge (TB6612FNG, DRV8871, BTS7960) | `PwmHBridge::inIn(in1, in2).frequency(20000)` |
+| RC servo | `Servo(pin, min_us, max_us, range_deg)` |
+| Encoder only | `robot.addEncoder("name", Quadrature(…))` |
+| A joint encoder | `.jointEncoder(As5600())` on the driver |
+
+`pid_source` travels in `CONFIGURE_JOINT`, not in the sketch. A planned
+driver has no sketch.
+
 ---
 
 ## The routes
@@ -223,10 +331,11 @@ All under `/api/editor/`. Bodies are JSON; refusals have a plain-words
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET hardware/catalog` | — | The catalog: `boards` (each with every pin, its roles and why to avoid it), `links`, `can_backends`, `bitrates`, `transceivers`, `drivers`, `encoders` |
+| `GET hardware/catalog` | — | The catalog: `boards` (each with every pin, its roles and why to avoid it, and `logic_v`), `links`, `can_backends`, `bitrates`, `transceivers`, `drivers`, `encoders`; Phase 7: `architectures`, `motor_kinds`, `models`, `pairs` |
 | `POST hardware/check` | `{"profile": {...}}` | 200 `{"problems": [...]}` |
 | `PUT profiles/{name}` | `{"profile": {...}}` | 201 (new) or 200 (replaced) `{"name", "file", "problems"}` (warnings only). 422 when the name breaks the rules (`[a-z0-9_-]{1,64}`) or the profile has an error |
 | `POST hardware/sketch` | `{"profile": {...}, "device"?: "bench"}` | 200 `{"filename", "text", "problems"}`. 422 when the profile has an error or the board has no sketch |
+| `POST hardware/wiring` | `{"profile": {...}, "device": "arm", "channel": 0}` | 200 `{"title", "architecture", "nodes": [{id, kind, label, pins, col, row, note}], "wires": [{from, to, kind, label, missing}], "notes"}` (`from`/`to` are `"<node>:<pin>"`). 400 for a missing field, 422 when the profile doesn't load or has no such channel |
 
 Profiles are saved in the user data folder,
 `~/.robotic_simulator/profiles/<name>.yaml` (`ROBOTIC_SIMULATOR_HOME` moves
@@ -250,6 +359,8 @@ it), atomically. A saved profile is an ordinary one: load it with
    a broken entry fails with the file and the field.
 5. Nothing else changes: the setup page shows the new board by itself.
 
-A new **driver** or **encoder** also needs the simple API to support it
+A new **driver model** (a driver board or servo the firmware already runs) is
+only a `models.yaml` entry: [ADDING_HARDWARE.md](ADDING_HARDWARE.md). A new
+**firmware driver** or **encoder** also needs the simple API to support it
 (`firmware/lib/RoboSimDevice/src/easy/`) and a case in
 `hardware/sketch.py`.

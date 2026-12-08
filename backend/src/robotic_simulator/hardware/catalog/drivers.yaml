@@ -23,6 +23,8 @@ drivers:
     variants:
       - {motor: stepper_open_loop, encoder: step_count}
       - {motor: stepper_closed_loop, encoder: quadrature}
+      - {motor: stepper_closed_loop, encoder: as5047_spi}
+      - {motor: stepper_closed_loop, encoder: as5600}
     pins:
       - {role: step, title: STEP, direction: out, required: true}
       - {role: dir, title: DIR, direction: out, required: true}
@@ -34,13 +36,42 @@ drivers:
 
   - id: pwm_hbridge
     title: DC motor on an H-bridge (L298N, TB6612FNG, MD10C)
-    sketch: PwmHBridge(pwm, dir)
+    sketch: PwmHBridge(pwm, dir) or PwmHBridge::inIn(in1, in2)
     variants:
       - {motor: dc, encoder: quadrature}
+      - {motor: dc, encoder: as5047_spi}
+      - {motor: dc, encoder: as5600}
     pins:
       - {role: pwm, title: PWM, direction: out, required: true}
       - {role: dir, title: DIR (or IN1), direction: out, required: true}
       - {role: in2, title: IN2, direction: out, required: false}
       - {role: en, title: EN / STBY, direction: out, required: false}
     settings: []
-    notes: A DC motor always needs an encoder.
+    notes: >-
+      A DC motor always needs an encoder. A dual-PWM bridge (TB6612FNG,
+      DRV8871, L298N, BTS7960) takes its in1 and in2 pins from its driver
+      model instead.
+
+  # Phase 7 (ADR-0026). Their models are in models.yaml.
+  - id: rc_servo
+    title: RC servo (pulse signal)
+    sketch: Servo(pin, min_us, max_us, range_deg)
+    variants:
+      - {motor: rc_servo, encoder: commanded}
+    pins:
+      - {role: signal, title: Servo signal, direction: out, required: true}
+    settings: []
+    notes: >-
+      The servo closes its own loop: the board reports the commanded angle.
+      Power it from its own supply, never from the board.
+
+  - id: encoder_only
+    title: No motor (encoder only)
+    sketch: robot.addEncoder(name, encoder)
+    variants:
+      - {motor: none, encoder: quadrature}
+      - {motor: none, encoder: as5047_spi}
+      - {motor: none, encoder: as5600}
+    pins: []
+    settings: []
+    notes: The joint is only measured; enabling it is refused (NO_MOTOR).

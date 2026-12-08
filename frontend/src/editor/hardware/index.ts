@@ -18,6 +18,14 @@
  * the editor's shared selection: the selected joint's card is highlighted, and
  * working in a card selects its joint.
  *
+ * **Phase 7 (area E):** each joint card also picks an architecture, a motor
+ * kind (impossible ones greyed out, with the reason) and a driver model, and
+ * shows the model's card (limits, source), the supply, a level shifter, the
+ * drive's motor feedback, an RC servo's pulse range and park angle, and the
+ * joint's wiring diagram (`wiring.ts`, from `POST …/wiring`, with a text
+ * list and *Download SVG*). Boards and joints are collapsible panels with a
+ * one-line summary (`ui/collapsible.ts`).
+ *
  * The data and the rules are in `model.ts` (pure, unit-tested); this file only
  * draws them and wires the events.
  */
@@ -36,14 +44,26 @@ import {
   type IconNode,
 } from 'lucide';
 import type { HardwareCatalogJson, HwDevice, PinProblem, PinRoleJson, RobotSummary, ServerMessage } from '../../api/messages';
-import { checkProfile, fetchHardwareCatalog, makeSketch, saveProfile } from '../../api/rest';
+import { checkProfile, fetchHardwareCatalog, fetchWiring, makeSketch, saveProfile, type WiringV2Json } from '../../api/rest';
 import { WsClient } from '../../api/ws';
 import { fetchRobotList, fetchRobotModel, movingJoints } from '../../robots/description';
+import { PanelMemory, collapsible, openCloseAll } from '../../ui/collapsible';
 import type { EditorState } from '../selection';
 import './hardware.css';
+import { describeWiring, renderWiring, svgFile } from './wiring';
 import {
   NAME_RULE,
   addBoard,
+  archMotor,
+  architectures,
+  kindChoices,
+  modelChoices,
+  modelOf,
+  needsLevelShifter,
+  setJointArch,
+  setJointKind,
+  setJointModel,
+  voltsText,
   boardNeedsCan,
   boardOf,
   buildProfile,
@@ -96,6 +116,7 @@ export interface HardwareApi {
   check: typeof checkProfile;
   save: typeof saveProfile;
   sketch: typeof makeSketch;
+  wiring: typeof fetchWiring;
   robots: () => Promise<RobotSummary[]>;
   joints: (robot: string) => Promise<JointInfo[]>;
 }
@@ -117,6 +138,7 @@ const defaultApi: HardwareApi = {
   check: checkProfile,
   save: saveProfile,
   sketch: makeSketch,
+  wiring: fetchWiring,
   robots: fetchRobotList,
   joints: async (robot) => movingJoints(await fetchRobotModel(robot)),
 };
@@ -156,8 +178,8 @@ const bitrate = (value: number): string => (value >= 1e6 ? `${value / 1e6} Mbit/
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** Save text as a file in the browser's downloads. */
-function download(filename: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+function download(filename: string, text: string, type = 'text/plain'): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = h('a', { href: url, download: filename, hidden: true });
   document.body.append(a);
   a.click();
@@ -189,6 +211,9 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
   let problemIndex: ProfileIndex = { devices: [], channels: [] };
   let checkTimer: ReturnType<typeof setTimeout> | null = null;
   let checkSeq = 0;
+  /** The last wiring drawn per joint, so a redraw doesn't blank it while the next one loads. */
+  const wirings = new Map<string, WiringV2Json | string>();
+  const panels = new PanelMemory('robotic-simulator.hardware-setup.panels');
 
   // ---- the frame: built once ----------------------------------------------
   const status = h('p', { class: 'hws-status', id: 'hws-status', role: 'status' });
@@ -208,6 +233,7 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
   const jointsBox = h('div', { class: 'hws-joints', id: 'hws-joints' });
   const result = h('p', { class: 'hws-result', id: 'hws-result', role: 'status' });
   const actions = h('div', { class: 'hws-action-buttons', id: 'hws-actions' });
+  const panelsBar = h('div', { class: 'hws-panels-bar' });
   const body = h(
     'div',
     { class: 'hws' },
@@ -238,6 +264,7 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
       ),
     ),
     general,
+    panelsBar,
     h(
       'section',
       { class: 'hws-section', 'aria-labelledby': 'hws-boards-title' },
@@ -252,6 +279,8 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
     ),
     h('div', { class: 'hws-actions' }, actions, result),
   );
+
+  panelsBar.append(openCloseAll(body, panels, 'hws-button hws-button-quiet', 'hws'));
 
   function say(message: string, tone: 'info' | 'busy' | 'ok' | 'warn' | 'error' = 'info'): void {
     status.textContent = message;
@@ -338,9 +367,18 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
     }
     const choices: [string, string][] = [['', role.required ? 'Pick a pin' : 'Not used']];
     if (value !== null && !board.pins.some((p) => p.pin === value)) choices.push([String(value), `GPIO ${value} (not on this board)`]);
-    for (const pin of board.pins) choices.push([String(pin.pin), pinLabel(board, pin.pin)]);
+    // An output never goes on an input-only pin: those are listed, greyed out.
+    const blocked = new Set<string>();
+    for (const pin of board.pins) {
+      const inputOnly = role.direction === 'out' && pin.roles.includes('input_only');
+      if (inputOnly && pin.pin !== value) blocked.add(String(pin.pin));
+      choices.push([String(pin.pin), pinLabel(board, pin.pin)]);
+    }
     const control = select(id, choices, value === null ? '' : String(value), (v) => onChange(v === '' ? null : Number(v)));
-    return field(id, place, role.title, control, hint);
+    for (const option of control.options) if (blocked.has(option.value)) option.disabled = true;
+    const driverPin = (role as { driver_pin?: string | null }).driver_pin;
+    const pinHint = [driverPin && driverPin !== role.title ? `To the driver’s ${driverPin}.` : '', hint ?? ''].join(' ').trim() || null;
+    return field(id, place, role.title, control, pinHint);
   }
 
   // ---- changes -------------------------------------------------------------
@@ -368,6 +406,7 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
       problems = found;
       problemIndex = index;
       showProblems();
+      void refreshWiring(seq);
       return found;
     } catch (err) {
       if (seq === checkSeq) say(`Couldn’t check the setup: ${(err as Error).message}`, 'error');
@@ -408,6 +447,12 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
         ),
       );
       if (problem.level === 'error' && control) control.setAttribute('aria-invalid', 'true');
+    }
+    for (const joint of setup.joints) {
+      const mine = placed.filter((p) => p.place.scope === 'joint' && p.place.joint === joint.joint).map((p) => p.problem);
+      const n = tally(mine);
+      const el = document.getElementById(`hws-j-${joint.joint}-count`);
+      if (el) el.textContent = n.errors ? plural(n.errors, 'problem') : n.warnings ? plural(n.warnings, 'warning') : '';
     }
     const count = tally(placed.map((p) => p.problem));
     if (count.errors > 0) {
@@ -639,16 +684,20 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
           )
         : null;
 
-    return h(
+    const card = h(
       'fieldset',
       { class: 'hws-card hws-board', id: id('card') },
       h('legend', { class: 'hws-sr' }, `Board ${index + 1}`),
-      h('div', { class: 'hws-card-head' }, title, remove),
+      remove ? h('div', { class: 'hws-card-head' }, remove) : null,
       cardSlot(at(''), id('problems')),
       h('div', { class: 'hws-grid' }, ...fields),
       h('h5', { class: 'hws-h5' }, 'CAN bus'),
       h('div', { class: 'hws-grid' }, ...canFields),
     );
+    const line = [entry?.title ?? board.boardId, cat.links.find((l) => l.id === board.link)?.title, backend ? backend.title : null]
+      .filter(Boolean)
+      .join(' · ');
+    return collapsible({ id: id('panel'), title, summary: line, memory: panels, className: 'hws-panel' }, card).element;
   }
 
   function renderJoint(joint: JointSetup): HTMLElement {
@@ -670,6 +719,8 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
         select(id('board'), boardChoices, joint.board ?? '', (v) => commit(setJointBoard(cat, setup!, joint.joint, v === '' ? null : v, live), true)),
       ),
     ];
+    const model = modelOf(cat, joint.model);
+    const extra: HTMLElement[] = [];
 
     if (board) {
       const caps = channelCaps(board, joint.channel, live);
@@ -687,6 +738,7 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
           ),
         ),
       );
+      fields.push(...hardwareFields(joint, caps));
       const drivers = driverChoices(cat, caps);
       if (drivers.length === 0) {
         const motor = caps?.motor.join(', ') || 'none';
@@ -709,7 +761,7 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
           field(
             id('driver'),
             at('driver'),
-            'Motor driver',
+            'Firmware driver',
             select(
               id('driver'),
               drivers.map((d) => [d.id, d.title]),
@@ -750,6 +802,7 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
           );
           fields.push(field(sid, at(`encoder.${setting.name}`), setting.title, input, `${setting.min} to ${setting.max}${setting.required ? '' : ', optional'}`));
         }
+        fields.push(...powerFields(joint, board.boardId));
         for (const role of jointPinRoles(cat, joint)) {
           fields.push(
             pinField(id(`pin-${role.role}`), at(`pins.${role.role}`), role, board.boardId, joint.pins[role.role] ?? null, (pin) =>
@@ -777,10 +830,21 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
           'Reversed when the motor turns the other way.',
         ),
       );
+      if (model) extra.push(modelCard(joint));
+      const wiringBox = h('div', { class: 'hws-wiring', id: id('wiring') });
+      fillWiring(joint.joint, wiringBox);
+      extra.push(
+        h(
+          'div',
+          { class: 'hws-wiring-section' },
+          h('h5', { class: 'hws-h5', id: id('wiring-title') }, 'Wiring'),
+          wiringBox,
+        ),
+      );
     }
 
     const selected = editor.selection.get()?.name === joint.joint;
-    return h(
+    const card = h(
       'fieldset',
       {
         class: `hws-card hws-joint${selected ? ' is-selected' : ''}${board ? '' : ' is-unwired'}`,
@@ -791,20 +855,264 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
         },
       },
       h('legend', { class: 'hws-sr' }, `Joint ${joint.joint}`),
-      h(
-        'div',
-        { class: 'hws-card-head' },
-        h(
-          'h4',
-          { class: 'hws-card-title', id: id('title') },
-          h('span', { class: 'num' }, joint.joint),
-          h('span', { class: 'hws-badge' }, joint.type),
-          board ? null : h('span', { class: 'hws-badge hws-badge-quiet' }, 'not wired'),
-        ),
-      ),
+      board ? null : h('p', { class: 'hws-hint' }, h('span', { class: 'hws-badge hws-badge-quiet' }, 'not wired'), ' This joint stays in the simulation.'),
       cardSlot(at(''), id('problems')),
       h('div', { class: 'hws-grid' }, ...fields),
+      ...extra,
     );
+    const title = h(
+      'h4',
+      { class: 'hws-card-title', id: id('title') },
+      h('span', { class: 'num' }, joint.joint),
+      h('span', { class: 'hws-badge' }, joint.type),
+      h('span', { class: 'hws-count', id: id('count') }),
+    );
+    const line = board
+      ? [`${board.name || '?'}, channel ${joint.channel}`, model?.title ?? driverOf(cat, joint.driver)?.title].filter(Boolean).join(' · ')
+      : 'not wired';
+    return collapsible({ id: id('panel'), title, summary: line, memory: panels, className: 'hws-panel' }, card).element;
+  }
+
+  /** Architecture → motor kind → driver model, each from the catalog; impossible kinds greyed out with the reason. */
+  function hardwareFields(joint: JointSetup, caps: ReturnType<typeof channelCaps>): HTMLElement[] {
+    const cat = catalog!;
+    const archs = architectures(cat);
+    if (archs.length === 0) return [];
+    const id = (part: string): string => `hws-j-${joint.joint}-${part}`;
+    const at = (f: string): string => `joint:${joint.joint}:${f}`;
+    const out: HTMLElement[] = [];
+    const arch = archs.find((a) => a.id === joint.arch);
+    out.push(
+      field(
+        id('arch'),
+        at('arch'),
+        'Architecture',
+        select(
+          id('arch'),
+          archs.map((a) => [a.id, a.title]),
+          joint.arch,
+          (v) => commit(setJointArch(cat, setup!, joint.joint, v, live), true),
+        ),
+        arch ? `${arch.chain.join(' → ')}. ${arch.blurb}` : null,
+        'hws-wide',
+      ),
+    );
+    if (archMotor(cat, joint.arch) === 'none') return out;
+    const kinds = kindChoices(cat, joint.arch, caps);
+    const kindSelect = select(
+      id('kind'),
+      kinds.map(({ kind, reason }) => [kind.id, reason ? `${kind.title} (not possible here)` : kind.title]),
+      joint.kind,
+      (v) => commit(setJointKind(cat, setup!, joint.joint, v, live), true),
+    );
+    for (const option of kindSelect.options) {
+      const reason = kinds.find((k) => k.kind.id === option.value)?.reason;
+      if (reason && option.value !== joint.kind) option.disabled = true;
+    }
+    const blocked = kinds.filter((k) => k.reason !== null);
+    const kindField = field(id('kind'), at('kind'), 'Motor', kindSelect, kinds.find((k) => k.kind.id === joint.kind)?.kind.blurb ?? null, 'hws-wide');
+    if (blocked.length > 0) {
+      const listId = id('kind-why');
+      kindField.append(
+        h(
+          'ul',
+          { class: 'hws-why', id: listId, 'aria-label': 'Why some motors are greyed out' },
+          ...blocked.map((k) => h('li', {}, h('strong', {}, `${k.kind.title}: `), k.reason ?? '')),
+        ),
+      );
+      kindSelect.setAttribute('aria-describedby', `${kindSelect.getAttribute('aria-describedby') ?? ''} ${listId}`.trim());
+    }
+    out.push(kindField);
+    const choices = modelChoices(cat, joint.arch, joint.kind, caps);
+    if (choices.length > 0) {
+      out.push(
+        field(
+          id('model'),
+          at('model'),
+          'Driver',
+          select(
+            id('model'),
+            choices.map((m) => [m.id, m.firmware === null ? `${m.title} (planned: no firmware yet)` : m.title]),
+            joint.model,
+            (v) => commit(setJointModel(cat, setup!, joint.joint, v, live), true),
+          ),
+          'The board your motor is wired to. It sets the firmware driver below.',
+          'hws-wide',
+        ),
+      );
+    }
+    return out;
+  }
+
+  /** The supply, the level shifter, the drive's own motor feedback, and an RC servo's pulse range and park angle. */
+  function powerFields(joint: JointSetup, boardId: string): HTMLElement[] {
+    const cat = catalog!;
+    const model = modelOf(cat, joint.model);
+    if (!model || archMotor(cat, model.architecture) === 'none') return [];
+    const id = (part: string): string => `hws-j-${joint.joint}-${part}`;
+    const at = (f: string): string => `joint:${joint.joint}:${f}`;
+    const cur = (): JointSetup => setup!.joints.find((j) => j.joint === joint.joint) ?? joint;
+    const change = (patch: Partial<JointSetup>, redraw = false): void => commit(updateJoint(setup!, joint.joint, patch), redraw);
+    const out: HTMLElement[] = [
+      field(
+        id('supply'),
+        at('supply'),
+        'Motor supply (V)',
+        numberInput(id('supply'), joint.supply, (v) => change({ supply: v })),
+        `${model.title}: ${voltsText(model.motor_supply)}.`,
+      ),
+    ];
+    if (needsLevelShifter(cat, model, boardId)) {
+      const box: HTMLInputElement = h('input', {
+        type: 'checkbox',
+        id: id('shifter'),
+        class: 'hws-check',
+        checked: joint.levelShifter,
+        onchange: () => change({ levelShifter: box.checked }),
+      });
+      out.push(
+        field(
+          id('shifter'),
+          at('shifter'),
+          'Level shifter fitted',
+          box,
+          `Its inputs need at least ${model.logic?.input_high_min ?? '?'} V for a logic high: fit a 3.3 V to 5 V level shifter on the signal lines, then tick this.`,
+          'hws-wide',
+        ),
+      );
+    }
+    const feedback = Object.entries(model.motor_feedback);
+    if (feedback.length > 0) {
+      out.push(
+        field(
+          id('feedback'),
+          at('feedback'),
+          'Motor encoder (on the drive)',
+          select(
+            id('feedback'),
+            [['', 'Not given'], ...feedback.map(([key, f]): [string, string] => [key, f.title])],
+            joint.feedback,
+            (v) => change({ feedback: v }, true),
+          ),
+          'What the drive itself reads; it is set up on the drive.',
+        ),
+      );
+    }
+    if (archMotor(cat, model.architecture) === 'module') {
+      const servo = (key: keyof JointSetup['servo'], label: string, hint: string): HTMLElement => {
+        const sid = id(`servo-${key}`);
+        const field_ = { minUs: 'servo.min_us', maxUs: 'servo.max_us', rangeDeg: 'servo.range', parkDeg: 'servo.park' }[key];
+        return field(sid, at(field_), label, numberInput(sid, joint.servo[key], (v) => change({ servo: { ...cur().servo, [key]: v } })), hint);
+      };
+      const limits = model.servo ? `${model.servo.min_us} to ${model.servo.max_us} µs` : 'from its datasheet';
+      out.push(
+        servo('minUs', 'Pulse at one end (µs)', `The ${model.title}: ${limits}.`),
+        servo('maxUs', 'Pulse at the other end (µs)', 'Longer than the first.'),
+        servo('rangeDeg', 'Travel (°)', 'The angle between the two pulses.'),
+        servo('parkDeg', 'Park angle (°)', 'Where it jumps at every Enable motors: the app asks you first.'),
+      );
+    }
+    return out;
+  }
+
+  /** The driver model's card: what it is, its limits, how to wire it, and where the numbers come from. */
+  function modelCard(joint: JointSetup): HTMLElement {
+    const model = modelOf(catalog!, joint.model)!;
+    const rows: [string, string][] = [];
+    if (model.vendor) rows.push(['Made by', model.vendor]);
+    if (model.logic) {
+      const pin = model.logic.pin ? `${model.logic.pin} ` : '';
+      const range = model.logic.min !== null || model.logic.max !== null ? voltsText(model.logic) : '';
+      const high = model.logic.input_high_min !== null ? `; inputs read high from ${model.logic.input_high_min} V` : '';
+      rows.push(['Logic', `${pin}${range}${high}${model.logic.note ? ` ${model.logic.note}` : ''}`.trim()]);
+    }
+    if (model.motor_supply) {
+      const pin = model.motor_supply.pin ? `${model.motor_supply.pin}: ` : '';
+      rows.push(['Motor supply', `${pin}${voltsText(model.motor_supply)}${model.motor_supply.note ? `. ${model.motor_supply.note}` : ''}`]);
+    }
+    if (model.servo) rows.push(['Pulse range', `${model.servo.min_us} to ${model.servo.max_us} µs, ${model.servo.range_deg}°`]);
+    if (model.outputs.length > 0) rows.push(['Motor terminals', model.outputs.join(', ')]);
+    for (const tie of model.tie_offs) rows.push([tie.pin, tie.to]);
+    const source = model.source
+      ? model.source.startsWith('https://')
+        ? h('a', { href: model.source, target: '_blank', rel: 'noopener noreferrer' }, model.source)
+        : model.source
+      : 'none: a generic entry';
+    return h(
+      'div',
+      { class: 'hws-model-card', id: `hws-j-${joint.joint}-model-card` },
+      h('h5', { class: 'hws-h5 hws-model-title' }, model.title),
+      model.planned ? h('p', { class: 'hws-callout' }, icon(TriangleAlert), h('span', {}, model.planned)) : null,
+      h('dl', { class: 'hws-facts' }, ...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+      model.notes.length ? h('ul', { class: 'hws-notes' }, ...model.notes.map((n) => h('li', {}, n))) : null,
+      h(
+        'p',
+        { class: 'hws-hint' },
+        'Source: ',
+        source,
+        model.verified ? ` (checked: ${model.verified})` : ' (nothing checked)',
+      ),
+    );
+  }
+
+  /** Draw the last wiring fetched for a joint into its box (or what stops it). */
+  function fillWiring(name: string, box: HTMLElement): void {
+    const data = wirings.get(name);
+    if (data === undefined) {
+      box.replaceChildren(h('p', { class: 'hws-hint' }, 'Drawing the wiring…'));
+      return;
+    }
+    if (typeof data === 'string') {
+      box.replaceChildren(h('p', { class: 'hws-hint' }, data));
+      return;
+    }
+    const titleId = `hws-j-${name}-wiring-svg-title`;
+    const svg = renderWiring(data, titleId);
+    const listId = `hws-j-${name}-wiring-list`;
+    svg.setAttribute('aria-describedby', listId);
+    const missing = data.wires.filter((w) => w.missing).length;
+    const parts: Child[] = [
+      missing > 0
+        ? h('p', { class: 'hws-callout' }, icon(TriangleAlert), h('span', {}, `${plural(missing, 'wire')} not mapped yet (dashed red): choose the pins above.`))
+        : null,
+      h('div', { class: 'hws-wiring-scroll', tabindex: 0, role: 'group', 'aria-label': `Wiring diagram of ${data.title}` }, svg),
+      h('ul', { class: 'hws-sr', id: listId }, ...describeWiring(data).map((line) => h('li', {}, line))),
+      data.notes.length ? h('ul', { class: 'hws-notes' }, ...data.notes.map((n) => h('li', {}, n))) : null,
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'hws-button hws-button-quiet',
+          id: `hws-j-${name}-wiring-download`,
+          onclick: () => download(`${name}-wiring.svg`, svgFile(svg), 'image/svg+xml'),
+        },
+        icon(Download),
+        'Download SVG',
+      ),
+    ];
+    box.replaceChildren(...parts.filter((c): c is Node | string => c !== null && c !== false && c !== undefined));
+  }
+
+  /** Ask for each wired joint's wiring (after a check: the profile is the one just checked). */
+  async function refreshWiring(seq: number): Promise<void> {
+    if (!catalog || !setup) return;
+    const { profile, index } = buildProfile(catalog, setup);
+    const jobs = setup.joints
+      .filter((j) => j.board !== null)
+      .map(async (j) => {
+        const device = index.devices.indexOf(j.board!);
+        const name = setup!.boards.find((b) => b.key === j.board)?.name.trim() ?? '';
+        if (device < 0) return;
+        try {
+          wirings.set(j.joint, await api.wiring(profile, name, j.channel));
+        } catch (err) {
+          wirings.set(j.joint, `No wiring yet: ${(err as Error).message}`);
+        }
+        if (seq !== checkSeq || destroyed) return;
+        const box = document.getElementById(`hws-j-${j.joint}-wiring`);
+        if (box && body.contains(box)) fillWiring(j.joint, box);
+      });
+    await Promise.all(jobs);
   }
 
   function renderActions(): void {
@@ -912,12 +1220,15 @@ export function mount(root: HTMLElement, editor: EditorState, options: HardwareO
   }
 
   // ---- robots, devices, start-up ----------------------------------------------
+  let robotSeq = 0;
   async function loadRobot(name: string): Promise<void> {
     if (!catalog) return;
+    const seq = ++robotSeq;
     say('Loading the robot…', 'busy');
     try {
       const joints = await api.joints(name);
-      if (destroyed) return;
+      if (destroyed || seq !== robotSeq) return; // another robot was picked meanwhile
+      wirings.clear();
       const keepName = profileName !== '' && profileName !== setup?.robot;
       setup = followDevices(catalog, initialState(catalog, name, joints, live), live, optedOut);
       if (!keepName) {

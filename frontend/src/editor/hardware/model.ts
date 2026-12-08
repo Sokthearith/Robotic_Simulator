@@ -12,6 +12,15 @@
  * - **Problems** (`POST …/check`) carry a path into that profile;
  *   `routeProblem` finds the card and field they belong to.
  *
+ * **Phase 7 (area E):** each joint also has an architecture, a motor kind and
+ * a driver model (the catalog's `models`; blocked pairs come with the
+ * reason, `pairs`), a motor supply, a level shifter, the drive's motor
+ * feedback and an RC servo's pulse range and park angle. Choosing a model
+ * picks the firmware driver it runs on; choosing a firmware driver picks its
+ * default model. A model that is its driver's default isn't written, so a
+ * profile that uses no Phase 7 field stays `hardware-profile/0.1`, byte for
+ * byte what Phase 6 wrote.
+ *
  * The functions are pure (the state is plain data), so the unit tests run
  * them as they are (`tests/unit/hwsetup*.test.ts`).
  */
@@ -26,7 +35,14 @@ import type {
   PinProblem,
   PinRoleJson,
 } from '../../api/messages';
-import type { ProfileJson } from '../../api/rest';
+import type {
+  ArchitectureJson,
+  DriverModelJson,
+  HardwareCatalogV2Json,
+  MotorKindJson,
+  ProfileJson,
+  SignalJson,
+} from '../../api/rest';
 
 /** The serial link's default speed (the protocol's, docs/DEVICE_PROTOCOL.md). */
 export const DEFAULT_BAUD = 921600;
@@ -91,6 +107,27 @@ export interface JointSetup {
   /** As typed: actuator turns per joint turn. */
   gear: string;
   direction: 1 | -1;
+  /** Phase 7: a catalog architecture id (`""` when the catalog has none). */
+  arch: string;
+  /** Phase 7: a catalog motor kind id (`""`: none, e.g. encoder only). */
+  kind: string;
+  /** Phase 7: a catalog driver model id (`""`: none fits). */
+  model: string;
+  /** As typed: the motor supply, V. */
+  supply: string;
+  /** A level shifter is fitted between the board and a 5 V-logic driver. */
+  levelShifter: boolean;
+  /** The drive's own motor feedback (a key of the model's `motor_feedback`), or `""`. */
+  feedback: string;
+  /** An RC servo's pulse range (µs), travel and park angle (degrees), as typed. */
+  servo: ServoSetup;
+}
+
+export interface ServoSetup {
+  minUs: string;
+  maxUs: string;
+  rangeDeg: string;
+  parkDeg: string;
 }
 
 export interface SetupState {
@@ -184,9 +221,10 @@ export function channelChoices(board: BoardSetup | undefined, live: LiveDevices)
   return Array.from({ length: CATALOG_CHANNELS }, (_, i) => i);
 }
 
-/** The pins a joint needs for its driver, then its encoder. */
-export function jointPinRoles(catalog: HardwareCatalogJson, joint: JointSetup): PinRoleJson[] {
-  const roles = [...(driverOf(catalog, joint.driver)?.pin_roles ?? [])];
+/** The pins a joint needs for its driver (its model's signals, when the catalog has models), then its encoder. */
+export function jointPinRoles(catalog: HardwareCatalogJson, joint: JointSetup): (PinRoleJson & Partial<SignalJson>)[] {
+  const model = modelOf(catalog, joint.model);
+  const roles: (PinRoleJson & Partial<SignalJson>)[] = [...(model ? model.signals : (driverOf(catalog, joint.driver)?.pin_roles ?? []))];
   for (const role of encoderOf(catalog, joint.encoder)?.pin_roles ?? []) {
     if (!roles.some((r) => r.role === role.role)) roles.push(role);
   }
@@ -270,6 +308,176 @@ function hardwareDefaults(info: JointInfo): { gear: string; direction: 1 | -1 } 
   return { gear: '1', direction: 1 };
 }
 
+// ---------------------------------------------------------------------------
+// Phase 7: architectures, motor kinds and driver models (catalog data)
+
+type AnyCatalog = HardwareCatalogJson | HardwareCatalogV2Json;
+const v2 = (catalog: AnyCatalog): HardwareCatalogV2Json => catalog as HardwareCatalogV2Json;
+
+export function architectures(catalog: AnyCatalog): ArchitectureJson[] {
+  return v2(catalog).architectures ?? [];
+}
+
+export function motorKinds(catalog: AnyCatalog): MotorKindJson[] {
+  return v2(catalog).motor_kinds ?? [];
+}
+
+export function models(catalog: AnyCatalog): DriverModelJson[] {
+  return v2(catalog).models ?? [];
+}
+
+export function modelOf(catalog: AnyCatalog, id: string): DriverModelJson | undefined {
+  return models(catalog).find((m) => m.id === id);
+}
+
+export function architectureOf(catalog: AnyCatalog, id: string): ArchitectureJson | undefined {
+  return architectures(catalog).find((a) => a.id === id);
+}
+
+/** The model a channel on this firmware driver means when it names none. */
+export function defaultModel(catalog: AnyCatalog, driverId: string): DriverModelJson | undefined {
+  return models(catalog).find((m) => m.default && m.firmware === driverId);
+}
+
+/** Why a motor kind can't go with an architecture (the catalog's table); null: it can. */
+export function pairReason(catalog: AnyCatalog, arch: string, kind: string): string | null {
+  return v2(catalog).pairs?.find((p) => p.architecture === arch && p.motor_kind === kind)?.reason ?? null;
+}
+
+/** A model the channel can use: planned ones always (to plan and wire), others when the channel runs their firmware driver. */
+function usable(catalog: AnyCatalog, model: DriverModelJson, caps: ChannelCaps | null): boolean {
+  return model.firmware === null || driverChoices(catalog, caps).some((d) => d.id === model.firmware);
+}
+
+/** The models for an architecture and a motor kind (`""` for encoder only), those the channel can use. */
+export function modelChoices(catalog: AnyCatalog, arch: string, kind: string, caps: ChannelCaps | null): DriverModelJson[] {
+  return models(catalog).filter((m) => m.architecture === arch && (m.motor_kind ?? '') === kind && usable(catalog, m, caps));
+}
+
+/** Each motor kind for an architecture: blocked (with the reason) or not. */
+export function kindChoices(
+  catalog: AnyCatalog,
+  arch: string,
+  caps: ChannelCaps | null,
+): { kind: MotorKindJson; reason: string | null }[] {
+  return motorKinds(catalog).map((kind) => {
+    const reason = pairReason(catalog, arch, kind.id);
+    if (reason !== null) return { kind, reason };
+    if (modelChoices(catalog, arch, kind.id, caps).length === 0) {
+      return { kind, reason: 'This board’s channel can’t run any driver for it (the connected board says what it can do).' };
+    }
+    return { kind, reason: null };
+  });
+}
+
+/** The architecture's motor (none, a module, a driver), or null without a catalog entry. */
+export function archMotor(catalog: AnyCatalog, arch: string): ArchitectureJson['motor'] | null {
+  return architectureOf(catalog, arch)?.motor ?? null;
+}
+
+/** A 5 V-logic driver on this board needs a level shifter (its input-high level is above the board's logic). */
+export function needsLevelShifter(catalog: AnyCatalog, model: DriverModelJson | undefined, boardId: string): boolean {
+  const high = model?.logic?.input_high_min;
+  if (high === null || high === undefined) return false;
+  const logic = v2(catalog).boards.find((b) => b.id === boardId)?.logic_v ?? 3.3;
+  return high > logic * 0.9;
+}
+
+/** `8 to 35 V`, `up to 46 V`, or `see the datasheet` (the backend's `volts_text`). */
+export function voltsText(volts: { min: number | null; max: number | null } | null | undefined): string {
+  if (!volts) return 'see the datasheet';
+  if (volts.min !== null && volts.max !== null) return `${volts.min} to ${volts.max} V`;
+  if (volts.max !== null) return `up to ${volts.max} V`;
+  if (volts.min !== null) return `from ${volts.min} V`;
+  return 'see the datasheet';
+}
+
+const servoDefaults = (model: DriverModelJson | undefined): ServoSetup => ({
+  minUs: String(model?.servo?.min_us ?? 1000),
+  maxUs: String(model?.servo?.max_us ?? 2000),
+  rangeDeg: String(model?.servo?.range_deg ?? 90),
+  parkDeg: '0',
+});
+
+/** The joint with its model following its firmware driver: kept when it still runs on it (or is planned), else the driver's default. */
+export function syncModel(catalog: AnyCatalog, joint: JointSetup): JointSetup {
+  const current = modelOf(catalog, joint.model);
+  const model = current && (current.firmware === joint.driver || current.firmware === null) ? current : defaultModel(catalog, joint.driver);
+  if (!model) return { ...joint, model: '', arch: joint.arch, kind: joint.kind };
+  const changed = model.id !== joint.model;
+  return {
+    ...joint,
+    model: model.id,
+    arch: model.architecture,
+    kind: model.motor_kind ?? '',
+    ...(changed ? { servo: servoDefaults(model), feedback: '' } : {}),
+  };
+}
+
+/** Pick a driver model: its firmware driver (and that driver's first encoder) when it runs on another. */
+export function setJointModel(
+  catalog: HardwareCatalogJson,
+  state: SetupState,
+  name: string,
+  modelId: string,
+  live: LiveDevices,
+): SetupState {
+  const joint = state.joints.find((j) => j.joint === name);
+  const model = modelOf(catalog, modelId);
+  if (!joint || !model) return state;
+  let next = state;
+  if (model.firmware !== null && model.firmware !== joint.driver) next = setJointDriver(catalog, next, name, model.firmware, live);
+  const servo = servoDefaults(model);
+  return updateJoint(next, name, { model: model.id, arch: model.architecture, kind: model.motor_kind ?? '', servo, feedback: '' });
+}
+
+/** Pick a motor kind: keep the model when it fits, else the first one the channel can use (a planned one last). */
+export function setJointKind(
+  catalog: HardwareCatalogJson,
+  state: SetupState,
+  name: string,
+  kind: string,
+  live: LiveDevices,
+): SetupState {
+  const joint = state.joints.find((j) => j.joint === name);
+  if (!joint) return state;
+  const caps = channelCaps(
+    state.boards.find((b) => b.key === joint.board),
+    joint.channel,
+    live,
+  );
+  const choices = modelChoices(catalog, joint.arch, kind, caps);
+  const keep = choices.find((m) => m.id === joint.model);
+  const pick = keep ?? choices.find((m) => m.firmware !== null && !m.default) ?? choices.find((m) => m.firmware !== null) ?? choices[0];
+  if (!pick) return updateJoint(state, name, { kind, model: '' });
+  return setJointModel(catalog, state, name, pick.id, live);
+}
+
+/** Pick an architecture: keep the motor kind when it is still possible, else the first one that is. */
+export function setJointArch(
+  catalog: HardwareCatalogJson,
+  state: SetupState,
+  name: string,
+  arch: string,
+  live: LiveDevices,
+): SetupState {
+  const joint = state.joints.find((j) => j.joint === name);
+  if (!joint) return state;
+  const caps = channelCaps(
+    state.boards.find((b) => b.key === joint.board),
+    joint.channel,
+    live,
+  );
+  const next = updateJoint(state, name, { arch });
+  if (archMotor(catalog, arch) === 'none') {
+    const only = modelChoices(catalog, arch, '', caps)[0];
+    return only ? setJointModel(catalog, next, name, only.id, live) : updateJoint(next, name, { kind: '', model: '' });
+  }
+  const kinds = kindChoices(catalog, arch, caps).filter((k) => k.reason === null);
+  const kind = kinds.find((k) => k.kind.id === joint.kind)?.kind.id ?? kinds[0]?.kind.id ?? '';
+  return setJointKind(catalog, next, name, kind, live);
+}
+
 /** Pick a driver (and its first encoder) the channel offers, keeping the current ones when they still fit. */
 export function fitDriver(
   catalog: HardwareCatalogJson,
@@ -305,8 +513,15 @@ export function initialState(
       encoderSettings: {},
       pins: {},
       ...hardwareDefaults(info),
+      arch: '',
+      kind: '',
+      model: '',
+      supply: '',
+      levelShifter: false,
+      feedback: '',
+      servo: servoDefaults(undefined),
     };
-    return { ...joint, ...fitDriver(catalog, joint, channelCaps(board, joint.channel, live)) };
+    return syncModel(catalog, { ...joint, ...fitDriver(catalog, joint, channelCaps(board, joint.channel, live)) });
   });
   state = ensureCan(catalog, state, board.key);
   return state;
@@ -388,7 +603,8 @@ export function setJointChannel(
   if (!joint || joint.board === null) return state;
   const board = state.boards.find((b) => b.key === joint.board);
   const fit = fitDriver(catalog, { ...joint, channel }, channelCaps(board, channel, live));
-  return ensureCan(catalog, updateJoint(state, name, { channel, ...fit }), joint.board);
+  const synced = syncModel(catalog, { ...joint, channel, ...fit });
+  return ensureCan(catalog, updateJoint(state, name, synced), joint.board);
 }
 
 /** Pick a driver: its first encoder on that channel; the board gets a CAN bus if it needs one. */
@@ -403,7 +619,7 @@ export function setJointDriver(
   if (!joint) return state;
   const board = state.boards.find((b) => b.key === joint.board);
   const fit = fitDriver(catalog, { ...joint, driver, encoder: '' }, channelCaps(board, joint.channel, live));
-  const next = updateJoint(state, name, { ...fit, motor: {} });
+  const next = updateJoint(state, name, syncModel(catalog, { ...joint, ...fit, motor: {} }));
   return joint.board === null ? next : ensureCan(catalog, next, joint.board);
 }
 
@@ -515,6 +731,35 @@ function pins(roles: readonly PinRoleJson[], chosen: Record<string, Pin>): Recor
   return out;
 }
 
+/**
+ * A channel's Phase 7 fields (`hardware-profile/0.2`), only those in use: the
+ * driver model unless it is its firmware driver's default, the supply, a
+ * fitted level shifter, the drive's motor feedback and an RC servo's block.
+ */
+export function channelExtras(catalog: AnyCatalog, joint: JointSetup, boardId: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const model = modelOf(catalog, joint.model);
+  if (!model) return out;
+  if (!model.default) out['driver_model'] = model.id;
+  const supply = numberOrText(joint.supply);
+  if (supply !== undefined && archMotor(catalog, model.architecture) !== 'none') out['supply_v'] = supply;
+  if (joint.levelShifter && needsLevelShifter(catalog, model, boardId)) out['level_shifter'] = true;
+  if (joint.feedback && Object.keys(model.motor_feedback).length > 0) out['motor_feedback'] = joint.feedback;
+  if (archMotor(catalog, model.architecture) === 'module') {
+    const deg = (text: string): number | string => {
+      const value = numberOrText(text);
+      return typeof value === 'number' ? `${value}deg` : (value ?? '');
+    };
+    out['servo'] = {
+      min_us: numberOrText(joint.servo.minUs) ?? '',
+      max_us: numberOrText(joint.servo.maxUs) ?? '',
+      range: deg(joint.servo.rangeDeg),
+      park: deg(joint.servo.parkDeg),
+    };
+  }
+  return out;
+}
+
 /** Where each part of the profile came from, to put the backend's problems back on the page. */
 export interface ProfileIndex {
   /** `devices[i]` → the board's key. */
@@ -527,6 +772,7 @@ export interface ProfileIndex {
 export function buildProfile(catalog: HardwareCatalogJson, state: SetupState): { profile: ProfileJson; index: ProfileIndex } {
   const index: ProfileIndex = { devices: [], channels: [] };
   const devices: ProfileJson[] = [];
+  let v02 = false;
   for (const board of state.boards) {
     const joints = state.joints.filter((j) => j.board === board.key).sort((a, b) => a.channel - b.channel);
     if (joints.length === 0) continue; // a device needs a channel: the page says so on the card
@@ -544,10 +790,13 @@ export function buildProfile(catalog: HardwareCatalogJson, state: SetupState): {
     const channels = joints.map((j) => {
       const driver = driverOf(catalog, j.driver);
       const encoder = encoderOf(catalog, j.encoder);
+      const extra = channelExtras(catalog, j, board.boardId);
+      if (Object.keys(extra).length > 0) v02 = true;
       return {
         ch: j.channel,
         motor: { type: motorType(catalog, j.driver, j.encoder) ?? j.driver, ...settings(driver?.settings ?? [], j.motor) },
         encoder: { type: j.encoder, ...settings(encoder?.settings ?? [], j.encoderSettings) },
+        ...extra,
       };
     });
     const backend = canBackendOf(catalog, board.can.backend);
@@ -586,7 +835,8 @@ export function buildProfile(catalog: HardwareCatalogJson, state: SetupState): {
             zero_offset: j.type === 'prismatic' ? '0mm' : '0deg',
           };
   }
-  return { profile: { schema: 'hardware-profile/0.1', robot: state.robot, devices, mapping }, index };
+  const schema = v02 ? 'hardware-profile/0.2' : 'hardware-profile/0.1';
+  return { profile: { schema, robot: state.robot, devices, mapping }, index };
 }
 
 // ---------------------------------------------------------------------------
@@ -598,6 +848,20 @@ export type ProblemPlace =
   | { scope: 'joint'; joint: string; field: string }
   | { scope: 'robot' }
   | { scope: 'general' };
+
+/** The page's name for a Phase 7 channel field (`driver_model` → `model`, `servo.min_us` → `servo.min_us`). */
+function extraField(name: string, sub: string | undefined): string {
+  const fields: Record<string, string> = {
+    driver_model: 'model',
+    supply_v: 'supply',
+    level_shifter: 'shifter',
+    motor_feedback: 'feedback',
+    pid_source: '',
+    encoder2: '',
+  };
+  if (name === 'servo') return sub ? `servo.${sub}` : 'servo';
+  return fields[name] ?? '';
+}
 
 function partField(rest: string | undefined, part: 'motor' | 'encoder'): string {
   if (!rest || rest === 'type') return part === 'motor' ? 'driver' : 'encoder';
@@ -627,11 +891,11 @@ export function routeProblem(problem: PinProblem, index: ProfileIndex): ProblemP
   if (key === undefined) return { scope: 'general' };
   const rest = m[2] ?? '';
   const joint = (k: string): string | undefined => index.channels[device]?.[Number(k)];
-  let c = /^channels\[(\d+)\](?:\.(motor|encoder)(?:\.(.+))?|\.(ch))?/.exec(rest);
+  let c = /^channels\[(\d+)\](?:\.(motor|encoder)(?:\.(.+))?|\.(ch)|\.([a-z_0-9]+)(?:\.([a-z_0-9]+))?)?/.exec(rest);
   if (c) {
     const name = joint(c[1]!);
     if (name === undefined) return { scope: 'board', key, field: '' };
-    const field = c[4] ? 'channel' : c[2] ? partField(c[3], c[2] as 'motor' | 'encoder') : '';
+    const field = c[4] ? 'channel' : c[2] ? partField(c[3], c[2] as 'motor' | 'encoder') : c[5] ? extraField(c[5], c[6]) : '';
     return { scope: 'joint', joint: name, field };
   }
   c = /^board\.channels\[(\d+)\](?:\.pins\.([a-z0-9_]+))?/.exec(rest);

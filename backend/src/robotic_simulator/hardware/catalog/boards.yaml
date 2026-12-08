@@ -18,6 +18,7 @@
 #   can_backends  can.yaml back ends this board can run
 #   pin_checks    false: pins aren't checked (pin names this catalog can't hold)
 #   pin_format    how the board names a pin (default "GPIO {}"; the Mega: "pin {}")
+#   logic_v       the I/O voltage (default 3.3; the Mega: 5), for the logic-level check
 #   gpios         the GPIOs the chip has
 #   input_only    GPIOs that can't drive an output
 #   reserved      GPIO -> why it can't be used (an error)
@@ -135,6 +136,7 @@ boards:
     family: avr
     simple_api: "no"
     pin_format: pin {}
+    logic_v: 5.0
     arduino_board: Arduino Mega or Mega 2560
     links: [usb]
     can_backends: []

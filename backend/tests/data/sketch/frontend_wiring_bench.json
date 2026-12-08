@@ -1,0 +1,273 @@
+{
+ "title": "shoulder (channel 0)",
+ "architecture": "can",
+ "nodes": [
+  {
+   "id": "mcu",
+   "kind": "mcu",
+   "label": "FireBeetle 2 ESP32-E (DFRobot)",
+   "pins": [
+    "GPIO 5 \u00b7 MCP2515 CS",
+    "GPIO 18 \u00b7 SPI SCK",
+    "GPIO 19 \u00b7 SPI MISO",
+    "GPIO 23 \u00b7 SPI MOSI",
+    "5V",
+    "GND"
+   ],
+   "col": 0,
+   "row": 0,
+   "note": "3.3 V logic"
+  },
+  {
+   "id": "transceiver",
+   "kind": "transceiver",
+   "label": "MCP2515 module",
+   "pins": [
+    "CS",
+    "SPI SCK",
+    "SPI MISO",
+    "SPI MOSI",
+    "VCC",
+    "GND",
+    "CANH",
+    "CANL"
+   ],
+   "col": 1,
+   "row": 0,
+   "note": "SPI CAN controller"
+  },
+  {
+   "id": "bus",
+   "kind": "bus",
+   "label": "CAN bus",
+   "pins": [
+    "CANH",
+    "CANL",
+    "CANH to the drive",
+    "CANL to the drive",
+    "GND"
+   ],
+   "col": 2,
+   "row": 0,
+   "note": "120 \u03a9 across CANH and CANL at both ends"
+  },
+  {
+   "id": "driver",
+   "kind": "driver",
+   "label": "ODrive v3.x / MKS ODrive Mini (CAN)",
+   "pins": [
+    "CANH",
+    "CANL",
+    "GND",
+    "Phase A",
+    "Phase B",
+    "Phase C",
+    "DC+",
+    "GND (power)",
+    "A",
+    "B",
+    "Z",
+    "5V"
+   ],
+   "col": 3,
+   "row": 0,
+   "note": "CAN node 2"
+  },
+  {
+   "id": "motor",
+   "kind": "motor",
+   "label": "BLDC motor",
+   "pins": [
+    "Phase A",
+    "Phase B",
+    "Phase C"
+   ],
+   "col": 4,
+   "row": 0,
+   "note": null
+  },
+  {
+   "id": "supply",
+   "kind": "supply",
+   "label": "Motor supply",
+   "pins": [
+    "+V",
+    "GND"
+   ],
+   "col": 3,
+   "row": -1,
+   "note": "see the datasheet"
+  },
+  {
+   "id": "motor_encoder",
+   "kind": "encoder",
+   "label": "Motor encoder",
+   "pins": [
+    "A",
+    "B",
+    "Z",
+    "5V",
+    "GND"
+   ],
+   "col": 3,
+   "row": 1,
+   "note": "Incremental encoder A/B/Z"
+  }
+ ],
+ "wires": [
+  {
+   "from": "mcu:GPIO 5 \u00b7 MCP2515 CS",
+   "to": "transceiver:CS",
+   "kind": "can",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GPIO 18 \u00b7 SPI SCK",
+   "to": "transceiver:SPI SCK",
+   "kind": "can",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GPIO 19 \u00b7 SPI MISO",
+   "to": "transceiver:SPI MISO",
+   "kind": "can",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GPIO 23 \u00b7 SPI MOSI",
+   "to": "transceiver:SPI MOSI",
+   "kind": "can",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:5V",
+   "to": "transceiver:VCC",
+   "kind": "logic",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GND",
+   "to": "transceiver:GND",
+   "kind": "ground",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "transceiver:CANH",
+   "to": "bus:CANH",
+   "kind": "can",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "transceiver:CANL",
+   "to": "bus:CANL",
+   "kind": "can",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "bus:CANH to the drive",
+   "to": "driver:CANH",
+   "kind": "can",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "bus:CANL to the drive",
+   "to": "driver:CANL",
+   "kind": "can",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "bus:GND",
+   "to": "driver:GND",
+   "kind": "ground",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:Phase A",
+   "to": "motor:Phase A",
+   "kind": "phase",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:Phase B",
+   "to": "motor:Phase B",
+   "kind": "phase",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:Phase C",
+   "to": "motor:Phase C",
+   "kind": "phase",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "supply:+V",
+   "to": "driver:DC+",
+   "kind": "motor_power",
+   "label": "see the datasheet",
+   "missing": false
+  },
+  {
+   "from": "supply:GND",
+   "to": "driver:GND (power)",
+   "kind": "ground",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:A",
+   "to": "motor_encoder:A",
+   "kind": "feedback",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:B",
+   "to": "motor_encoder:B",
+   "kind": "feedback",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:Z",
+   "to": "motor_encoder:Z",
+   "kind": "feedback",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:5V",
+   "to": "motor_encoder:5V",
+   "kind": "logic",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:GND",
+   "to": "motor_encoder:GND",
+   "kind": "ground",
+   "label": "",
+   "missing": false
+  }
+ ],
+ "notes": [
+  "The motor's encoder is wired to the ODrive, not to the board.",
+  "Most MCP2515 modules run at 5 V: put a 1 k\u03a9 / 2 k\u03a9 divider on SO (MISO).",
+  "The board, the transceiver and the drive share GND. Keep CANH and CANL a twisted pair.",
+  "Set up the motor, its encoder and the CAN node id on the ODrive itself (odrivetool, firmware 0.5.x); the board only talks to it over CAN.",
+  "Put 120 \u03a9 across CANH and CANL at both ends of the bus."
+ ]
+}

@@ -147,12 +147,12 @@ def test_the_drivers_report_the_simple_apis_types() -> None:
     """docs/ARDUINO_API.md, "The motor and encoder type each driver reports"."""
     catalog = load_catalog()
     pairs = {(d.id, v.motor, v.encoder) for d in catalog.drivers for v in d.variants}
-    assert pairs == {
+    assert pairs >= {
         ("odrive_can", "odrive_can", "odrive"),
         ("step_dir", "stepper_open_loop", "step_count"),
         ("step_dir", "stepper_closed_loop", "quadrature"),
         ("pwm_hbridge", "dc", "quadrature"),
-    }
+    }  # Phase 7 adds AS5047/AS5600, rc_servo and encoder-only: test_hw_catalog_v2.py
     can = {c.id: c for c in catalog.can_backends}
     assert set(can) == {"twai", "mcp2515"}
     assert {p.role: p.fixed for p in can["mcp2515"].pins if p.fixed} == {
@@ -347,7 +347,9 @@ def test_a_motor_with_the_wrong_encoder_is_an_error() -> None:
     profile = stepper_profile()
     profile["devices"][0]["channels"][0]["encoder"] = {"type": "odrive"}
     problem = the_error(profile)
-    assert "goes with encoder 'quadrature', not 'odrive'" in problem.message
+    assert "goes with encoder 'quadrature', 'as5047_spi' or 'as5600', not 'odrive'" in (
+        problem.message
+    )
 
 
 def test_a_motor_type_the_catalog_doesnt_know_is_a_warning() -> None:

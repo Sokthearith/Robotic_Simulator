@@ -1,9 +1,12 @@
-"""The per-joint hardware setup (✅ P6-T9; ADR-0019, docs/HARDWARE_SETUP.md).
+"""The per-joint hardware setup (✅ P6-T9, Phase 7 area E; ADR-0019, docs/HARDWARE_SETUP.md).
 
 - ``GET /api/editor/hardware/catalog`` → ``HardwareCatalogJson``: boards (with
   every pin and why to avoid it), links, CAN back ends, bit rates,
   transceivers, drivers and encoders, as data (the frontend never names a
-  board).
+  board). Phase 7 adds ``architectures``, ``motor_kinds``, the driver
+  ``models`` and ``pairs`` (each architecture × motor kind, with the
+  ``reason`` it is blocked, or null). The check, save and sketch routes
+  below apply the models' checks (supply, logic level, servo, planned).
 - ``POST /api/editor/hardware/check``: body ``{"profile": {...}}`` (a hardware
   profile as JSON, its ``board`` blocks included) → 200 ``{"problems":
   [PinProblem, …]}``. A ``PinProblem`` is ``{"level": "error" | "warning" |

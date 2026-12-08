@@ -1,0 +1,241 @@
+{
+ "title": "shoulder (channel 0)",
+ "architecture": "mcu_driver",
+ "nodes": [
+  {
+   "id": "mcu",
+   "kind": "mcu",
+   "label": "ESP32 DevKit (ESP32-WROOM-32)",
+   "pins": [
+    "GPIO 26 \u00b7 STEP",
+    "not mapped \u00b7 DIR",
+    "GPIO 25 \u00b7 EN (active low)",
+    "3V3",
+    "GND",
+    "GPIO 32 \u00b7 Motor encoder encoder A",
+    "GPIO 33 \u00b7 Motor encoder encoder B",
+    "GPIO 21 \u00b7 Joint encoder I2C SDA",
+    "GPIO 22 \u00b7 Joint encoder I2C SCL"
+   ],
+   "col": 0,
+   "row": 0,
+   "note": "3.3 V logic"
+  },
+  {
+   "id": "driver",
+   "kind": "driver",
+   "label": "BIGTREETECH TMC2209 V1.3 (step/dir)",
+   "pins": [
+    "STEP",
+    "DIR",
+    "EN",
+    "VIO",
+    "GND",
+    "VM",
+    "GND (power)",
+    "A1",
+    "A2",
+    "B1",
+    "B2"
+   ],
+   "col": 1,
+   "row": 0,
+   "note": "BIGTREETECH (Trinamic TMC2209)"
+  },
+  {
+   "id": "supply",
+   "kind": "supply",
+   "label": "Motor supply",
+   "pins": [
+    "+V",
+    "GND"
+   ],
+   "col": 1,
+   "row": -1,
+   "note": "16.8 V"
+  },
+  {
+   "id": "motor",
+   "kind": "motor",
+   "label": "Stepper motor",
+   "pins": [
+    "A1",
+    "A2",
+    "B1",
+    "B2"
+   ],
+   "col": 2,
+   "row": 0,
+   "note": null
+  },
+  {
+   "id": "motor_encoder",
+   "kind": "encoder",
+   "label": "Motor encoder",
+   "pins": [
+    "encoder A",
+    "encoder B",
+    "VCC",
+    "GND"
+   ],
+   "col": 1,
+   "row": 1,
+   "note": "A/B quadrature encoder"
+  },
+  {
+   "id": "joint_encoder",
+   "kind": "encoder",
+   "label": "Joint encoder",
+   "pins": [
+    "I2C SDA",
+    "I2C SCL",
+    "VCC",
+    "GND"
+   ],
+   "col": 2,
+   "row": 1,
+   "note": "AS5600 magnetic encoder (I2C)"
+  }
+ ],
+ "wires": [
+  {
+   "from": "mcu:GPIO 26 \u00b7 STEP",
+   "to": "driver:STEP",
+   "kind": "pwm",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:not mapped \u00b7 DIR",
+   "to": "driver:DIR",
+   "kind": "signal",
+   "label": "",
+   "missing": true
+  },
+  {
+   "from": "mcu:GPIO 25 \u00b7 EN (active low)",
+   "to": "driver:EN",
+   "kind": "signal",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:3V3",
+   "to": "driver:VIO",
+   "kind": "logic",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GND",
+   "to": "driver:GND",
+   "kind": "ground",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "supply:+V",
+   "to": "driver:VM",
+   "kind": "motor_power",
+   "label": "16.8 V",
+   "missing": false
+  },
+  {
+   "from": "supply:GND",
+   "to": "driver:GND (power)",
+   "kind": "ground",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:A1",
+   "to": "motor:A1",
+   "kind": "phase",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:A2",
+   "to": "motor:A2",
+   "kind": "phase",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:B1",
+   "to": "motor:B1",
+   "kind": "phase",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "driver:B2",
+   "to": "motor:B2",
+   "kind": "phase",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GPIO 32 \u00b7 Motor encoder encoder A",
+   "to": "motor_encoder:encoder A",
+   "kind": "feedback",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GPIO 33 \u00b7 Motor encoder encoder B",
+   "to": "motor_encoder:encoder B",
+   "kind": "feedback",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:3V3",
+   "to": "motor_encoder:VCC",
+   "kind": "logic",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GND",
+   "to": "motor_encoder:GND",
+   "kind": "ground",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GPIO 21 \u00b7 Joint encoder I2C SDA",
+   "to": "joint_encoder:I2C SDA",
+   "kind": "feedback",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GPIO 22 \u00b7 Joint encoder I2C SCL",
+   "to": "joint_encoder:I2C SCL",
+   "kind": "feedback",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:3V3",
+   "to": "joint_encoder:VCC",
+   "kind": "logic",
+   "label": "",
+   "missing": false
+  },
+  {
+   "from": "mcu:GND",
+   "to": "joint_encoder:GND",
+   "kind": "ground",
+   "label": "",
+   "missing": false
+  }
+ ],
+ "notes": [
+  "MS1 and MS2: choose the microstepping (the UART isn't used).",
+  "Motor power goes to the driver only. The board and the driver share GND.",
+  "Used in step/dir mode; the UART and DIAG pins aren't used.",
+  "Check the coil terminal names on your module's silkscreen."
+ ]
+}

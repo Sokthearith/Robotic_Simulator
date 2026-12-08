@@ -20,6 +20,16 @@ doesn't start and says why (``currentLimit() must be a current above 0 A``),
 so a sketch nobody filled in can't move a motor. This generator never guesses
 a current.
 
+**Phase 7** (area E) adds, with the simple API's new names: RC servos
+(``Servo(pin, min_us, max_us, range_deg)``), dual-PWM H-bridges
+(``PwmHBridge::inIn(in1, in2).frequency(hz)``, when the channel's pins name
+``in1``), AS5047 and AS5600 encoders (``As5047(cs)``, ``As5600()``), a joint
+encoder (``.jointEncoder(enc)`` on the driver, ADR-0025) and encoder-only
+joints (``robot.addEncoder(name, enc)``). A planned driver model (no firmware
+yet) has no sketch. Which encoder the PID follows (``pid_source``) is sent in
+``CONFIGURE_JOINT``, so it isn't in the sketch either. A channel without
+``driver_model`` writes exactly what Phase 6 wrote.
+
 Only boards whose catalog entry says the simple API runs on them
 (``simple_api: tested | untested``) get a sketch; the others have firmware
 ports of their own (docs/boards/). ``SketchError`` lists what stops a sketch,
@@ -28,12 +38,15 @@ in plain words. The pin checks (``hardware.catalog``) run separately, first.
 
 from __future__ import annotations
 
+import math
 import textwrap
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from robotic_simulator.hardware.catalog import (
+    JOINT_PREFIX,
     Board,
+    DriverModel,
     HardwareCatalog,
     PinProblem,
     joint_names,
@@ -41,9 +54,12 @@ from robotic_simulator.hardware.catalog import (
 )
 from robotic_simulator.hardware.profiles import schema as ps
 from robotic_simulator.hardware.transports.serial import DEFAULT_BAUD
+from robotic_simulator.model.units import Kind, parse_quantity
 
 MAX_JOINTS = 7
 """``ROBOSIM_MAX_CHANNELS`` of the simple API's ESP32 build (firmware config.h)."""
+DEFAULT_PWM_HZ = 20000
+"""A dual-PWM bridge's frequency when its model doesn't give one."""
 
 
 class SketchError(ValueError):
@@ -187,6 +203,26 @@ class _Writer:
         name = self.joints.get(entry.ch, f"channel_{entry.ch}")
         motor = entry.motor.type
         p = board.pin
+        model = self.catalog.channel_model(entry)
+        named = getattr(entry, "driver_model", None) is not None
+        if named and model is not None and model.firmware is None:
+            self.fail(
+                f"channels[{k}].driver_model",
+                f"channel {entry.ch}: the {model.title} is planned only, so it has no sketch."
+                f" {model.planned}",
+            )
+            return None
+        joint_enc = ""
+        joint_wiring = ""
+        second = getattr(entry, "encoder2", None)
+        if second is not None and motor != "none":
+            found = self._encoder(
+                board, k, entry, second, "encoder2", JOINT_PREFIX, "joint encoder"
+            )
+            if found is None:
+                return None
+            joint_enc = f".jointEncoder({found[0]})"
+            joint_wiring = f"; {found[1]}"
         if motor == "odrive_can":
             node = self._setting(k, entry.motor, "motor", "node_id")
             if node is None:
@@ -195,60 +231,170 @@ class _Writer:
             return _Joint(
                 entry.ch,
                 name,
-                f'robot.addJoint("{name}", ODrive(can, {node}).currentLimit({constant}));',
-                f"ODrive axis, CAN node {node}",
+                f'robot.addJoint("{name}", ODrive(can, {node}).currentLimit({constant})'
+                f"{joint_enc});",
+                f"ODrive axis, CAN node {node}{joint_wiring}",
                 limit_constant=constant,
                 node=node,
             )
+        if motor == "rc_servo":
+            return self._servo(board, k, entry, name, model, joint_enc, joint_wiring)
+        if motor == "none":
+            found = self._encoder(board, k, entry, entry.encoder, "encoder", "", "encoder")
+            if found is None:
+                return None
+            return _Joint(
+                entry.ch,
+                name,
+                f'robot.addEncoder("{name}", {found[0]});',
+                f"no motor (encoder only); {found[1]}",
+            )
         if motor in ("stepper_open_loop", "stepper_closed_loop", "dc"):
-            if motor == "dc":
-                first, second = (
+            pins = self.board_pins.get(entry.ch, {})
+            in_in = motor == "dc" and "in1" in pins
+            if in_in:
+                first, second_pin = (
+                    self._pin(board, entry, "in1", "IN1"),
+                    self._pin(board, entry, "in2", "IN2"),
+                )
+            elif motor == "dc":
+                first, second_pin = (
                     self._pin(board, entry, "pwm", "PWM"),
                     self._pin(board, entry, "dir", "DIR"),
                 )
             else:
-                first, second = (
+                first, second_pin = (
                     self._pin(board, entry, "step", "STEP"),
                     self._pin(board, entry, "dir", "DIR"),
                 )
-            pins = self.board_pins.get(entry.ch, {})
             encoder = ""
             encoder_wiring = ""
             if motor != "stepper_open_loop":
-                a = self._pin(board, entry, "enc_a", "encoder A")
-                b = self._pin(board, entry, "enc_b", "encoder B")
-                cpr = self._setting(k, entry.encoder, "encoder", "cpr")
-                if a is None or b is None or cpr is None:
+                found = self._encoder(board, k, entry, entry.encoder, "encoder", "", "encoder")
+                if found is None:
                     return None
-                encoder = f", Quadrature({a}, {b}, {cpr})"
-                encoder_wiring = f"; encoder A -> {p(a)}, B -> {p(b)} ({cpr} counts per turn)"
-            if first is None or second is None:
+                encoder = f", {found[0]}"
+                encoder_wiring = f"; {found[1]}"
+            if first is None or second_pin is None:
                 return None
             en = pins.get("en")
-            if motor == "dc":
-                driver = f"PwmHBridge({first}, {second})"
-                wiring = f"PWM -> {p(first)}, DIR -> {p(second)}"
+            if in_in:
+                hz = (model.pwm_hz if model is not None else None) or DEFAULT_PWM_HZ
+                a, b = self._driver_pin_names(model, ("in1", "IN1"), ("in2", "IN2"))
+                driver = f"PwmHBridge::inIn({first}, {second_pin}).frequency({hz})"
+                wiring = f"{a} -> {p(first)}, {b} -> {p(second_pin)} (PWM {_number(hz / 1000)} kHz)"
+            elif motor == "dc":
+                driver = f"PwmHBridge({first}, {second_pin})"
+                wiring = f"PWM -> {p(first)}, DIR -> {p(second_pin)}"
                 if pins.get("in2") is not None:
                     driver += f".in2({pins['in2']})"
-                    wiring = f"PWM -> {p(first)}, IN1 -> {p(second)}, IN2 -> {p(pins['in2'])}"
+                    wiring = f"PWM -> {p(first)}, IN1 -> {p(second_pin)}, IN2 -> {p(pins['in2'])}"
                 if en is not None:
                     driver += f".enablePin({en})"
                     wiring += f", EN -> {p(en)}"
             else:
-                driver = f"StepDir({first}, {second}{f', {en}' if en is not None else ''})"
-                wiring = f"STEP -> {p(first)}, DIR -> {p(second)}"
+                driver = f"StepDir({first}, {second_pin}{f', {en}' if en is not None else ''})"
+                wiring = f"STEP -> {p(first)}, DIR -> {p(second_pin)}"
                 if en is not None:
                     wiring += f", EN -> {p(en)}"
+            if named and model is not None:
+                wiring = f"{model.title}: {wiring}"
+                if getattr(entry, "level_shifter", None):
+                    wiring += " (through the level shifter)"
             return _Joint(
                 entry.ch,
                 name,
-                f'robot.addJoint("{name}", {driver}{encoder});',
-                wiring + encoder_wiring,
+                f'robot.addJoint("{name}", {driver}{joint_enc}{encoder});',
+                wiring + encoder_wiring + joint_wiring,
             )
         self.fail(
             f"channels[{k}].motor.type",
             f"channel {entry.ch}: the simple Arduino API has no driver for motor type"
-            f" '{motor}' (it has odrive_can, stepper_open_loop, stepper_closed_loop, dc)",
+            f" '{motor}' (it has odrive_can, stepper_open_loop, stepper_closed_loop, dc,"
+            " rc_servo and none)",
+        )
+        return None
+
+    @staticmethod
+    def _driver_pin_names(model: DriverModel | None, *roles: tuple[str, str]) -> tuple[str, ...]:
+        """The driver's names for these pin roles (RPWM, AIN1…), else the given ones."""
+        names = {s.role: s.driver_pin for s in model.signals} if model is not None else {}
+        return tuple(names.get(role) or fallback for role, fallback in roles)
+
+    def _servo(
+        self,
+        board: Board,
+        k: int,
+        entry: ps.ChannelEntry,
+        name: str,
+        model: DriverModel | None,
+        joint_enc: str,
+        joint_wiring: str,
+    ) -> _Joint | None:
+        servo = getattr(entry, "servo", None)
+        pin = self._pin(board, entry, "signal", "servo signal")
+        if servo is None:
+            self.fail(
+                f"channels[{k}].servo",
+                f"channel {entry.ch}: an RC servo needs its pulse range and travel (servo)",
+            )
+            return None
+        try:
+            travel = math.degrees(parse_quantity(servo.range, Kind.ANGLE))
+        except ValueError:
+            self.fail(
+                f"channels[{k}].servo.range", f"channel {entry.ch}: servo.range isn't an angle"
+            )
+            return None
+        if pin is None:
+            return None
+        title = f"{model.title}: " if model is not None and not model.default else ""
+        return _Joint(
+            entry.ch,
+            name,
+            f'robot.addJoint("{name}", Servo({pin}, {servo.min_us}, {servo.max_us},'
+            f" {_number(round(travel, 3))}){joint_enc});",
+            f"{title}servo signal -> {board.pin(pin)} ({servo.min_us} to {servo.max_us} µs"
+            f" = {_number(round(travel, 3))}°); power it from its own supply{joint_wiring}",
+        )
+
+    def _encoder(
+        self,
+        board: Board,
+        k: int,
+        entry: ps.ChannelEntry,
+        part: ps.Part,
+        part_name: str,
+        prefix: str,
+        what: str,
+    ) -> tuple[str, str] | None:
+        """(the encoder's expression, its wiring) for a motor or joint encoder."""
+        p = board.pin
+        kind = part.type
+        if kind == "quadrature":
+            a = self._pin(board, entry, f"{prefix}enc_a", f"{what} A")
+            b = self._pin(board, entry, f"{prefix}enc_b", f"{what} B")
+            cpr = self._setting(k, part, part_name, "cpr")
+            if a is None or b is None or cpr is None:
+                return None
+            return (
+                f"Quadrature({a}, {b}, {cpr})",
+                f"{what} A -> {p(a)}, B -> {p(b)} ({cpr} counts per turn)",
+            )
+        if kind == "as5047_spi":
+            cs = self._pin(board, entry, f"{prefix}cs", f"{what} CS")
+            if cs is None:
+                return None
+            return (
+                f"As5047({cs})",
+                f"{what} AS5047 CS -> {p(cs)}, SCK -> {p(18)}, MISO -> {p(19)}, MOSI -> {p(23)}",
+            )
+        if kind == "as5600":
+            return "As5600()", f"{what} AS5600 SDA -> {p(21)}, SCL -> {p(22)}"
+        self.fail(
+            f"channels[{k}].{part_name}.type",
+            f"channel {entry.ch}: the simple Arduino API has no {what} '{kind}'"
+            " (it has quadrature, as5047_spi and as5600)",
         )
         return None
 

@@ -132,22 +132,8 @@ def test_the_bench_check_refuses_until_confirmed() -> None:
     assert "a test pattern" in err.value.message
 
 
-@pytest.mark.parametrize(
-    ("method", "url", "task"),
-    [
-        ("get", "/api/editor/builder/catalog", "P7-T12"),
-        ("post", "/api/editor/builder/parts", "P7-T12"),
-        ("post", "/api/editor/builder/import-v74", "P7-T12"),
-        ("put", "/api/editor/drafts/my_arm", "P7-T12"),
-        ("post", "/api/editor/stats", "P7-T12"),
-    ],
-)
-def test_each_new_route_answers_501_naming_its_task(
-    client: TestClient, method: str, url: str, task: str
-) -> None:
-    response = getattr(client, method)(url)
-    assert response.status_code == 501
-    assert task in response.json()["detail"]
+# The Phase 7 REST stubs (builder, drafts, stats) landed with P7-T12: their own
+# tests are backend/tests/test_builder_api.py.
 
 
 def test_the_robot_routes_are_unchanged(client: TestClient) -> None:
