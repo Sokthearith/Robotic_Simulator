@@ -244,7 +244,10 @@ in `frontend/tests/e2e/telemetry-graphs.spec.ts`.
   pointer ("at 12.34 s"), so values are accessible without the chart.
 - ✅ **Pause / Resume** (button or `P`; `P` is ignored while typing in a text
   field or inside a dialog): the charts and values freeze and stay readable;
-  data keeps arriving underneath. **Zoom:** drag across a chart (time only), or
+  data keeps arriving underneath. Hovering a chart shows the exact values at
+  that instant ("at 12.34 s"); keyboard focus on a chart has no cursor of its
+  own, so from the keyboard the values text gives the exact latest (or, when
+  paused, frozen) values. **Zoom:** drag across a chart (time only), or
   **Zoom in** from the keyboard (the newest half); zooming pauses. **Reset
   zoom** goes back to the 10 s window; **Resume** follows live again.
 - ✅ **Export CSV** of what is visible (the zoomed span, if zoomed), made in the
@@ -288,7 +291,13 @@ then each one says, in plain words, that this backend can't do it yet.
   `CONFIRM_NEEDED` answer opens a dialog naming each held-back gain, from its
   old value to the new one ("from unknown, the board's default" when the
   backend never sent it); **Cancel** has the focus, **Send anyway** resends
-  with `confirm`.
+  with `confirm`. After a second change, **Restore previous gains** puts back,
+  in one click, the values from before the last change (with *Before the last
+  change: …* under it). A gain first sent in that change had the board's own
+  value before, which protocol v0 can't read, so it stays and the note says so.
+  Neither the backend nor the board reports default gains, so the panel can't
+  offer "factory defaults": send the defaults once, and every later change can
+  be undone.
 - **Step test:** a step size in the joint's display unit (degrees or mm, at
   most 5, like a jog), then **Run step**. The chart shows the commanded ramp
   (amber, dashed) and the position (primary, solid); the metrics are written

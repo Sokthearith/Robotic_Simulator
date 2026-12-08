@@ -23,7 +23,7 @@ import type { HardwareShell, ShellState } from '../../app/hardware';
 import type { ViewMode } from '../viewMode';
 import { chartLines, drawChart, FIT_STYLE, STEP_STYLE, swatch, type ChartLine } from './chart';
 import { tuningErrorWords, type TuningAction } from './errors';
-import { MODEL_CHOICES, modelLabel, paramLines, r2Words } from './fit';
+import { MODEL_CHOICES, modelLabel, modelSeriesIndex, paramLines, r2Words } from './fit';
 import {
   appliedWords,
   confirmLines,
@@ -31,6 +31,8 @@ import {
   gainFields,
   isConfirmDetails,
   pidAvailability,
+  restorePlan,
+  sameGains,
   tuneTargets,
   validateGains,
   type TuneTarget,
@@ -102,6 +104,8 @@ export class TuningPanel {
   private selected: string | null = null;
   /** The last `hw.gains` reply per joint: what the backend knows it sent. */
   private readonly applied = new Map<string, Record<string, number>>();
+  /** The reply before the last one per joint: what *Restore previous gains* sends back. */
+  private readonly previous = new Map<string, Record<string, number>>();
   private gainKey = '';
   private readonly gainInputs = new Map<string, HTMLInputElement>();
   private readonly busy = new Set<Busy>();
@@ -128,6 +132,9 @@ export class TuningPanel {
   private readonly gainsBox: HTMLElement;
   private readonly apply: Action;
   private readonly appliedNote: HTMLElement;
+  private readonly restoreBox: HTMLElement;
+  private readonly restore: Action;
+  private readonly restoreNote: HTMLElement;
   private readonly stepDelta: HTMLInputElement;
   private readonly stepDeltaLabel: HTMLElement;
   private readonly run: Action;
@@ -211,6 +218,16 @@ export class TuningPanel {
     this.gainsBox = h('div', { id: 'tn-gains', class: 'tn-gains' });
     this.apply = this.action('tn-apply', 'Apply', true, () => void this.applyGains(false));
     this.appliedNote = h('p', { id: 'tn-applied', class: 'tn-note' });
+    this.restore = this.action('tn-restore', 'Restore previous gains', false, () => this.restoreGains());
+    this.restoreNote = h('p', { id: 'tn-restore-note', class: 'tn-note' });
+    this.restore.button.setAttribute('aria-describedby', 'tn-restore-note');
+    this.restoreBox = h(
+      'div',
+      { id: 'tn-restore-box', hidden: true },
+      h('div', { class: 'tn-actions' }, this.restore.button),
+      this.restore.reason,
+      this.restoreNote,
+    );
     this.pidOn = h(
       'div',
       { id: 'tn-pid-on' },
@@ -231,6 +248,7 @@ export class TuningPanel {
         this.apply.reason,
       ),
       this.appliedNote,
+      this.restoreBox,
       this.msg.gains,
     );
 
@@ -448,6 +466,8 @@ export class TuningPanel {
 
     this.unsubscribe.push(
       deps.ws.on('hw.gains', (m) => {
+        const before = this.applied.get(m.joint);
+        if (before && !sameGains(before, m.gains)) this.previous.set(m.joint, before);
         this.applied.set(m.joint, { ...m.gains });
         if (m.joint === this.selected) for (const [name, v] of Object.entries(m.gains)) this.setGainInput(name, v);
         this.render();
@@ -652,11 +672,20 @@ export class TuningPanel {
     this.appliedNote.textContent = words
       ? `Last applied: ${words}`
       : "Nothing applied from this tab yet: the board uses its own values, which it can't report.";
-    this.setAction(
-      this.apply,
-      t.control === 'you' ? null : 'Another tab controls this device, so gains are set from there.',
-      this.busy.has('gains') ? 'Applying…' : null,
-    );
+    const notController = t.control === 'you' ? null : 'Another tab controls this device, so gains are set from there.';
+    this.setAction(this.apply, notController, this.busy.has('gains') ? 'Applying…' : null);
+    // The last good gains, one click away (PLAN-phase-5 risks: bad gains make a joint oscillate).
+    const plan = restorePlan(this.previous.get(t.joint), applied, avail.names);
+    this.restoreBox.hidden = plan === null;
+    if (plan) {
+      const lost = plan.unknown.length
+        ? ` ${plan.unknown.join(', ')} had the board's own ${plan.unknown.length === 1 ? 'value' : 'values'} before, which can't be read back, so ${plan.unknown.length === 1 ? 'it stays' : 'they stay'} as now.`
+        : '';
+      this.restoreNote.textContent = `Before the last change: ${plan.words}.${lost}`;
+      this.setAction(this.restore, notController, this.busy.has('gains') ? 'Applying…' : null);
+      // setAction drops aria-describedby when usable: keep the note as the description.
+      if (!notController) this.restore.button.setAttribute('aria-describedby', 'tn-restore-note');
+    }
   }
 
   private renderStep(t: TuneTarget, s: Readonly<ShellState>): void {
@@ -782,9 +811,9 @@ export class TuningPanel {
     }
     const fit = this.fit && this.fit.joint === joint ? this.fit : null;
     if (fit) {
-      const last = fit.series.length - 1;
+      const model = modelSeriesIndex(fit.series);
       const { lines, unit } = chartLines(fit.series, u, (s, i) =>
-        i === last && last > 0
+        i === model
           ? FIT_STYLE.model
           : { ...FIT_STYLE.data, label: `${FIT_STYLE.data.label} ${SIGNAL_WORDS[s.name] ?? s.name}` },
       );
@@ -866,6 +895,14 @@ export class TuningPanel {
       'gains',
       `Sent to ${this.unitsOf(joint).label}: ${sent.map((n) => `${n} ${reply.gains[n] ?? toSend[n]}`).join(', ')}.`,
     );
+  }
+
+  private restoreGains(): void {
+    const t = this.target;
+    if (!t) return;
+    const plan = restorePlan(this.previous.get(t.joint), this.applied.get(t.joint), t.gains);
+    if (!plan) return;
+    void this.applyGains(false, plan.gains);
   }
 
   private openConfirm(joint: string, gains: Record<string, number>, details: ConfirmDetails): void {

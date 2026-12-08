@@ -157,3 +157,38 @@ export function appliedWords(applied: Readonly<Record<string, number>>, names: r
   if (!keys.length) return '';
   return keys.map((n) => `${n} ${fmtGain(applied[n]!)}`).join(' · ');
 }
+
+/** Two sets of gains hold the same values. */
+export function sameGains(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): boolean {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => k in b && a[k] === b[k]);
+}
+
+/** What one click on *Restore* sends: the gains before the last change, and the ones it can't put back. */
+export interface RestorePlan {
+  /** The earlier value of every gain that changed since (what `hw.gains` sends). */
+  gains: Record<string, number>;
+  /** Gains first sent in the last change: before it they had the board's own value, which nobody can read back. */
+  unknown: string[];
+  /** The earlier set in words, in the channel's order. */
+  words: string;
+}
+
+/**
+ * Undo the last change of gains (UI_DESIGN.md §7a): `previous` is the reply
+ * before the last one, `current` the last one. Null when there is nothing to
+ * put back. A gain that `previous` doesn't know was at the board's default,
+ * which protocol v0 can't read, so it is listed in `unknown` and left as is.
+ */
+export function restorePlan(
+  previous: Readonly<Record<string, number>> | undefined,
+  current: Readonly<Record<string, number>> | undefined,
+  names: readonly string[],
+): RestorePlan | null {
+  if (!previous || !current) return null;
+  const gains: Record<string, number> = {};
+  for (const [name, v] of Object.entries(previous)) if (current[name] !== v) gains[name] = v;
+  if (!Object.keys(gains).length) return null;
+  const unknown = names.filter((n) => n in current && !(n in previous));
+  return { gains, unknown, words: appliedWords(previous, names) };
+}

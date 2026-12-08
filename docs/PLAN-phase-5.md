@@ -313,13 +313,16 @@ profiles/esp32_odrive_can.example.yaml
 ## Step 5: UI, telemetry dock and tuning panel
 
 ### Tasks
-- [ ] **P5-T7** `ui/graphs/`: the bottom dock (Advanced mode only, collapsed
+- [x] **P5-T7** `ui/graphs/`: the bottom dock (Advanced mode only, collapsed
   by default, resizable), one uPlot chart per selected joint: target dashed,
   position solid, error in its own small chart, each signal with its own
   dash style and colour; current values as text beside the legend; Pause /
   Resume (`P`), zoom, **Export CSV** of the visible window (client-side,
   same columns as ADR-0012), the empty state from UI_DESIGN §2. Only fields
   the device streams are offered (`cur` only if listed). UI_DESIGN.md §7.
+  (#84; it also added the Basic / Advanced switch the dock needs:
+  `frontend/index.html`, `frontend/src/main.ts` and a new
+  `frontend/src/ui/viewMode.ts`, which the tuning panel and Phase 6 reuse.)
 - [ ] **P5-T8** `ui/tuning/`: the PID panel (fields from the channel's
   `gains`, hidden without `pid_tuning`; Apply sends `hw.gains`; the last
   applied values shown; a `CONFIRM_NEEDED` answer opens a confirm dialog
@@ -477,7 +480,7 @@ closes. A file can move to a later task once the earlier owner's PR is merged
 | P5-T4 | FakeDevice PID plant + `SET_GAINS` | `hardware/devices/fake.py`, `hardware/devices/sim_plant.py`, `backend/tests/test_fake_device.py`, `backend/tests/test_fake_plant.py`, `backend/tests/gains_checks.py`, `backend/tests/test_fake_gains.py` | T1 | feat/p5-t4-fake-plant |
 | P5-T5 | Recorder and CSV | `telemetry/{recorder,csv}.py`, `api/recordings.py` (after T1), `backend/tests/test_recorder.py`, `backend/tests/test_recordings_api.py` | T1 | feat/p5-t5-recorder |
 | P5-T6 | Tuning API in the session | `session/hardware.py`, `hardware/manager.py`, `hardware/devices/client.py`, `backend/tests/test_ws_tuning.py` | T1, T2, T4, T5 | feat/p5-t6-tuning-api |
-| P5-T7 | Telemetry dock (uPlot) | `frontend/src/ui/graphs/*` (after T1), `frontend/tests/unit/graphs*.test.ts`, `frontend/tests/e2e/telemetry-graphs.spec.ts`, `docs/UI_DESIGN.md` (after P4-T9) | T1 | feat/p5-t7-graphs |
+| P5-T7 | Telemetry dock (uPlot) | `frontend/src/ui/graphs/*` (after T1), `frontend/tests/unit/graphs*.test.ts`, `frontend/tests/e2e/telemetry-graphs.spec.ts`, `docs/UI_DESIGN.md` (after P4-T9); also touched `frontend/index.html`, `frontend/src/main.ts` and the new `frontend/src/ui/viewMode.ts` (the Basic / Advanced switch, #84) | T1 | feat/p5-t7-graphs |
 | P5-T8 | Tuning panel | `frontend/src/ui/tuning/*` (after T1), `frontend/tests/unit/tuning*.test.ts`, `frontend/tests/e2e/tuning.spec.ts`, `docs/GETTING_STARTED.md` (after P4-T9) | T1, T6 (for its e2e) | feat/p5-t8-tuning-ui |
 | P5-T9 | Firmware `SET_GAINS` + v0 bandwidth | `firmware/lib/RoboSimDevice/src/{protocol,device,channel}/*`, `firmware/test/{test_protocol,test_device,test_channel}/*`, `firmware/test/vectors/*`, `tools/make_protocol_vectors.py` (`SET_GAINS` out of `FIRMWARE_LATER`), `tools/measure_bandwidth.py`, `backend/tests/test_bandwidth.py`, `docs/DEVICE_PROTOCOL.md` §8 (after T1) | T1 | feat/p5-t9-fw-gains |
 | P5-T10 | CANSimple codec + simulated ODrive | `firmware/lib/RoboSimDevice/src/odrive/CanSimple.*`, `firmware/lib/RoboSimDevice/src/sim/{SimCanBus,SimODrive}.*`, `firmware/test/test_odrive_sim/*` | T1 | feat/p5-t10-sim-odrive |

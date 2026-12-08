@@ -78,3 +78,14 @@ export function r2Words(r2: number): R2Words {
 export function modelLabel(model: ModelKind): string {
   return MODEL_CHOICES.find((m) => m.value === model)?.label ?? model;
 }
+
+/**
+ * Which series of `analysis.model` is the model's response: the one named
+ * `model` (or ending in `_model`), else the last of several (WEBSOCKET_API.md
+ * §5 sends the data, then the model). -1: none (only data).
+ */
+export function modelSeriesIndex(series: readonly { name: string }[]): number {
+  const named = series.findIndex((s) => s.name === 'model' || s.name.endsWith('_model'));
+  if (named >= 0) return named;
+  return series.length > 1 ? series.length - 1 : -1;
+}

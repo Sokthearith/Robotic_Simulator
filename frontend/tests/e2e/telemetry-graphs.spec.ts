@@ -212,9 +212,9 @@ test('telemetry dock: Advanced only, live graphs, pause, zoom, export CSV, keybo
     await expect(pause).toHaveText('Pause');
 
     // ---- 8. the median chart update is under 8 ms ------------------------------
-    await page.waitForTimeout(2000);
+    // Poll rather than wait a fixed time: the update count follows the frame rate, which drops under load.
+    await expect.poll(async () => (await stats(page)).setDataMs.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(50);
     const perf = await stats(page);
-    expect(perf.setDataMs.length).toBeGreaterThanOrEqual(50);
     console.log(
       `median setData ${perf.medianMs.toFixed(3)} ms over ${perf.setDataMs.length} updates (${perf.points.shoulder} points, ${perf.spanS.shoulder?.toFixed(1)} s shown)`,
     );

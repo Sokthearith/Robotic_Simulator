@@ -9,6 +9,8 @@ import {
   gainFields,
   isConfirmDetails,
   pidAvailability,
+  restorePlan,
+  sameGains,
   tuneTargets,
   UNKNOWN_CURRENT,
   validateGains,
@@ -188,5 +190,38 @@ describe('tuningErrorWords', () => {
       /^Refused: that position is past a joint limit \(q1: 3 outside\)/,
     );
     expect(tuningErrorWords(e('TIMEOUT'), 'record')).toMatch(/didn't answer in time/);
+  });
+});
+
+describe('restorePlan (one click back to the gains before the last change)', () => {
+  const names = ['p', 'i', 'd'];
+
+  it('nothing to put back before a second change', () => {
+    expect(restorePlan(undefined, { p: 2 }, names)).toBeNull();
+    expect(restorePlan(undefined, undefined, names)).toBeNull();
+    expect(restorePlan({ p: 2 }, { p: 2 }, names)).toBeNull();
+  });
+
+  it('sends the earlier value of every gain that changed, nothing else', () => {
+    const plan = restorePlan({ p: 2, i: 1, d: 0.1 }, { p: 8, i: 1, d: 0.1 }, names);
+    expect(plan).toEqual({ gains: { p: 2 }, unknown: [], words: 'p 2 · i 1 · d 0.1' });
+  });
+
+  it("names the gains that had the board's own value before (they can't be read back)", () => {
+    const plan = restorePlan({ p: 2 }, { p: 8, i: 1, d: 0.1 }, names);
+    expect(plan).toEqual({ gains: { p: 2 }, unknown: ['i', 'd'], words: 'p 2' });
+  });
+
+  it('a change that only set unknown gains leaves nothing to send', () => {
+    expect(restorePlan({ p: 2 }, { p: 2, i: 1 }, names)).toBeNull();
+  });
+});
+
+describe('sameGains', () => {
+  it('same names and values, in any order', () => {
+    expect(sameGains({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(true);
+    expect(sameGains({ a: 1 }, { a: 1, b: 2 })).toBe(false);
+    expect(sameGains({ a: 1, b: 2 }, { a: 1, c: 2 })).toBe(false);
+    expect(sameGains({ a: 1 }, { a: 1.5 })).toBe(false);
   });
 });

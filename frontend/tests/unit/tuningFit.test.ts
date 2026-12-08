@@ -1,6 +1,6 @@
 /** P5-T8: system identification in plain words (ui/tuning/fit.ts). */
 import { describe, expect, it } from 'vitest';
-import { MODEL_CHOICES, modelLabel, paramLines, R2_WARN, r2Words } from '../../src/ui/tuning/fit';
+import { MODEL_CHOICES, modelLabel, modelSeriesIndex, paramLines, R2_WARN, r2Words } from '../../src/ui/tuning/fit';
 
 describe('paramLines', () => {
   it('each parameter with its unit, the usual names in words', () => {
@@ -44,5 +44,19 @@ describe('models', () => {
   it('both API models, the position model first', () => {
     expect(MODEL_CHOICES.map((m) => m.value)).toEqual(['dc_motor', 'fopdt']);
     expect(modelLabel('fopdt')).toBe('Speed model (first order + dead time)');
+  });
+});
+
+describe('modelSeriesIndex', () => {
+  it("the series named model, wherever it is", () => {
+    expect(modelSeriesIndex([{ name: 'model' }, { name: 'pos' }])).toBe(0);
+    expect(modelSeriesIndex([{ name: 'vel' }, { name: 'vel_model' }, { name: 'out' }])).toBe(1);
+  });
+  it('else the last of several (the data first, then the model)', () => {
+    expect(modelSeriesIndex([{ name: 'pos' }, { name: 'fit' }])).toBe(1);
+  });
+  it('none when there is only data', () => {
+    expect(modelSeriesIndex([{ name: 'pos' }])).toBe(-1);
+    expect(modelSeriesIndex([])).toBe(-1);
   });
 });

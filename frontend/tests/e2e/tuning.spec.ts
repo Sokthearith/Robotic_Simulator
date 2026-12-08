@@ -6,9 +6,10 @@
  * Basic mode hides the panel; Advanced shows it collapsed. Open it: the empty
  * state's action opens the wizard. Connect, map `two_link_arm`, enable the
  * motors. The gain fields are the channel's `gains` capability. A negative
- * gain is refused locally (nothing sent). A high `kp` (never sent before)
- * asks to confirm ("unknown, the board's default"); a step then overshoots
- * > 10 %; the defaults back → < 5 %. Record 2 s (it stops by itself) and
+ * gain is refused locally (nothing sent). The plant's defaults, never sent
+ * before, ask to confirm ("unknown, the board's default"); then a 4x `kp`
+ * (no confirm under 10x): a step overshoots > 10 %; *Restore previous gains*
+ * puts the defaults back in one click → < 5 %. Record 2 s (it stops by itself) and
  * download the CSV. Fit the position model to the step's recording → R².
  * axe finds nothing in the panel (and the confirm dialog), in both themes;
  * every control is reachable by keyboard.
@@ -103,19 +104,6 @@ async function tabWalk(page: Page): Promise<string[]> {
     await page.keyboard.press('Tab');
   }
   return seen;
-}
-
-/** Apply what is typed. Gains never sent before need a confirm, so the dialog comes: send. */
-async function applyConfirmed(page: Page, gains: Record<string, string>, unknown: string): Promise<void> {
-  for (const [name, value] of Object.entries(gains)) await page.locator(`#tn-gain-${name}`).fill(value);
-  await page.locator('#tn-apply').click();
-  await expect(page.locator('#tn-confirm')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('#tn-confirm-list')).toContainText(`${unknown}: from unknown, the board's default`);
-  await page.locator('#tn-confirm-send').click();
-  await expect(page.locator('#tn-confirm')).toBeHidden();
-  for (const [name, value] of Object.entries(gains)) {
-    await expect(page.locator('#tn-applied')).toContainText(`${name} ${Number(value)}`, { timeout: 15_000 });
-  }
 }
 
 /** Through the open connect wizard: connect to the TCP FakeDevice, map both joints, Done. */
@@ -303,21 +291,31 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
     await expect(page.locator('#tn-gain-kp')).toHaveAttribute('aria-invalid', 'true');
     expect(frames.sent.filter((m) => m.type === 'hw.gains')).toHaveLength(0);
 
-    // ---- 5. a high kp: never sent before, so the backend asks to confirm -------
-    await page.locator('#tn-gain-kp').fill(HIGH_KP);
+    // ---- 5. the defaults, never sent before: the backend asks to confirm -------
+    for (const [name, value] of Object.entries(DEFAULTS)) await page.locator(`#tn-gain-${name}`).fill(value);
     await page.locator('#tn-apply').click();
     const dialog = page.locator('#tn-confirm');
     await expect(dialog).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('#tn-confirm-list')).toContainText(
-      `kp: from unknown, the board's default, to ${HIGH_KP}`,
+      `kp: from unknown, the board's default, to ${DEFAULTS.kp}`,
     );
     await expect(page.locator('#tn-confirm-cancel')).toBeFocused(); // the safe choice
     await axe(page, '#tuning-panel');
     await page.locator('#tn-confirm-send').click();
     await expect(dialog).toBeHidden();
+    for (const [name, value] of Object.entries(DEFAULTS)) {
+      await expect(page.locator('#tn-applied')).toContainText(`${name} ${Number(value)}`, { timeout: 15_000 });
+    }
+    await expect(page.locator('#tn-restore-box')).toBeHidden(); // nothing earlier to go back to
+
+    // ---- 5b. a high kp: 4x, under the 10x that needs a confirm -----------------
+    await page.locator('#tn-gain-kp').fill(HIGH_KP);
+    await page.locator('#tn-apply').click();
     await expect(page.locator('#tn-applied')).toContainText(`kp ${Number(HIGH_KP)}`, { timeout: 15_000 });
+    await expect(dialog).toBeHidden();
     const sentGains = frames.sent.filter((m) => m.type === 'hw.gains');
-    expect(sentGains.map((m) => m.confirm ?? false)).toEqual([false, true]);
+    expect(sentGains.map((m) => m.confirm ?? false)).toEqual([false, true, false]);
+    await expect(page.locator('#tn-restore-note')).toContainText(`Before the last change: kp ${Number(DEFAULTS.kp)}`);
 
     // ---- 6. a step with the high kp overshoots > 10 % -------------------------
     const high = await step(page, '5', frames);
@@ -328,8 +326,11 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
     await expect(page.locator('#tn-metric-settling')).toContainText('Settling time');
     await expect(page.locator('#tn-step-chart canvas').first()).toBeVisible();
 
-    // ---- 7. the defaults back: < 5 % ------------------------------------------
-    await applyConfirmed(page, DEFAULTS, 'ki'); // kp goes down (no confirm); ki, kd, i_max were never sent
+    // ---- 7. the defaults back in one click: < 5 % -----------------------------
+    await page.locator('#tn-restore').click();
+    await expect(page.locator('#tn-applied')).toContainText(`kp ${Number(DEFAULTS.kp)}`, { timeout: 15_000 });
+    expect(frames.sent.filter((m) => m.type === 'hw.gains').at(-1)).toMatchObject({ gains: { kp: Number(DEFAULTS.kp) } });
+    await expect(page.locator('#tn-gain-kp')).toHaveValue(String(Number(DEFAULTS.kp)));
     const calm = await step(page, '-5', frames);
     expect(calm).toBeLessThan(5);
     await axe(page, '#tuning-panel');
@@ -388,6 +389,7 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
     ]) {
       expect(walk).toContain(id);
     }
+    expect(walk).toContain('tn-restore');
     expect(walk.some((id) => id.startsWith('tn-rec-csv-'))).toBe(true);
 
     // ---- 11. Basic hides it again ----------------------------------------------

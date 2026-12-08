@@ -219,19 +219,23 @@ shaking past its target. You can try it with a simulated motor.
    right and press **Connect a device**. In the wizard open **Network
    (Wi-Fi)**, type the address and port it printed, connect and map the joints.
 3. Click **Hardware**, then **Enable motors**.
-4. **Change the gains.** The panel shows the gains your board lists (for the
-   simulated motor: `kp`, `ki`, `kd` and `i_max`). Type a bigger `kp`, like
-   `10.8`, and press **Apply**. A big change asks you to check it first: the
+4. **Set the starting gains.** The panel shows the gains your board lists
+   (for the simulated motor: `kp`, `ki`, `kd` and `i_max`). The board can't
+   tell the app its own values, so first type the defaults (for the simulated
+   motor: `kp` 2.7, `ki` 2, `kd` 0.067, `i_max` 0.2) and press **Apply**. A
+   gain the app never sent, or a big jump, asks you to check it first: the
    dialog shows the old and the new value. Press **Send anyway**.
-5. **Run a step test.** Leave the step size at 2° (at most 5°) and press
+5. **Change a gain.** Type a bigger `kp`, like `10.8`, and press **Apply**.
+   *Last applied* shows what the board has now.
+6. **Run a step test.** Leave the step size at 2° (at most 5°) and press
    **Run step**. The chart shows what the joint was asked to do (dashed) and
    what it did (solid). Under it, in plain words: how far it went past the
    target (*overshoot*), how fast it got there and when it settled. A big
-   `kp` overshoots: put the defaults back (`kp` 2.7, `ki` 2, `kd` 0.067,
-   `i_max` 0.2) and run another step.
-6. **Record.** Type `2` in *Length* and press **Record**. When it stops,
+   `kp` overshoots: press **Restore previous gains** to put the defaults back
+   in one click, and run another step.
+7. **Record.** Type `2` in *Length* and press **Record**. When it stops,
    press **Download CSV** to open it in a spreadsheet.
-7. **Fit a model.** Choose *Position model*, pick the step test's recording
+8. **Fit a model.** Choose *Position model*, pick the step test's recording
    and press **Fit**. You get the motor's gain and time constant, and R²: how
    well the model matches what the joint did. A low R² comes with a warning.
 
