@@ -1,6 +1,16 @@
 /** P5-T8: system identification in plain words (ui/tuning/fit.ts). */
 import { describe, expect, it } from 'vitest';
-import { MODEL_CHOICES, modelLabel, modelSeriesIndex, paramLines, R2_WARN, r2Words } from '../../src/ui/tuning/fit';
+import type { JointJson } from '../../src/api/messages';
+import {
+  MODEL_CHOICES,
+  modelLabel,
+  modelSeriesIndex,
+  paramDisplay,
+  paramLines,
+  R2_WARN,
+  r2Words,
+} from '../../src/ui/tuning/fit';
+import { jointUnits } from '../../src/ui/tuning/units';
 
 describe('paramLines', () => {
   it('each parameter with its unit, the usual names in words', () => {
@@ -58,5 +68,44 @@ describe('modelSeriesIndex', () => {
   it('none when there is only data', () => {
     expect(modelSeriesIndex([{ name: 'pos' }])).toBe(-1);
     expect(modelSeriesIndex([])).toBe(-1);
+  });
+});
+
+describe('fit parameters in the display unit, as the chart (P5-H2)', () => {
+  const joint = (over: Partial<JointJson> = {}): JointJson =>
+    ({
+      name: 'j',
+      type: 'revolute',
+      parent: 'a',
+      child: 'b',
+      origin: { xyz: [0, 0, 0], rpy: [0, 0, 0] },
+      axis: [0, 0, 1],
+      limits: { lower: -1, upper: 1, velocity: 1, acceleration: 1 },
+      label: 'J',
+      display_unit: null,
+      hardware: null,
+      ...over,
+    }) as JointJson;
+  const DEG = jointUnits(joint());
+  const MM = jointUnits(joint({ type: 'prismatic' }));
+
+  it('rad → °, m → mm, with the rest of the unit kept', () => {
+    expect(paramDisplay(1, 'rad/s per 1', DEG).unit).toBe('°/s per 1');
+    expect(paramDisplay(1, 'rad/s per 1', DEG).value).toBeCloseTo(180 / Math.PI, 9);
+    expect(paramDisplay(0.01, 'm/s per 1', MM)).toEqual({ value: 10, unit: 'mm/s per 1' });
+    expect(paramDisplay(2, 'rad', DEG).unit).toBe('°');
+  });
+
+  it('other units unchanged (time, current, a different base, no joint units)', () => {
+    expect(paramDisplay(0.05, 's', DEG)).toEqual({ value: 0.05, unit: 's' });
+    expect(paramDisplay(3, 'A', DEG)).toEqual({ value: 3, unit: 'A' });
+    expect(paramDisplay(3, 'radius', DEG)).toEqual({ value: 3, unit: 'radius' });
+    expect(paramDisplay(3, 'm/s per 1', DEG)).toEqual({ value: 3, unit: 'm/s per 1' }); // not this joint's base
+    expect(paramDisplay(3, 'rad/s per 1')).toEqual({ value: 3, unit: 'rad/s per 1' });
+  });
+
+  it('paramLines uses them', () => {
+    const lines = paramLines({ params: { K: 1, tau: 0.05 }, units: { K: 'rad/s per 1', tau: 's' } }, DEG);
+    expect(lines.map((l) => l.text)).toEqual(['K (gain) = 57.3 °/s per 1', 'τ (time constant) = 0.05 s']);
   });
 });
