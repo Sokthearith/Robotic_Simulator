@@ -4,6 +4,7 @@
 #if ROBOSIM_EASY_PLATFORM
 
 #include <new>
+#include <string.h>
 
 #include "Backend.h"
 #include "ODriveBinding.h"
@@ -38,9 +39,25 @@ const char* const kNoODrive =
 #endif
 
 #if ROBOSIM_EASY_ODRIVE
-/// The channel's settings from the sketch. The gains stay the 0.5.x defaults
-/// with gains_known false: the board doesn't know the drive's own (odrivetool),
-/// so a SET_GAINS must name every value its frame carries (ADR-0014).
+/// ODriveChannel, with its "current limit not set" refusal in the sketch's
+/// words (the channel's own names board_config.h's kCurrentLimitA).
+class EasyODriveChannel : public ODriveChannel {
+ public:
+  using ODriveChannel::ODriveChannel;
+  const char* refusal() const override {
+    static const char kNotSet[] = "current limit not set";
+    const char* why = ODriveChannel::refusal();
+    if (why != nullptr && strncmp(why, kNotSet, sizeof(kNotSet) - 1) == 0) {
+      return "current limit not set: add .currentLimit(amps) to ODrive(), at most odrivetool's";
+    }
+    return why;
+  }
+};
+
+/// The channel's settings from the sketch: the current limit (0 when the
+/// sketch didn't give one: ENABLE is then refused). The gains stay the 0.5.x
+/// defaults with gains_known false: the board doesn't know the drive's own
+/// (odrivetool), so a SET_GAINS must name every value its frame carries.
 ODriveChannel::Config odriveConfig(const ODrive& d) {
   ODriveChannel::Config c;
   c.current_limit = d.current_limit;
@@ -75,6 +92,7 @@ class SimODriveParts : public JointParts {
         channel_(bus.bus(), d.node_id, channelConfig(d)) {}
   IChannel& channel() override { return channel_; }
   ChannelInfo info() override { return channel_.channelInfo(); }
+  bool ready() override { return channel_.online(); }
 
  private:
   static SimODrive::Config driveConfig() {
@@ -98,7 +116,7 @@ class SimODriveParts : public JointParts {
   }
 
   SimODrive sim_;
-  ODriveChannel channel_;
+  EasyODriveChannel channel_;
 };
 static_assert(sizeof(SimODriveParts) <= sizes::kJointBytes, "raise ROBOSIM_EASY_JOINT_BYTES");
 #endif
@@ -134,9 +152,10 @@ class ODriveParts : public JointParts {
   ODriveParts(ICanBus& bus, const ODrive& d) : channel_(bus, d.node_id, odriveConfig(d)) {}
   IChannel& channel() override { return channel_; }
   ChannelInfo info() override { return channel_.channelInfo(); }
+  bool ready() override { return channel_.online(); }
 
  private:
-  ODriveChannel channel_;
+  EasyODriveChannel channel_;
 };
 static_assert(sizeof(ODriveParts) <= sizes::kJointBytes, "raise ROBOSIM_EASY_JOINT_BYTES");
 
@@ -185,7 +204,8 @@ JointParts* buildODrive(void* mem, CanBusParts& bus, const ODrive& driver, const
     *error = "ODrive: the CAN node id must be 0 to 63";
     return nullptr;
   }
-  if (!(driver.current_limit > 0.0f) || driver.current_limit > 1000.0f) {
+  if (driver.current_limit_set &&
+      (!(driver.current_limit > 0.0f) || driver.current_limit > 1000.0f)) {
     *error = "ODrive: currentLimit() must be a current above 0 A";
     return nullptr;
   }

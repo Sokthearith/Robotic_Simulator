@@ -67,6 +67,11 @@ class JointParts : public IDriverSettings {
   /// Before each control tick, outside the board lock (the PC build steps
   /// its simulated motors here). Nothing on a board.
   virtual void beforeTick(float dt) { (void)dt; }
+  /// Whether the joint's drive has been heard from (an ODrive's heartbeat),
+  /// so the host's ENABLE can work. Read under the board lock. The robot holds
+  /// back host messages for up to kWarmupUs after starting until every joint
+  /// is ready.
+  virtual bool ready() { return true; }
 
   /// CONFIGURE_JOINT's driver settings (IDriverSettings), for the kinds that
   /// use kind() / apply(). Refused while the channel is enabled.

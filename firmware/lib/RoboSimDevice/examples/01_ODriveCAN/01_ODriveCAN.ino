@@ -13,8 +13,11 @@
 //   CanBus can = CanBus::twai(5, 4, 250000);   // TX pin, RX pin, bit/s
 //
 // On the ODrive (odrivetool, once): axis0.config.can_node_id = 2,
-// can.config.baud_rate = 250000, and its own current / velocity / trap_traj
-// limits no looser than the robot file's. Then save_configuration().
+// can.config.baud_rate = 250000, its own current / velocity / trap_traj
+// limits no looser than the robot file's, and the two REQUIRED safety
+// settings (its watchdog, startup_closed_loop_control = False):
+// docs/boards/esp32-can-odrive.md. Then save_configuration().
+// Put your current_lim in currentLimit() below: ENABLE is refused without it.
 //
 // The 1:100 gearbox, the joint limits and the gains are NOT here: they are in
 // the robot file and the hardware profile (gear_ratio: 100) on the computer.
@@ -24,7 +27,8 @@
 CanBus can = CanBus::mcp2515(5, 250000, 8000000);  // CS pin, bit/s, crystal (Hz)
 
 void setup() {
-  robot.addJoint("joint_1", ODrive(can, 2));  // CAN node 2 = channel 0
+  // CAN node 2 = channel 0. currentLimit: odrivetool's motor.config.current_lim (A), or lower.
+  robot.addJoint("joint_1", ODrive(can, 2).currentLimit(10.0));
   robot.begin();                              // USB serial, 921600 baud
 }
 

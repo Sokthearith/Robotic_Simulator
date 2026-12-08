@@ -234,6 +234,7 @@ class Robot {
   detail::CanBusParts* busFor(const CanBus& d, const char** error);
   bool start();
   void runDueTicks();
+  bool jointsReady();
   void fail(const char* what, const char* name = nullptr);
   void say(const char* text);
   void say(const char* const* parts, size_t n);
@@ -272,6 +273,10 @@ class Robot {
   bool started_ = false;
   bool control_task_ = false;
   uint64_t next_tick_us_ = 0;
+  /// After start: host messages wait (unread) until every joint is ready()
+  /// or this time has passed (an ODrive's first heartbeat; ENABLE needs one).
+  bool warming_up_ = false;
+  uint64_t warmup_until_us_ = 0;
   uint64_t error_said_us_ = 0;
   bool error_said_ = false;
   char error_[112] = "";

@@ -19,6 +19,10 @@ constexpr const char* kFirmwareVersion = "0.1.0";  // library.json, library.prop
 constexpr uint64_t kTickUs = 1000;                  // the control rate: 1 kHz
 constexpr float kTickS = 0.001f;
 constexpr int kMaxCatchUpTicks = 100;  // after a stall, don't replay more than 100 ms
+/// The longest the robot holds back host messages after starting, for the
+/// drives to be heard (an ODrive sends a heartbeat every 100 ms): two of its
+/// periods and a margin, as the esp32_odrive app. update() never blocks.
+constexpr uint64_t kWarmupUs = 250000;
 
 void tickThunk(void* arg, float dt) { static_cast<Robot*>(arg)->controlTick(dt); }
 
@@ -230,7 +234,23 @@ void Robot::update() {
   if (!control_task_) {
     runDueTicks();
   }
+  if (warming_up_) {
+    if (!jointsReady() && board_->micros() < warmup_until_us_) {
+      return;  // the host's bytes wait in the link's buffer
+    }
+    warming_up_ = false;
+  }
   device_.poll();
+}
+
+bool Robot::jointsReady() {
+  BoardLock lock(*board_);
+  for (size_t i = 0; i < count_; ++i) {
+    if (!joints_[i].parts_->ready()) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool Robot::start() {
@@ -255,6 +275,8 @@ bool Robot::start() {
   }
   say("ready");
   next_tick_us_ = board_->micros() + kTickUs;
+  warming_up_ = true;
+  warmup_until_us_ = board_->micros() + kWarmupUs;
   control_task_ = builtin_ != nullptr && board_ == builtin_ &&
                   detail::startControlTask(*builtin_, &tickThunk, this);
   return true;

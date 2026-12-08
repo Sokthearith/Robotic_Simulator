@@ -140,7 +140,7 @@ CanBus can = CanBus::mcp2515(5, 250000, 8000000);  // CS pin, bit/s, crystal (Hz
 // or:      CanBus::twai(5, 4, 250000);             // the ESP32's own CAN: TX, RX, bit/s
 
 void setup() {
-  robot.addJoint("joint_1", ODrive(can, 2));        // CAN node 2
+  robot.addJoint("joint_1", ODrive(can, 2).currentLimit(10.0));  // CAN node 2, amps
   robot.begin();
 }
 ```
@@ -159,11 +159,15 @@ void setup() {
   ODrive's own watchdog (it stops the motor if the ESP32 dies mid-move) and
   `startup_closed_loop_control` off (after a power cut the motor comes back
   off).
-- `.currentLimit(amps)`: at every Enable the board sets the ODrive's current
-  limit to this, **10 A** unless you say otherwise. It replaces the limit
-  set in odrivetool, so give your motor's, or lower:
-  `ODrive(can, 2).currentLimit(4.0)`. The speed limit comes from the robot
-  file (× 1.25).
+- **`.currentLimit(amps)` is required.** At every Enable the board sets the
+  ODrive's current limit to it (`Set_Limits`), over the one set in
+  odrivetool, so give odrivetool's `motor.config.current_lim` or lower.
+  Without it the sketch still runs, but the app's Enable is refused with
+  `current limit not set: add .currentLimit(amps) to ODrive(), at most
+  odrivetool's`. The speed limit comes from the robot file (× 1.25).
+- At start the board gives the ODrive up to 0.25 s to be heard (its
+  heartbeat) before it answers the app: Enable needs a drive that answers.
+  `robot.update()` doesn't wait meanwhile.
 - Gains: the board doesn't know the gains set in odrivetool, so the app's
   PID panel must send `vel_gain` and `vel_integrator_gain` together the first
   time (the board refuses one alone).
@@ -275,7 +279,7 @@ difference: **the gear ratio, limits and direction move to the computer.**
 | `robot.begin(115200);` | `robot.begin();` | 921600 baud by default; `robot.begin(115200)` works if the profile says 115200 |
 | `CanBus can(5, 4, 500000);` | `CanBus can = CanBus::twai(5, 4, 500000);` | |
 | `CanBus::mcp2515(5, 250000, 8000000)` | the same | |
-| `ODriveMotor base(can, 0);` + `robot.addJoint("base", base)` | `robot.addJoint("base", ODrive(can, 0));` | |
+| `ODriveMotor base(can, 0);` + `robot.addJoint("base", base)` | `robot.addJoint("base", ODrive(can, 0).currentLimit(8.0));` | The current limit is required (odrivetool's or lower) |
 | `.gearRatio(100)` | `gear_ratio: 100` in the profile's mapping | One place for it |
 | `.limitsDegrees(-90, 90)`, `.maxVelocity(...)` | the robot file's joint limits | Sent to the board on connect |
 | `Joint::reversed()` | `direction: -1` in the mapping | `StepDir(...).reversed()` is for a motor wired backwards |

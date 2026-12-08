@@ -11,6 +11,7 @@
 // nothing, during setup() or after it.
 #include <unity.h>
 
+#include <memory>
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
@@ -335,6 +336,49 @@ void test_stepdir_sketch_allocates_nothing() {
 
 // ---- 01_ODriveCAN --------------------------------------------------------------------------
 
+/// Without .currentLimit() the ODrive joint is there, but ENABLE is refused
+/// and the NACK says what to add to the sketch. (Runs first: its robot is
+/// destroyed at the end, which frees its slot of ODriveBus's pool of 2 for the
+/// two 01_ODriveCAN robots.)
+void test_odrive_without_current_limit_refuses_enable() {
+  Bench bench;
+  auto robot = std::make_unique<easy::Robot>();  // ~400 KB with its SimCanBus
+  bench.attach(*robot);
+  const easy::CanBus can = easy::CanBus::twai(5, 4);
+  TEST_ASSERT_TRUE(robot->addJoint("j", easy::ODrive(can, 2)));
+  TEST_ASSERT_TRUE(robot->begin());
+  bench.serial.send("HELLO", kHello);
+  bench.serial.send("ENABLE", ",\"ch\":0");
+  bench.run(20, [&] { robot->update(); });
+  const char* out = bench.serial.take();
+  assertCrcs(out);
+  const char* nack = strstr(out, "\"t\":\"NACK\"");
+  TEST_ASSERT_NOT_NULL_MESSAGE(nack, out);
+  assertHas(nack, "\"code\":\"CONFIG\"");
+  assertHas(nack, "channel 0: current limit not set: add .currentLimit(amps) to ODrive()");
+  TEST_ASSERT_FALSE(robot->joint("j").enabled());
+}
+
+/// Host messages wait until the ODrive has been heard (ENABLE needs its
+/// heartbeat), at most 250 ms, and update() never blocks meanwhile.
+void test_host_messages_wait_for_the_odrive_heartbeat() {
+  Bench bench;
+  auto robot = std::make_unique<easy::Robot>();
+  bench.attach(*robot);
+  const easy::CanBus can = easy::CanBus::twai(5, 4);
+  TEST_ASSERT_TRUE(robot->addJoint("j", easy::ODrive(can, 2).currentLimit(3.0f)));
+  TEST_ASSERT_TRUE(robot->begin());
+  bench.serial.send("HELLO", kHello);
+  bench.serial.send("ENABLE", ",\"ch\":0");
+  bench.run(1, [&] { robot->update(); });  // starts: the ODrive not heard yet
+  TEST_ASSERT_NULL_MESSAGE(strstr(bench.serial.take(), "HELLO_ACK"), "read before the drive");
+  bench.run(20, [&] { robot->update(); });
+  const char* out = bench.serial.take();
+  assertHas(out, "\"t\":\"HELLO_ACK\"");
+  TEST_ASSERT_NULL_MESSAGE(strstr(out, "\"t\":\"NACK\""), out);
+  TEST_ASSERT_TRUE(robot->joint("j").enabled());
+}
+
 /// One ODriveChannel (on a SimCanBus with a SimODrive, on the PC), and the
 /// sketch's node id is the one it drives: a profile with another is refused.
 void test_odrive_sketch_hello_lists_one_odrive_channel() {
@@ -625,6 +669,8 @@ int main() {
   RUN_TEST(test_the_heap_counter_counts);
   RUN_TEST(test_stepdir_sketch_allocates_nothing);
   RUN_TEST(test_stepdir_sketch_builds_the_channels);
+  RUN_TEST(test_odrive_without_current_limit_refuses_enable);
+  RUN_TEST(test_host_messages_wait_for_the_odrive_heartbeat);
   RUN_TEST(test_odrive_sketch_hello_lists_one_odrive_channel);
   RUN_TEST(test_odrive_sketch_moves_and_allocates_nothing);
   RUN_TEST(test_a_bad_joint_stops_the_robot_from_starting);
