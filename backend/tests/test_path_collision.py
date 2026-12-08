@@ -9,8 +9,9 @@ predicted motion in time instead (the same 2° / 2 mm bound), and
 ``first_collision_along`` runs the same check on those samples. In hardware
 mode the session runs that from the last accepted command to every target,
 with the synchronized speeds it is about to send, after the limit and target
-checks, and refuses a colliding way there with ``COLLISION`` and ``"at
-<fraction>"``, the fraction of the move *time*; nothing reaches the device.
+checks, and refuses a colliding way there with ``COLLISION`` and ``details``
+``{pairs, at}`` (``at``: the fraction of the move *time*); nothing reaches the
+device.
 
 **The moves through the floor** (``THROUGH``) come from the v4 interference
 sweep (``golden/v4_interference.json``): take a sweep pose where v4 finds a
@@ -110,6 +111,11 @@ def predicted_hit(model: RobotModel, a: Sequence[float], b: Sequence[float], spe
     """What the session finds on the way ``a`` -> ``b`` at ``speed``, contacts at ``a`` ignored."""
     way = predicted(model, a, b, speed)
     return first_collision_along(model, way.q, way.at, ignore_start=True)
+
+
+def details(hit: Any) -> dict[str, Any]:
+    """The ``details`` of a path ``COLLISION`` (WEBSOCKET_API.md §6): ``{pairs, at}``."""
+    return {"pairs": [[p.a, p.b] for p in hit.pairs], "at": round(hit.at, 4)}
 
 
 def pairs_at(model: RobotModel, q: Sequence[float]) -> tuple[CollisionPair, ...]:
@@ -408,10 +414,8 @@ def test_a_move_whose_path_collides_is_refused_and_sends_nothing(
         refused = ask(ws, type="joints.command", q=b)
         assert refused["code"] == "COLLISION"
         assert "of the way to the target" in refused["message"]
-        *pairs, at = refused["details"]
-        assert pairs == [f"{p.a} and {p.b}" for p in expected.pairs]
-        assert at == f"at {expected.at:.4g}"
-        assert 0 < float(at.removeprefix("at ")) < 1
+        assert refused["details"] == details(expected)
+        assert 0 < refused["details"]["at"] < 1
         nothing_sent(device, start)
         assert sent(device, "SET_POSITION", start) == []
         assert latest_state(ws)["q_cmd"] == pytest.approx(a, abs=1e-9)
@@ -435,7 +439,7 @@ def test_ik_with_apply_checks_the_path_too(app: Any, client: TestClient) -> None
         start = len(device.received)
         refused = ask(ws, type="ik.solve", target=target, apply=True)
         assert refused["code"] == "COLLISION"
-        assert refused["details"][-1] == f"at {expected.at:.4g}"
+        assert refused["details"] == details(expected)
         nothing_sent(device, start)
 
 
@@ -471,9 +475,7 @@ def test_the_same_move_is_refused_at_full_speed_and_sent_at_25_percent(
         start = len(device.received)
         refused = ask(ws, type="joints.command", q=b)
         assert refused["code"] == "COLLISION", refused
-        *pairs, at = refused["details"]
-        assert pairs == [f"{p.a} and {p.b}" for p in expected.pairs]
-        assert at == f"at {expected.at:.4g}"
+        assert refused["details"] == details(expected)
         nothing_sent(device, start)
         assert latest_state(ws)["q_cmd"] == pytest.approx(a, abs=1e-9)
         # Slower, the arm bends less and clears the floor: the move goes out.

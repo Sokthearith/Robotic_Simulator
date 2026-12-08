@@ -19,8 +19,9 @@ device the session controls (``hardware_check``, set by ``api/ws.py`` from
 ``ik.solve`` (with ``apply``) and ``hw.jog`` move the hardware. Every target
 is checked here before anything is sent: the joint limits (``OUT_OF_LIMITS``),
 the interference check at the target (``COLLISION``, SAFETY.md rule 7) and,
-since Phase 4, along the way there (``COLLISION`` with ``"at <fraction>"`` as
-the last detail, the fraction of the move *time*). Each joint's speed is
+since Phase 4, along the way there (``COLLISION`` with ``details``
+``{"pairs": [[a, b], ...], "at": <fraction>}``, the fraction of the move
+*time*; WEBSOCKET_API.md §6). Each joint's speed is
 capped at ``speed`` × its velocity limit (``speed`` is 25 % after every
 enable, rule 9), and the moves are **synchronized** (``synchronized_speeds``):
 the slowest joint runs at its cap and every other joint gets the lower
@@ -40,6 +41,7 @@ import math
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -132,7 +134,7 @@ class SessionError(Exception):
         code: s.ErrorCode,
         message: str,
         hint: str | None = None,
-        details: list[str] | None = None,
+        details: list[str] | dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.code: s.ErrorCode = code
@@ -445,7 +447,7 @@ class RobotSession:
                 f"refused: the robot would collide {hit.at:.0%} of the way to the target, "
                 "so nothing was sent",
                 hint="Go around in smaller moves, lower the speed, or choose another target",
-                details=[*(f"{p.a} and {p.b}" for p in hit.pairs), f"at {hit.at:.4g}"],
+                details={"pairs": [[p.a, p.b] for p in hit.pairs], "at": round(hit.at, 4)},
             )
         try:
             hardware.command(target, qd_max)
