@@ -19,6 +19,9 @@ class IDriverSettings {
   /// `motor` and `encoder` are JSON objects as the host sent them.
   /// false refuses the whole CONFIGURE_JOINT with NACK CONFIG.
   virtual bool configure(const char* motor, const char* encoder) = 0;
+  /// Why the last configure() refused, for the NACK's msg (nullptr: the
+  /// generic text). Points at the settings' own buffer.
+  virtual const char* refusal() const { return nullptr; }
 };
 
 /// A channel's capabilities. The defaults are FakeDevice's channel

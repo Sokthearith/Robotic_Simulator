@@ -28,6 +28,9 @@ struct Hooks {
   robosim::RoboSimDevice& device;
   PosixBoard& board;
   robosim::SimAxis* axes;  ///< device.channelCount() of them
+  /// "stall": blocks or frees channel `ch`'s motor (a SimAxis's, or a
+  /// simulated ODrive's with --odrive).
+  void (*block)(void* context, size_t ch, bool on);
   /// Runs the device once (poll() and a flush), so what a hook changed is on
   /// the wire before its "ok" is printed, as with FakeDevice.
   void (*settle)(void* context);

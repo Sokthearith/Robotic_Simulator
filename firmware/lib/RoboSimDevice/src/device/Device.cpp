@@ -563,7 +563,10 @@ void RoboSimDevice::onConfigureJoint(const HostMessage& m) {
       refused = text(msg, TEXT("limits or gains out of range"));
     } else if (slot.info.settings != nullptr &&
                !slot.info.settings->configure(cj.motor(), cj.encoder())) {
-      refused = formatText(msg, TEXT("channel %u's drivers refused these settings"), ch);
+      const char* why = slot.info.settings->refusal();
+      refused = why != nullptr
+                    ? formatText(msg, TEXT("channel %u: %s"), ch, why)
+                    : formatText(msg, TEXT("channel %u's drivers refused these settings"), ch);
     } else {
       const Result r = c.configure(limits, cj.has_pid ? &gains : nullptr, stop_mode);
       if (r != Result::Ok) refused = text(msg, TEXT("invalid configuration"));

@@ -1,0 +1,106 @@
+// Mcp2515CanBus: ICanBus on an MCP2515 SPI CAN controller module (with its
+// TJA1050 transceiver), through the autowp-mcp2515 library (ADR-0014,
+// docs/boards/esp32-can-odrive.md).
+//
+// - Polled, no interrupt pin: receive() reads the chip's two receive
+//   buffers over SPI (about 15 µs a frame at 10 MHz). The control tick reads
+//   every millisecond, and at 250 kbit/s a frame takes about 0.5 ms on the
+//   wire, so the two buffers are enough unless three frames land in one
+//   millisecond; a lost frame counts in stats().rx_overruns. The ODrive
+//   channel staggers its requests so replies don't bunch up.
+// - send() puts a frame in a free transmit buffer (three) and returns at
+//   once; all three busy is a refusal (the channel retries next tick).
+// - Bus off: the MCP2515 recovers on its own; healthy() is false meanwhile
+//   (read every kStatusPeriodMs).
+// - The module's crystal sets the timing: most blue modules carry 8 MHz
+//   (the owner's), some 16 MHz. Bit rates 125k, 250k, 500k and 1M (1M needs
+//   16 or 20 MHz).
+// - The MCP2515 is a 5 V part on most modules: its SO (MISO) line needs a
+//   divider to the ESP32's 3.3 V input (see the board doc).
+//
+// Only with the library: PlatformIO env esp32_odrive_mcp2515 adds
+// autowp/autowp-mcp2515 and -D ROBOSIM_CAN_MCP2515. ROBOSIM_HAS_MCP2515 is
+// 1 when this class exists.
+#pragma once
+
+#if !defined(ESP_PLATFORM)
+#error "boards/esp32/can builds only for an ESP32 (PlatformIO env esp32_odrive_mcp2515)"
+#endif
+
+#if defined(ROBOSIM_CAN_MCP2515) || __has_include(<mcp2515.h>)
+#define ROBOSIM_HAS_MCP2515 1
+
+#include <SPI.h>
+#include <mcp2515.h>
+#include <stdint.h>
+
+#include "../../../can/ICanBus.h"
+
+namespace robosim {
+namespace esp32 {
+
+class Mcp2515CanBus : public ICanBus {
+ public:
+  struct Config {
+    int cs_pin = 5;
+    int sck_pin = 18;
+    int miso_pin = 19;  ///< through the 5 V → 3.3 V divider
+    int mosi_pin = 23;
+    /// bit/s: 125000, 250000, 500000 or 1000000; begin() refuses others.
+    uint32_t bitrate = 250000;
+    /// The module's crystal: 8000000, 16000000 or 20000000 Hz.
+    uint32_t crystal_hz = 8000000;
+    uint32_t spi_hz = 10000000;  ///< the MCP2515's maximum
+  };
+
+  /// How often the error flags are read (bus off, overruns).
+  static constexpr uint32_t kStatusPeriodMs = 100;
+
+  explicit Mcp2515CanBus(const Config& config, SPIClass& spi = SPI)
+      : config_(config), spi_(spi) {}
+  /// The usual settings: VSPI's default pins (SCK 18, MISO 19, MOSI 23).
+  Mcp2515CanBus(int cs_pin, uint32_t bitrate, uint32_t crystal_hz, SPIClass& spi = SPI)
+      : config_(make(cs_pin, bitrate, crystal_hz)), spi_(spi) {}
+  ~Mcp2515CanBus() override;
+  Mcp2515CanBus(const Mcp2515CanBus&) = delete;
+  Mcp2515CanBus& operator=(const Mcp2515CanBus&) = delete;
+
+  /// Starts SPI on the configured pins, resets the chip, sets the bit rate
+  /// and normal mode. false: the chip didn't answer or the settings are
+  /// not supported.
+  bool begin() override;
+  bool send(const CanFrame& frame) override;
+  bool receive(CanFrame* frame) override;
+  bool healthy() const override { return healthy_; }
+  CanBusStats stats() const override { return stats_; }
+
+  const Config& config() const { return config_; }
+  /// The MCP2515's EFLG register at the last status read.
+  uint8_t errorFlags() const { return flags_; }
+
+ private:
+  static Config make(int cs_pin, uint32_t bitrate, uint32_t crystal_hz) {
+    Config c;
+    c.cs_pin = cs_pin;
+    c.bitrate = bitrate;
+    c.crystal_hz = crystal_hz;
+    return c;
+  }
+  void refresh(bool force);
+
+  Config config_;
+  SPIClass& spi_;
+  // The MCP2515 object touches its pins in its constructor, so it is built
+  // in begin() (placement new), not at static-initialisation time.
+  alignas(MCP2515) unsigned char storage_[sizeof(MCP2515)];
+  MCP2515* mcp_ = nullptr;
+  bool healthy_ = false;
+  uint8_t flags_ = 0;
+  uint32_t last_status_ms_ = 0;
+  CanBusStats stats_;
+};
+
+}  // namespace esp32
+}  // namespace robosim
+
+#endif  // the library is there

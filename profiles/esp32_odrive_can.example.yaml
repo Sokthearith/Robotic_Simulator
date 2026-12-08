@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=../docs/schema/hardware-profile-0.1.json
+#
+# The project owner's bench: a FireBeetle 2 ESP32-E running the esp32_odrive
+# firmware, one MKS ODrive Mini on CAN (node 2), a 1:100 gearbox on the
+# shoulder of two_link_arm (docs/boards/esp32-can-odrive.md, ADR-0014). The
+# elbow has no drive on this bench, so it stays unmapped.
+#
+# Copy it to a profile of your own and check every line marked
+# PLACEHOLDER (NEEDS_HUMAN) before a motor turns (docs/SAFETY.md, HT-10/HT-11).
+# Full format: docs/HARDWARE_ABSTRACTION.md §5.
+#
+# - node_id must be the one the firmware drives (board_config.h kNodeId):
+#   CONFIGURE_JOINT is refused at connect otherwise, with both ids in the error.
+# - The ODrive runs its own loops: no `pid` here. Its gains are the ODrive's
+#   (pos_gain, vel_gain, vel_integrator_gain), tuned live with SET_GAINS.
+# - Set the ODrive's own current, velocity and trajectory limits with
+#   odrivetool, no looser than the robot file's joint limits × 100.
+schema: hardware-profile/0.1
+robot: two_link_arm
+
+devices:
+  - name: esp32_odrive
+    transport:
+      type: serial
+      port: auto                   # find the board by its USB id
+      match_vid_pid: "1A86:7523"   # the FireBeetle 2's CH340 USB-serial chip  # PLACEHOLDER (NEEDS_HUMAN)
+      baud: 921600                 # the protocol's default speed
+    channels:
+      - ch: 0
+        motor:
+          type: odrive_can
+          node_id: 2               # axis0's can.config.node_id
+        encoder:
+          type: odrive             # the ODrive's own encoder estimate
+
+mapping:
+  shoulder:
+    device: esp32_odrive
+    channel: 0
+    gear_ratio: 100                # 1:100: the motor turns 100 times per joint turn
+    direction: 1                   # PLACEHOLDER (NEEDS_HUMAN)
+    zero_offset: "0deg"            # PLACEHOLDER (NEEDS_HUMAN)
+  elbow: null                      # no second drive on this bench
