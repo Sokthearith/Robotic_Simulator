@@ -130,7 +130,9 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
   `dh` and `mesh` stay refused with a plain message until T2 merges.
 
 ### Module notes
-- **Owner:** one window. **Protocol/HAL:** none. The robot description
+- **Owner:** one window. **Protocol/HAL:** none. No Phase 6 file is owned
+  by an open Phase 4 task (P4-T9 owns `frontend/src/ui/*` and `app/*`;
+  the editor lives in `frontend/src/editor/`). The robot description
   gains `dh`, `mesh` (documented here).
 
 ## Step 2: Robot model, D-H and URDF
@@ -279,10 +281,12 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 
 ## Hardware tests (owner only)
 
+The coordinator copies these rows into HARDWARE_TESTS.md at phase close.
+
 | ID | Test | Needs |
 |---|---|---|
-| HT-16 | The hardware setup's sketch for the owner's bench, flashed: HT-10 (Phase 5) passes with it | P5 HT-10 |
-| HT-17 | `dclab_arm` with the saved profile: enable, jog each joint ±5°, the model follows the encoders | HT-16 |
+| HT-20 | The hardware setup's sketch for the owner's bench, flashed: HT-10 (Phase 5) passes with it | P5 HT-10 |
+| HT-21 | `dclab_arm` with the saved profile: enable, jog each joint ±5°, the model follows the encoders | HT-20 |
 
 ## Follow-ups (🔮 future, not in Phase 6)
 
@@ -299,7 +303,7 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 | D-H conversion subtly wrong | Two independent checks: A₁…Aₙ product, and an origin-form robot rewritten in D-H |
 | URDF files from the wild use features we skip | Warnings name every skipped element; fixtures include one with unsupported parts |
 | A crafted URDF or path reads files | Standard XML parser with no external entities; the mesh and save routes refuse `..` and absolute paths (tests) |
-| Pin rules drift from the firmware | The catalog is data with a test per board; HT-16 on the real board |
+| Pin rules drift from the firmware | The catalog is data with a test per board; HT-20 on the real board |
 | Large GLBs slow the viewer | Size warning above 5 MB; primitives drawn while loading |
 
 ---

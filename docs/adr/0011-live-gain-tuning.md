@@ -63,7 +63,8 @@ Option 2. `SET_GAINS {ch, gains}` is a host→device message, answered `ACK` or
 - Bad gains can make a joint oscillate. The device's existing protections
   still apply and are unchanged: following error disables and latches
   (SAFETY.md rule 6), limits (rule 2), the watchdog (rule 3), STOP (rule 10).
-  No SAFETY.md rule changes.
+  No SAFETY.md rule changes. As a guard against typos, the backend asks
+  for confirmation (`CONFIRM_NEEDED`) before a gain grows more than 10×.
 - Follow-up: P5-T1 (docs, Python codec, contract), P5-T4 (FakeDevice),
   P5-T9 (firmware), P5-T11 (the ODrive channel maps its gains to 0x1A/0x1B).
 

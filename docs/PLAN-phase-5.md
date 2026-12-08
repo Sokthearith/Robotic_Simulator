@@ -115,7 +115,6 @@ firmware/lib/RoboSimDevice/src/
 firmware/src/esp32_odrive/         the ESP32 → CAN → ODrive app
 firmware/lib/RoboSimDevice/examples/  Arduino IDE examples of the simple API
 profiles/esp32_odrive_can.example.yaml
-docs/boards/esp32-odrive-can.md
 ```
 
 ---
@@ -137,14 +136,20 @@ docs/boards/esp32-odrive-can.md
   - **Phase 6's types in `messages.ts`** (listed in PLAN-phase-6 Step 1):
     the `mesh` shape, a joint's `dh`, and the editor REST bodies.
   - DEVICE_PROTOCOL: `SET_GAINS` (§3, §5 retries), `gains` in §4, `DRIVER`
-    in §6. The Python codec's message type for `SET_GAINS`
-    (`hardware/protocol/messages.py`, `json0.py`) with a round-trip test.
+    in §6. The Python codec's message type for `SET_GAINS` and the `DRIVER`
+    fault code (`hardware/protocol/messages.py`, `json0.py`) with a
+    round-trip test (the firmware enum gets `DRIVER` in P5-T9).
+  - `hw.gains` takes `confirm?: bool`, and a new error code
+    **`CONFIRM_NEEDED`** (a gain more than 10× its current value, P5-T6).
   - Stubs with the final signatures, raising `NotImplementedError`:
     `analysis/types.py` (`Series`, `StepMetrics`, `TrackingError`,
     `ModelFit`, `Recording`), `analysis/__init__.py`, `telemetry/__init__.py`
     (`Recorder` protocol), `api/recordings.py` (router answering 501), and
     for Phase 6 an empty `api/editor/__init__.py` (`router = APIRouter()`);
     both routers included in `api/app.py`.
+  - The TS half of the contract test for the new messages goes in a **new**
+    file, `frontend/tests/unit/wsContract.p5.test.ts` (P4-T9 owns
+    `frontend/tests/unit/*` until it merges).
   - Frontend: `uplot` in `package.json` (+ lock), empty mount points for the
     dock and the tuning panel in `index.html` and `main.ts`
     (`ui/graphs/index.ts`, `ui/tuning/index.ts` exporting no-op `mount`
@@ -154,7 +159,10 @@ docs/boards/esp32-odrive-can.md
   - Firmware: `can/ICanBus.h` (the interface only) and the `esp32_odrive`
     and `esp32_easy_example` envs in `platformio.ini` (TWAI by default,
     MCP2515 by a build flag; `autowp-mcp2515` pinned to a version), plus the
-    native test envs' filters for the new test folders.
+    native test envs' filters for the new test folders. Each env gets a
+    placeholder `main.cpp` (`firmware/src/esp32_odrive/main.cpp`,
+    `firmware/src/esp32_easy_example/main.cpp`: the ESP32 placeholder app),
+    which P5-T11 and P5-T12 own after T1.
 
 ### Acceptance
 - The contract test round-trips every new message through pydantic and the
@@ -191,7 +199,7 @@ docs/boards/esp32-odrive-can.md
 - **Step metrics** on analytic second-order responses (ζ = 0.2, 0.5, 0.7, 1.0;
   ωn = 10 rad/s, 1 kHz samples): overshoot within 0.5 % of
   `exp(−πζ/√(1−ζ²))`, settling and rise time within one sample of the
-  analytic values; a response that never settles reports `settling_time =
+  closed-form response evaluated on a 1 µs grid; a response that never settles reports `settling_time =
   None`, not a number.
 - **Filters:** the low-pass attenuates a tone at 10× cutoff by ≥ 19 dB; the
   Kalman velocity's RMS error on a noisy ramp-and-sine (σ = 1 encoder count)
@@ -219,12 +227,22 @@ docs/boards/esp32-odrive-can.md
   (ADR-0011 rules, including `NACK INVALID` for unknown names or negative
   values), streams `out` as the real controller output, and keeps
   `max_telemetry_hz` 500. Documented default gains that give < 5 %
-  overshoot; a CLI `--plant` option for the pty/TCP modes.
+  overshoot; a CLI `--plant` option for the pty/TCP modes. The `SET_GAINS`
+  device checks go in a **new** shared file, `backend/tests/gains_checks.py`
+  (accepted enabled, unknown name, negative value, a device without
+  `pid_tuning`), run against FakeDevice by `test_fake_gains.py`; they don't
+  touch `device_conformance.py`, which P4-T10 is moving into
+  `conformance/` (folding them into the conformance tool is a follow-up).
 - [ ] **P5-T9** Firmware `SET_GAINS` and the bandwidth measurement:
   decoder and handler in the library (`protocol/`, `device/`, `channel/`),
-  `ChannelInfo` gains names, `pid_tuning` in `features` when every channel
-  has a tunable controller; `PidController::setGains` keeps the integrator,
-  clamped. Vectors from the Python codec. Then **measure v0**: bytes per
+  the `DRIVER` fault code in the firmware enum, `ChannelInfo` gains names,
+  `pid_tuning` in `features` when every channel has a tunable controller;
+  `PidController::setGains` keeps the integrator, clamped. **The
+  delegating-channel hook** for P5-T11: `Device` drives channels through an
+  `IChannel` interface (configure, enable, target, stop, tick, status,
+  gains by name) that the existing `Channel` implements, so a channel whose
+  loop runs elsewhere (the ODrive) can implement it without changing
+  `channel/`. Vectors from the Python codec. Then **measure v0**: bytes per
   `TELEMETRY` line for 1–7 channels × 1–5 fields from `native_device`, the
   highest rate each fits in 50 % of 921,600 baud and of a TCP link, written
   to `docs/DEVICE_PROTOCOL.md` §8 with the v1 verdict (decision 6).
@@ -234,9 +252,10 @@ docs/boards/esp32-odrive-can.md
   > 10 %; with the defaults < 5 %; `SET_GAINS` while enabled changes the
   response without a jump in the target (`err` continuous) or a fault.
 - The conformance suite still passes against FakeDevice (pty, TCP) and
-  `native_device`; new conformance checks for `SET_GAINS` (accepted
-  enabled, unknown name, negative value, a device without `pid_tuning`)
-  pass against both.
+  `native_device`. `gains_checks.py` passes against FakeDevice (P5-T4);
+  the firmware's `SET_GAINS` rules pass as native C++ tests (P5-T9); the
+  same `gains_checks.py` against `native_device` runs in P5-T11's
+  `test_firmware_gains.py` (it needs both).
 - `pio test -e native` still passes (≥ the Phase 4 count) plus the new
   `SET_GAINS` tests; the ports still build with 0 warnings.
 - The bandwidth table is in DEVICE_PROTOCOL §8 with the verdict.
@@ -257,7 +276,9 @@ docs/boards/esp32-odrive-can.md
   CSV gives the same numbers.
 - [ ] **P5-T6** The session API (`session/hardware.py`, `hardware/manager.py`,
   `hardware/devices/client.py`): `hw.telemetry_rate` (≤
-  `max_telemetry_hz`, else `NOT_SUPPORTED`); `hw.gains` (controller only,
+  `max_telemetry_hz`, else `NOT_SUPPORTED`); `hw.gains` (controller only; a value more than 10× the current one, or
+  non-zero where it was 0 for `kp`/`pos_gain`, answers `CONFIRM_NEEDED`
+  unless `confirm: true`, so a typo like 400 for 4 needs a second click;
   `NOT_SUPPORTED` without `pid_tuning` or with a name the channel doesn't
   list, nothing sent); the browser stream capped at 100 Hz (newest frame
   wins) while the recorder gets every frame; `hw.record.start/stop`;
@@ -271,6 +292,8 @@ docs/boards/esp32-odrive-can.md
   same metrics computed offline from the CSV; refused like `hw.jog` when the
   motors are off, the delta is over 5° / 5 mm, or the path collides
   (FakeDevice receives nothing).
+- `hw.gains {kp: 10× current}` → `CONFIRM_NEEDED`, nothing sent; with
+  `confirm: true` it is sent.
 - `hw.gains` while enabled → `SET_GAINS` reaches FakeDevice and the next
   step's overshoot changes as in Step 3; `hw.gains` from a watching tab →
   `HW_BUSY`; on a device without `pid_tuning` → `NOT_SUPPORTED`.
@@ -298,7 +321,8 @@ docs/boards/esp32-odrive-can.md
   the device streams are offered (`cur` only if listed). UI_DESIGN.md §7.
 - [ ] **P5-T8** `ui/tuning/`: the PID panel (fields from the channel's
   `gains`, hidden without `pid_tuning`; Apply sends `hw.gains`; the last
-  applied values shown), the step test (delta, Run, the result chart with
+  applied values shown; a `CONFIRM_NEEDED` answer opens a confirm dialog
+  naming the old and new value), the step test (delta, Run, the result chart with
   the input ramp, and the metrics in plain words: "overshoot 12 % (the joint
   went 0.6° past the target)"), recordings (Record / Stop, list, Download
   CSV), and system identification (choose model, Fit, parameters with units
@@ -348,9 +372,9 @@ docs/boards/esp32-odrive-can.md
   `board_config.h`, marked `OWNER BENCH` with the values the owner gave), a
   `--odrive N` option for `native_device` (N channels on a `SimCanBus` with
   `SimODrive`s), `profiles/esp32_odrive_can.example.yaml` (gear_ratio 100,
-  node_id 2), `docs/boards/esp32-odrive-can.md` (wiring for both back ends,
-  the 5 V MISO divider for MCP2515 modules, the odrivetool settings, the
-  bench tests).
+  node_id 2), `docs/boards/esp32-can-odrive.md` (after the Phase 4 close
+  PR creates it: the driver's status, wiring for both back ends, the 5 V
+  MISO divider for MCP2515 modules, the odrivetool settings).
 
 - [ ] **P5-T12** The simple Arduino API ([ADR-0015](adr/0015-simple-arduino-api.md)):
   `RoboSim.h` and `easy/` (the global `robot`, `addJoint`, `begin`,
@@ -393,8 +417,9 @@ docs/boards/esp32-odrive-can.md
 
 ## Hardware tests (owner only)
 
-Agents never flash a board or move a real motor. These join
-[HARDWARE_TESTS.md](HARDWARE_TESTS.md) for the owner's bench: laptop USB-C →
+Agents never flash a board or move a real motor. The coordinator copies
+these rows into [HARDWARE_TESTS.md](HARDWARE_TESTS.md) (its file) at phase
+close. The owner's bench: laptop USB-C →
 FireBeetle 2 ESP32-E → MCP2515 (CS 5, SPI 18/19/23, 250 kbit/s, 8 MHz) or
 TJA1050/MCP2562 on TWAI → MKS ODrive Mini (fw 0.5.x, node 2, 1:100).
 
@@ -415,6 +440,7 @@ The owner records each result as `HW_OK HT-n <board>` or
 - Per-joint hardware setup in the UI, D-H parameters, the kinematic diagram
   and the robot editor: Phase 6, in parallel.
 - Binary protocol v1: Phase 6 only if P5-T9's measurement says so.
+- Fold `gains_checks.py` into the conformance tool (`conformance/`).
 - Automatic log files on disk; frequency-response (chirp) identification.
 - ODrive firmware 0.6 (a different CAN protocol).
 
@@ -444,18 +470,18 @@ closes. A file can move to a later task once the earlier owner's PR is merged
 
 | ID | Task | Files it owns | Depends on | Branch |
 |---|---|---|---|---|
-| P5-T1 | Contracts and stubs (both phases) | `api/schemas.py`, `api/app.py`, `api/recordings.py`, `api/editor/__init__.py` (Phase 6's after this), `analysis/{__init__,types}.py`, `telemetry/__init__.py`, `hardware/protocol/{messages,json0}.py`, `backend/tests/contract/ws_examples.json`, `backend/tests/test_protocol_json0.py`, `backend/pyproject.toml`, `frontend/src/api/messages.ts`, `frontend/tests/unit/wsContract.test.ts`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/index.html`, `frontend/src/main.ts`, `frontend/src/ui/graphs/index.ts`, `frontend/src/ui/tuning/index.ts`, `firmware/platformio.ini`, `firmware/lib/RoboSimDevice/src/can/ICanBus.h`, `docs/WEBSOCKET_API.md`, `docs/DEVICE_PROTOCOL.md` | — | feat/p5-t1-contracts |
+| P5-T1 | Contracts and stubs (both phases) | `api/schemas.py`, `api/app.py`, `api/recordings.py`, `api/editor/__init__.py` (Phase 6's after this), `analysis/{__init__,types}.py`, `telemetry/__init__.py`, `hardware/protocol/{messages,json0}.py`, `backend/tests/contract/ws_examples.json`, `backend/tests/test_protocol_json0.py`, `backend/pyproject.toml`, `frontend/src/api/messages.ts`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/index.html`, `frontend/src/main.ts`, `frontend/src/ui/graphs/index.ts`, `frontend/src/ui/tuning/index.ts`, `firmware/platformio.ini`, `firmware/lib/RoboSimDevice/src/can/ICanBus.h`, `frontend/tests/unit/wsContract.p5.test.ts`, `firmware/src/esp32_odrive/main.cpp`, `firmware/src/esp32_easy_example/main.cpp` (placeholders), `docs/WEBSOCKET_API.md`, `docs/DEVICE_PROTOCOL.md` | P4-T8 (#59), P4-H3 (they edit the same contract files) | feat/p5-t1-contracts |
 | P5-T2 | Step metrics, tracking error, filters | `analysis/{step,tracking,filters}.py`, `backend/tests/test_analysis_step.py`, `backend/tests/test_analysis_filters.py` | T1 | feat/p5-t2-analysis |
 | P5-T3 | System identification | `analysis/sysid.py`, `backend/tests/test_analysis_sysid.py` | T1 | feat/p5-t3-sysid |
-| P5-T4 | FakeDevice PID plant + `SET_GAINS` | `hardware/devices/fake.py`, `hardware/devices/sim_plant.py`, `backend/tests/test_fake_device.py`, `backend/tests/test_fake_plant.py`, `backend/tests/device_conformance.py` (the `SET_GAINS` checks; after P4-T10, in `conformance/` if moved there) | T1 | feat/p5-t4-fake-plant |
+| P5-T4 | FakeDevice PID plant + `SET_GAINS` | `hardware/devices/fake.py`, `hardware/devices/sim_plant.py`, `backend/tests/test_fake_device.py`, `backend/tests/test_fake_plant.py`, `backend/tests/gains_checks.py`, `backend/tests/test_fake_gains.py` | T1 | feat/p5-t4-fake-plant |
 | P5-T5 | Recorder and CSV | `telemetry/{recorder,csv}.py`, `api/recordings.py` (after T1), `backend/tests/test_recorder.py`, `backend/tests/test_recordings_api.py` | T1 | feat/p5-t5-recorder |
 | P5-T6 | Tuning API in the session | `session/hardware.py`, `hardware/manager.py`, `hardware/devices/client.py`, `backend/tests/test_ws_tuning.py` | T1, T2, T4, T5 | feat/p5-t6-tuning-api |
-| P5-T7 | Telemetry dock (uPlot) | `frontend/src/ui/graphs/*` (after T1), `frontend/tests/unit/graphs*.test.ts`, `frontend/tests/e2e/telemetry-graphs.spec.ts`, `docs/UI_DESIGN.md` | T1 | feat/p5-t7-graphs |
-| P5-T8 | Tuning panel | `frontend/src/ui/tuning/*` (after T1), `frontend/tests/unit/tuning*.test.ts`, `frontend/tests/e2e/tuning.spec.ts`, `docs/GETTING_STARTED.md` | T1, T6 (for its e2e) | feat/p5-t8-tuning-ui |
+| P5-T7 | Telemetry dock (uPlot) | `frontend/src/ui/graphs/*` (after T1), `frontend/tests/unit/graphs*.test.ts`, `frontend/tests/e2e/telemetry-graphs.spec.ts`, `docs/UI_DESIGN.md` (after P4-T9) | T1 | feat/p5-t7-graphs |
+| P5-T8 | Tuning panel | `frontend/src/ui/tuning/*` (after T1), `frontend/tests/unit/tuning*.test.ts`, `frontend/tests/e2e/tuning.spec.ts`, `docs/GETTING_STARTED.md` (after P4-T9) | T1, T6 (for its e2e) | feat/p5-t8-tuning-ui |
 | P5-T9 | Firmware `SET_GAINS` + v0 bandwidth | `firmware/lib/RoboSimDevice/src/{protocol,device,channel}/*`, `firmware/test/{test_protocol,test_device,test_channel}/*`, `firmware/test/vectors/*`, `tools/measure_bandwidth.py`, `backend/tests/test_bandwidth.py`, `docs/DEVICE_PROTOCOL.md` §8 (after T1) | T1 | feat/p5-t9-fw-gains |
 | P5-T10 | CANSimple codec + simulated ODrive | `firmware/lib/RoboSimDevice/src/odrive/CanSimple.*`, `firmware/lib/RoboSimDevice/src/sim/{SimCanBus,SimODrive}.*`, `firmware/test/test_odrive_sim/*` | T1 | feat/p5-t10-sim-odrive |
-| P5-T11 | ODrive channel, CAN back ends, ESP32 app | `firmware/lib/RoboSimDevice/src/odrive/ODriveChannel.*`, `firmware/lib/RoboSimDevice/src/boards/esp32/can/*`, `firmware/src/esp32_odrive/*`, `firmware/src/native_device/*`, `firmware/test/test_odrive_channel/*`, `backend/tests/test_firmware_odrive.py`, `profiles/esp32_odrive_can.example.yaml`, `docs/boards/esp32-odrive-can.md`, `docs/HARDWARE_ABSTRACTION.md` | T1, T9, T10 | feat/p5-t11-odrive-channel |
-| P5-T12 | Simple Arduino API | `firmware/lib/RoboSimDevice/src/RoboSim.h`, `firmware/lib/RoboSimDevice/src/easy/*`, `firmware/lib/RoboSimDevice/library.properties`, `firmware/lib/RoboSimDevice/library.json`, `firmware/lib/RoboSimDevice/examples/*`, `firmware/src/esp32_easy_example/*`, `firmware/test/test_easy/*`, `docs/ARDUINO_API.md` | T1, T10, T11 | feat/p5-t12-arduino-api |
+| P5-T11 | ODrive channel, CAN back ends, ESP32 app | `firmware/lib/RoboSimDevice/src/odrive/ODriveChannel.*`, `firmware/lib/RoboSimDevice/src/boards/esp32/can/*`, `firmware/src/esp32_odrive/*` (after T1), `firmware/src/native_device/*`, `firmware/test/test_odrive_channel/*`, `backend/tests/test_firmware_odrive.py`, `backend/tests/test_firmware_gains.py`, `profiles/esp32_odrive_can.example.yaml`, `docs/boards/esp32-can-odrive.md` (after the Phase 4 close PR), `docs/HARDWARE_ABSTRACTION.md` | T1, T4, T9, T10, P4-T10 (conformance levels) | feat/p5-t11-odrive-channel |
+| P5-T12 | Simple Arduino API | `firmware/lib/RoboSimDevice/src/RoboSim.h`, `firmware/lib/RoboSimDevice/src/easy/*`, `firmware/lib/RoboSimDevice/library.properties`, `firmware/lib/RoboSimDevice/library.json`, `firmware/lib/RoboSimDevice/examples/*`, `firmware/src/esp32_easy_example/*` (after T1), `firmware/test/test_easy/*`, `docs/ARDUINO_API.md` | T1, T10, T11 | feat/p5-t12-arduino-api |
 
 Paths under `api/`, `analysis/`, `telemetry/`, `session/` and `hardware/`
 are in `backend/src/robotic_simulator/`. The coordinator owns this plan,
@@ -463,7 +489,16 @@ are in `backend/src/robotic_simulator/`. The coordinator owns this plan,
 `docs/README.md`, `README.md`, `CLAUDE.md`, `docs/HARDWARE_TESTS.md` and the
 ADRs.
 
-**Waves:** T1 → T2, T3, T4, T5, T7, T9, T10 at once → T6, T8, T11 → T12.
+**Waves:** (P4-T8, P4-H3) → T1 → T2, T3, T4, T5, T7, T9, T10 at once → T6,
+T8, T11 → T12.
+
+**Phase 4 files still open:** P4-T8/P4-H3 (contract files, `fake.py`,
+`session/hardware.py`: hence T1 waits for them), P4-T9 (`frontend/src/ui/*`,
+`app/*`, `styles.css`, `frontend/tests/unit/*`, UI_DESIGN, GETTING_STARTED:
+Phase 5 only adds **new** files there, and edits those two docs after P4-T9),
+P4-T10 (`conformance/`, `device_conformance.py`, `cli.py`,
+`playwright.config.ts`, the hardware e2e specs: Phase 5 doesn't touch them),
+P4-H2 (`connectWizard.ts`, e2e specs: not touched).
 
 ### Shared files with Phase 6
 
