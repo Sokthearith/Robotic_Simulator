@@ -420,6 +420,82 @@
       "title": "Cylinder",
       "type": "object"
     },
+    "DhRow": {
+      "additionalProperties": false,
+      "description": "A standard (distal) Denavit-Hartenberg row (ADR-0017, ROBOT_DESCRIPTION.md \u00a74a).",
+      "properties": {
+        "theta": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad|deg)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "About z(i-1); the joint angle at q = 0",
+          "title": "Theta"
+        },
+        "d": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Along z(i-1); a prismatic joint's travel adds to it",
+          "title": "D"
+        },
+        "a": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "Along x(i)",
+          "title": "A"
+        },
+        "alpha": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(rad|deg)?\\s*$",
+              "type": "string"
+            }
+          ],
+          "description": "About x(i)",
+          "title": "Alpha"
+        },
+        "convention": {
+          "default": "standard",
+          "description": "Only the standard (distal) convention is supported",
+          "enum": [
+            "standard",
+            "modified"
+          ],
+          "title": "Convention",
+          "type": "string"
+        }
+      },
+      "required": [
+        "theta",
+        "d",
+        "a",
+        "alpha"
+      ],
+      "title": "DhRow",
+      "type": "object"
+    },
     "Display": {
       "additionalProperties": false,
       "description": "UI hints: where the IK target sliders go, and the demo paths.",
@@ -1055,6 +1131,18 @@
           "title": "Axis",
           "type": "array"
         },
+        "dh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DhRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instead of origin and axis (\u00a74a)"
+        },
         "limits": {
           "anyOf": [
             {
@@ -1541,6 +1629,7 @@
     },
     "Mesh": {
       "additionalProperties": false,
+      "description": "A GLB file, drawn only: collisions use the link's primitives (ADR-0018).",
       "properties": {
         "name": {
           "anyOf": [
@@ -1596,6 +1685,7 @@
           "type": "string"
         },
         "uri": {
+          "description": "A .glb file, relative to the robot file (no '..')",
           "title": "Uri",
           "type": "string"
         },
@@ -1609,46 +1699,20 @@
               "minItems": 3,
               "prefixItems": [
                 {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
-                      "type": "string"
-                    }
-                  ],
-                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                  "type": "number"
                 },
                 {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
-                      "type": "string"
-                    }
-                  ],
-                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                  "type": "number"
                 },
                 {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "pattern": "^\\s*[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?\\s*(m|cm|mm)?\\s*$",
-                      "type": "string"
-                    }
-                  ],
-                  "description": "Metres, or a string like \"150mm\" or \"30cm\""
+                  "type": "number"
                 }
               ],
               "type": "array"
             }
           ],
           "default": 1.0,
+          "description": "One factor, or x, y, z factors",
           "title": "Scale"
         }
       },

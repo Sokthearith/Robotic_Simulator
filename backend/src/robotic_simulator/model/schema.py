@@ -117,9 +117,13 @@ class Hull(ShapeBase):
 
 
 class Mesh(ShapeBase):
+    """A GLB file, drawn only: collisions use the link's primitives (ADR-0018)."""
+
     shape: Literal["mesh"]
-    uri: str
-    scale: float | Vec3 = 1.0
+    uri: str = Field(description="A .glb file, relative to the robot file (no '..')")
+    scale: float | tuple[float, float, float] = Field(
+        default=1.0, description="One factor, or x, y, z factors"
+    )
 
 
 Shape = Annotated[Box | Cylinder | Sphere | Hull | Mesh, Field(discriminator="shape")]
@@ -165,6 +169,18 @@ class HardwareMapping(Strict):
     zero_offset: JointQuantity = 0.0
 
 
+class DhRow(Strict):
+    """A standard (distal) Denavit-Hartenberg row (ADR-0017, ROBOT_DESCRIPTION.md §4a)."""
+
+    theta: Angle = Field(description="About z(i-1); the joint angle at q = 0")
+    d: Length = Field(description="Along z(i-1); a prismatic joint's travel adds to it")
+    a: Length = Field(description="Along x(i)")
+    alpha: Angle = Field(description="About x(i)")
+    convention: Literal["standard", "modified"] = Field(
+        default="standard", description="Only the standard (distal) convention is supported"
+    )
+
+
 class Joint(Strict):
     name: Name
     type: Literal["revolute", "continuous", "prismatic", "fixed"]
@@ -172,6 +188,7 @@ class Joint(Strict):
     child: Name
     origin: Origin = Origin()
     axis: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    dh: DhRow | None = Field(default=None, description="Instead of origin and axis (§4a)")
     limits: Limits | None = None
     display: JointDisplay | None = None
     hardware: HardwareMapping | None = None
