@@ -23,6 +23,7 @@ import pytest
 import yaml
 
 from robotic_simulator.model import RobotModel, load_robot_text
+from robotic_simulator.model.loader import RobotDescriptionError
 
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 FENCE = re.compile(r"^```yaml\n(.*?)^```", re.M | re.S)
@@ -108,6 +109,15 @@ def splice_top_level(robot: dict, frag: Any) -> None:
     robot.update(frag)
 
 
+def splice_mounted_link(robot: dict, frag: Any) -> None:
+    """A whole new link, fixed to the quill."""
+    [link] = frag
+    robot["links"].append(link)
+    robot["joints"].append(
+        {"name": "mount", "type": "fixed", "parent": "quill", "child": link["name"]}
+    )
+
+
 FRAGMENTS: dict[str, Callable[[dict, Any], None]] = {
     "3. Links": splice_link,
     "4. Joints": splice_joint,
@@ -117,6 +127,23 @@ FRAGMENTS: dict[str, Callable[[dict, Any], None]] = {
     "8. Collision block": splice_top_level,
     "8a. Display block": splice_top_level,
 }
+
+
+# Phase 6 formats, documented before the loader takes them: refused in plain
+# words until P6-T2, which moves them into FRAGMENTS.
+PLANNED: dict[str, tuple[Callable[[dict, Any], None], str]] = {
+    "Shapes": (splice_mounted_link, "mesh"),
+    "4a. Joints from a D-H row": (splice_joint, "dh"),
+}
+
+
+@pytest.mark.parametrize("heading", list(PLANNED))
+def test_planned_fragment_is_refused_until_p6_t2(heading: str) -> None:
+    splice, word = PLANNED[heading]
+    robot = base_robot()
+    splice(robot, yaml.safe_load(block("ROBOT_DESCRIPTION.md", heading)))
+    with pytest.raises(RobotDescriptionError, match=word):
+        load(robot, robot["name"])
 
 
 @pytest.mark.parametrize("heading", list(FRAGMENTS))
@@ -142,6 +169,7 @@ def test_every_yaml_block_is_covered() -> None:
         MINI_SCARA,
         FIRST_ARM,
         *(("ROBOT_DESCRIPTION.md", h) for h in FRAGMENTS),
+        *(("ROBOT_DESCRIPTION.md", h) for h in PLANNED),
     }
     for doc in ("ROBOT_DESCRIPTION.md", "GETTING_STARTED.md"):
         for heading, _ in yaml_blocks(doc):
