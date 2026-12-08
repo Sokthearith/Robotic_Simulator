@@ -4,7 +4,7 @@
  * with a warning when the fit is poor. Pure, no DOM (tests/unit/tuningFit.test.ts).
  */
 import type { AnalysisModel, ModelKind } from '../../api/messages';
-import { fmtNumber } from './units';
+import { fmtNumber, type JointUnits } from './units';
 
 /** Below this R² the panel warns that the model doesn't describe the data. */
 export const R2_WARN = 0.8;
@@ -43,10 +43,23 @@ export interface ParamLine {
   text: string;
 }
 
-/** Each parameter with its unit: `τ (time constant) = 0.05 s`. */
-export function paramLines(fit: Pick<AnalysisModel, 'params' | 'units'>): ParamLine[] {
-  return Object.entries(fit.params).map(([name, value]) => {
-    const unit = fit.units[name] ?? '';
+/**
+ * A parameter in the joint's display unit, as the chart is: a unit that starts
+ * with the joint's SI unit (`rad`, `rad/s per 1`; `m` for a sliding joint)
+ * gets `°` or `mm` and its value scaled. Anything else (`s`, `A`) as sent.
+ */
+export function paramDisplay(value: number, unit: string, u?: JointUnits): { value: number; unit: string } {
+  if (!u || u.scale === 1) return { value, unit };
+  const base = u.linear ? 'm' : 'rad';
+  const match = new RegExp(`^${base}(?=$|[/\\s])`).exec(unit);
+  if (!match) return { value, unit };
+  return { value: value * u.scale, unit: `${u.symbol.trim()}${unit.slice(base.length)}` };
+}
+
+/** Each parameter with its unit, in display units: `τ (time constant) = 0.05 s`, `K (gain) = 573 °/s per 1`. */
+export function paramLines(fit: Pick<AnalysisModel, 'params' | 'units'>, u?: JointUnits): ParamLine[] {
+  return Object.entries(fit.params).map(([name, raw]) => {
+    const { value, unit } = paramDisplay(raw, fit.units[name] ?? '', u);
     const words = PARAM_WORDS[name];
     const symbol = PARAM_SYMBOL[name] ?? name;
     const shown = String(Number(value.toPrecision(4)));

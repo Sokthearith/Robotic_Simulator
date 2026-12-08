@@ -292,13 +292,21 @@ words ("This version of the backend can't do that yet").
   `CONFIRM_NEEDED` answer opens a dialog naming each held-back gain, from its
   old value to the new one ("from unknown, the board's default" when the
   backend never sent it); **Cancel** has the focus, **Send anyway** resends
-  with `confirm`. After a second change, **Restore previous gains** puts back,
-  in one click, the values from before the last change (with *Before the last
-  change: …* under it). A gain first sent in that change had the board's own
-  value before, which protocol v0 can't read, so it stays and the note says so.
-  Neither the backend nor the board reports default gains, so the panel can't
-  offer "factory defaults": send the defaults once, and every later change can
-  be undone.
+  with `confirm`, and only if the joint is still on the channel the backend
+  checked (the dialog closes, sending nothing, when the joint's device or
+  channel goes away or changes). After a second change, **Restore previous
+  gains** puts back, in one click, the values from before the last change
+  (with *Before the last change: …* under it); once restored it is gone, so it
+  never offers the bad values back. A gain first sent in that change had a
+  value this tab didn't know, so it stays and the note says so. Neither the
+  backend nor the board reports default gains, so the panel can't offer
+  "factory defaults": send the defaults once, and later changes can be undone.
+- **Gains belong to a channel and a connection.** *Last applied*, the filled
+  fields and *Restore* are kept per device channel, and forgotten when that
+  device disconnects, the channel is unmapped, or the page reconnects to the
+  backend: the backend forgets what it sent, and a real board usually
+  reboots. A new board starts with empty fields ("unchanged"), so Apply sends
+  only what you typed.
 - **Step test:** a step size in the joint's display unit (degrees or mm, at
   most 5, like a jog), then **Run step**. The chart shows the commanded ramp
   (amber, dashed) and the position (primary, solid); the metrics are written
@@ -308,10 +316,12 @@ words ("This version of the backend can't do that yet").
 - **Recordings:** **Record** (an optional length, else 60 s) and **Stop**;
   the list holds what this tab saw (`hw.recording`, including a recording
   that stopped by itself, and each step test's), newest first, each with
-  **Download CSV** (`/api/recordings/{id}.csv`).
+  **Download CSV** (`/api/recordings/{id}.csv`; a link anywhere else is not
+  offered).
 - **Fit a model:** the position model (DC motor) or the speed model (first
   order + dead time), a finished recording, **Fit**. The parameters are listed
-  with their units, R² in words ("explains 97 % of how the joint moved"), a
+  with their units, in the joint's display unit like the chart (`°/s per 1`,
+  not `rad/s per 1`), R² in words ("explains 97 % of how the joint moved"), a
   warning below R² 0.8, and the model's curve (dashed) over the data.
 - **Can't be used now?** A button that can't be used (motors off, another tab
   controls the device, nothing recorded yet) stays focusable,
