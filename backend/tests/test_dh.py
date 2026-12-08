@@ -8,9 +8,11 @@ the formula and not from ``model.dh``.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -23,6 +25,7 @@ from robotic_simulator.model import robot as m
 from robotic_simulator.model.loader import RobotDescriptionError, load_robot_text
 
 DEG = math.pi / 180
+ROOT = Path(__file__).resolve().parents[2]
 
 
 # ---- the textbook, independently ----------------------------------------------
@@ -198,6 +201,30 @@ def test_dh_rows_and_origin_joints_mix_in_one_chain() -> None:
         np.testing.assert_allclose(frame1, textbook_a(30 * DEG + q[0], 0.1, 0.2, 90 * DEG), 1e-12)
 
 
+def test_planar_3dof_in_dh_rows_has_the_same_fk_as_its_origin_form() -> None:
+    """Done-when 1, second half: the same arm, written with D-H rows instead of origins."""
+    original = yaml.safe_load((ROOT / "robots" / "planar_3dof.yaml").read_text("utf-8"))
+    rows = {
+        "shoulder": {"theta": 0, "d": "120mm", "a": "300mm", "alpha": 0},
+        "elbow": {"theta": 0, "d": "30mm", "a": "250mm", "alpha": "0deg"},
+        "wrist": {"theta": 0, "d": "25mm", "a": 0, "alpha": 0},
+    }
+    rewritten = copy.deepcopy(original)
+    for joint in rewritten["joints"]:
+        joint.pop("origin")
+        joint.pop("axis")
+        joint["dh"] = rows[joint["name"]]
+    a, b = load(original), load(rewritten)
+    assert [j.dh is not None for j in b.joints] == [True, True, True]
+    worst = 0.0
+    for q in random_poses(a, 1000):
+        fa, fb = forward_kinematics(a, q), forward_kinematics(b, q)
+        for name, t in [*fa.links.items(), *fa.end_effectors.items()]:
+            other = fb.links[name] if name in fb.links else fb.end_effectors[name]
+            worst = max(worst, float(np.abs(t - other).max()))
+    assert worst < 1e-9, worst
+
+
 def test_a_fixed_joint_may_be_a_dh_row() -> None:
     data = dh_robot(SCARA)
     data["links"].append({"name": "flange"})
@@ -270,10 +297,29 @@ def with_joint(change: dict[str, Any], index: int = 1) -> dict[str, Any]:
             "joint 'elbow_yaw': only the standard (distal) D-H convention",
         ),
         ({"dh": {"theta": 0, "d": 0, "a": 0.175}}, "joint 'elbow_yaw'"),
-        ({"dh": {"theta": "90mm", "d": 0, "a": 0, "alpha": 0}}, "joint 'elbow_yaw'"),
+        ({"dh": {"theta": "90mm", "d": 0, "a": 0, "alpha": 0}}, "joint 'elbow_yaw': dh.theta:"),
+        (
+            {"dh": {"theta": 0, "d": "90deg", "a": 0, "alpha": 0}},
+            "joint 'elbow_yaw': dh.d: '90deg'",
+        ),
+        (
+            {"dh": {"theta": 0, "d": 0, "a": "90deg", "alpha": 0}},
+            "joint 'elbow_yaw': dh.a: '90deg'",
+        ),
+        ({"dh": {"theta": 0, "d": 0, "a": 0, "alpha": "9mm"}}, "joint 'elbow_yaw': dh.alpha:"),
         ({"dh": {"theta": 0, "d": 0, "a": 0, "alpha": 0, "beta": 0}}, "beta"),
     ],
-    ids=["dh and origin", "dh and axis", "modified", "missing alpha", "wrong unit", "unknown"],
+    ids=[
+        "dh and origin",
+        "dh and axis",
+        "modified",
+        "missing alpha",
+        "theta unit",
+        "d unit",
+        "a unit",
+        "alpha unit",
+        "unknown",
+    ],
 )
 def test_a_wrong_row_is_refused_naming_the_joint_and_field(
     change: dict[str, Any], expected: str

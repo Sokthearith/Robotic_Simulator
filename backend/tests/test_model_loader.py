@@ -327,7 +327,7 @@ CASES = {
     ),
     "sweep value with the wrong unit": (
         sweep('{q2: ["10deg"]}'),
-        "robots/mini.yaml:31: '10deg' is an angle, but a length is needed here",
+        "robots/mini.yaml:31: collision.sweep.q2[0]: '10deg' is an angle, but a length is needed",
     ),
     "empty sweep list": (
         sweep("{q2: []}"),
