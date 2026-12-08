@@ -117,6 +117,27 @@ def splice_mounted_link(robot: dict, frag: Any) -> None:
     )
 
 
+def v02(splice: Callable[[dict, Any], None]) -> Callable[[dict, Any], None]:
+    """A robot-description/0.2 fragment (§14): the file says 0.2."""
+
+    def spliced(robot: dict, frag: Any) -> None:
+        robot["schema"] = "robot-description/0.2"
+        splice(robot, frag)
+
+    return spliced
+
+
+def splice_new_joints(robot: dict, frag: Any) -> None:
+    """New joints and their (empty) child links."""
+    for joint in frag:
+        robot["links"].append({"name": joint["child"]})
+        robot["joints"].append(joint)
+
+
+def splice_visual(robot: dict, frag: Any) -> None:
+    robot["links"][1].setdefault("visuals", []).extend(frag)
+
+
 FRAGMENTS: dict[str, Callable[[dict, Any], None]] = {
     "3. Links": splice_link,
     "4. Joints": splice_joint,
@@ -127,6 +148,11 @@ FRAGMENTS: dict[str, Callable[[dict, Any], None]] = {
     "8a. Display block": splice_top_level,
     "Shapes": splice_mounted_link,  # a GLB mesh visual (P6-T2)
     "4a. Joints from a D-H row": splice_joint,  # (P6-T2)
+    "14a. Mount": v02(splice_top_level),  # (Phase 7)
+    "14b. Mimic joints": v02(splice_new_joints),
+    "14d. Part": v02(splice_visual),
+    "14e. Tool": v02(splice_end_effectors),
+    "14f. Builder": v02(splice_top_level),
 }
 
 

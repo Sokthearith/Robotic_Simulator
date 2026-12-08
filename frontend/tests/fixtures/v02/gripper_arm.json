@@ -1,0 +1,651 @@
+{
+ "model": {
+  "schema": "robot-description/0.2",
+  "name": "gripper_arm",
+  "title": "Gripper Arm (0.2 test robot)",
+  "description": null,
+  "base_link": "base",
+  "materials": {
+   "grey": {
+    "color": "#64748b",
+    "metalness": 0.0,
+    "roughness": 0.5
+   },
+   "orange": {
+    "color": "#f97316",
+    "metalness": 0.2,
+    "roughness": 0.5
+   }
+  },
+  "links": [
+   {
+    "name": "base",
+    "visuals": [
+     {
+      "shape": "cylinder",
+      "params": {
+       "radius_top": 0.06,
+       "radius_bottom": 0.06,
+       "length": 0.04,
+       "radius_inner": 0.0,
+       "segments": null
+      },
+      "origin": {
+       "xyz": [
+        0.0,
+        0.0,
+        0.02
+       ],
+       "rpy": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "name": "plate",
+      "material": "grey",
+      "collide": true
+     }
+    ],
+    "collisions": [],
+    "mass": null,
+    "com": null
+   },
+   {
+    "name": "upper",
+    "visuals": [
+     {
+      "shape": "part",
+      "params": {
+       "kind": "housing",
+       "params": {
+        "radius": 0.035,
+        "length": 0.2,
+        "bolts": 6.0
+       },
+       "finish": "matte"
+      },
+      "origin": {
+       "xyz": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "rpy": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "name": "upper housing",
+      "material": "orange",
+      "collide": false
+     }
+    ],
+    "collisions": [
+     {
+      "shape": "capsule",
+      "params": {
+       "radius": 0.03,
+       "length": 0.2
+      },
+      "origin": {
+       "xyz": [
+        0.1,
+        0.0,
+        0.0
+       ],
+       "rpy": [
+        0.0,
+        1.5707963267948966,
+        0.0
+       ]
+      },
+      "name": "upper capsule",
+      "material": null,
+      "collide": true
+     }
+    ],
+    "mass": null,
+    "com": null
+   },
+   {
+    "name": "fore",
+    "visuals": [
+     {
+      "shape": "capsule",
+      "params": {
+       "radius": 0.025,
+       "length": 0.15
+      },
+      "origin": {
+       "xyz": [
+        0.075,
+        0.0,
+        0.0
+       ],
+       "rpy": [
+        0.0,
+        1.5707963267948966,
+        0.0
+       ]
+      },
+      "name": "fore capsule",
+      "material": "orange",
+      "collide": true
+     }
+    ],
+    "collisions": [],
+    "mass": null,
+    "com": null
+   },
+   {
+    "name": "hand",
+    "visuals": [
+     {
+      "shape": "box",
+      "params": {
+       "size": [
+        0.03,
+        0.08,
+        0.03
+       ]
+      },
+      "origin": {
+       "xyz": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "rpy": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "name": "palm",
+      "material": "grey",
+      "collide": true
+     }
+    ],
+    "collisions": [],
+    "mass": null,
+    "com": null
+   },
+   {
+    "name": "finger_l",
+    "visuals": [
+     {
+      "shape": "box",
+      "params": {
+       "size": [
+        0.04,
+        0.01,
+        0.02
+       ]
+      },
+      "origin": {
+       "xyz": [
+        0.03,
+        0.0,
+        0.0
+       ],
+       "rpy": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "name": "left finger",
+      "material": "grey",
+      "collide": true
+     }
+    ],
+    "collisions": [],
+    "mass": null,
+    "com": null
+   },
+   {
+    "name": "finger_r",
+    "visuals": [
+     {
+      "shape": "box",
+      "params": {
+       "size": [
+        0.04,
+        0.01,
+        0.02
+       ]
+      },
+      "origin": {
+       "xyz": [
+        0.03,
+        0.0,
+        0.0
+       ],
+       "rpy": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "name": "right finger",
+      "material": "grey",
+      "collide": true
+     }
+    ],
+    "collisions": [],
+    "mass": null,
+    "com": null
+   }
+  ],
+  "joints": [
+   {
+    "name": "shoulder",
+    "type": "revolute",
+    "parent": "base",
+    "child": "upper",
+    "origin": {
+     "xyz": [
+      0.0,
+      0.0,
+      0.1
+     ],
+     "rpy": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "limits": {
+     "lower": -2.6179938779914944,
+     "upper": 2.6179938779914944,
+     "velocity": 1.5707963267948966,
+     "acceleration": null
+    },
+    "label": "shoulder",
+    "display_unit": null,
+    "hardware": null
+   },
+   {
+    "name": "elbow",
+    "type": "revolute",
+    "parent": "upper",
+    "child": "fore",
+    "origin": {
+     "xyz": [
+      0.2,
+      0.0,
+      0.0
+     ],
+     "rpy": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "limits": {
+     "lower": -2.0943951023931953,
+     "upper": 2.0943951023931953,
+     "velocity": 1.5707963267948966,
+     "acceleration": null
+    },
+    "label": "elbow",
+    "display_unit": null,
+    "hardware": null
+   },
+   {
+    "name": "wrist",
+    "type": "fixed",
+    "parent": "fore",
+    "child": "hand",
+    "origin": {
+     "xyz": [
+      0.165,
+      0.0,
+      0.0
+     ],
+     "rpy": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "limits": {
+     "lower": null,
+     "upper": null,
+     "velocity": null,
+     "acceleration": null
+    },
+    "label": "wrist",
+    "display_unit": null,
+    "hardware": null
+   },
+   {
+    "name": "finger_l_joint",
+    "type": "prismatic",
+    "parent": "hand",
+    "child": "finger_l",
+    "origin": {
+     "xyz": [
+      0.015,
+      0.01,
+      0.0
+     ],
+     "rpy": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "limits": {
+     "lower": 0.0,
+     "upper": 0.025,
+     "velocity": 0.05,
+     "acceleration": null
+    },
+    "label": "finger_l_joint",
+    "display_unit": null,
+    "hardware": null
+   },
+   {
+    "name": "finger_r_joint",
+    "type": "prismatic",
+    "parent": "hand",
+    "child": "finger_r",
+    "origin": {
+     "xyz": [
+      0.015,
+      -0.01,
+      0.0
+     ],
+     "rpy": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "limits": {
+     "lower": -0.025,
+     "upper": 0.0,
+     "velocity": null,
+     "acceleration": null
+    },
+    "label": "finger_r_joint",
+    "display_unit": null,
+    "hardware": null,
+    "mimic": {
+     "joint": "finger_l_joint",
+     "multiplier": -1.0,
+     "offset": 0.0
+    }
+   }
+  ],
+  "end_effectors": [
+   {
+    "name": "tcp",
+    "parent": "hand",
+    "origin": {
+     "xyz": [
+      0.08,
+      0.0,
+      0.0
+     ],
+     "rpy": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "tool": {
+     "type": "gripper2",
+     "length": 0.08,
+     "grip": 0.5
+    }
+   }
+  ],
+  "home": [
+   0.0,
+   0.0,
+   0.01
+  ],
+  "ik": {
+   "solver": "dls",
+   "orientation": "none",
+   "max_iterations": 80,
+   "damping": 0.02,
+   "position_tolerance": 5e-05,
+   "keepout_cylinders": [],
+   "floor_clearance": null
+  },
+  "collision": {
+   "ignore_adjacent": true,
+   "ignore_pairs": [],
+   "floor": true,
+   "sweep": [
+    [
+     -2.6179938779914944,
+     -1.3089969389957472,
+     0.0,
+     1.308996938995747,
+     2.6179938779914944
+    ],
+    [
+     -2.0943951023931953,
+     -1.0471975511965976,
+     0.0,
+     1.0471975511965979,
+     2.0943951023931953
+    ],
+    [
+     0.0,
+     0.00625,
+     0.0125,
+     0.018750000000000003,
+     0.025
+    ]
+   ]
+  },
+  "display": {
+   "target_range": null,
+   "default_target": null,
+   "paths": {
+    "lissajous": null,
+    "circle": null,
+    "box": null
+   }
+  },
+  "joint_order": [
+   "shoulder",
+   "elbow",
+   "finger_l_joint"
+  ],
+  "mount": {
+   "type": "wall",
+   "height": 1.2
+  },
+  "builder": {
+   "template": "arm_2dof",
+   "parts": [
+    {
+     "kind": "housing",
+     "joint": "shoulder"
+    }
+   ],
+   "styles": {
+    "housing": "round"
+   },
+   "paint": {
+    "scheme": "orange"
+   },
+   "version": 1
+  }
+ },
+ "q": [
+  0.4,
+  -0.6,
+  0.015
+ ],
+ "links": {
+  "base": [
+   0.0,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   1.0,
+   0.0,
+   0.0,
+   -1.0,
+   0.0,
+   0.0,
+   1.2,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "upper": [
+   0.0,
+   0.0,
+   1.0,
+   0.1,
+   0.389418342309,
+   0.921060994003,
+   0.0,
+   0.0,
+   -0.921060994003,
+   0.389418342309,
+   0.0,
+   1.2,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "fore": [
+   0.564642473395,
+   0.0,
+   0.82533561491,
+   0.1,
+   0.321400827006,
+   0.921060994003,
+   -0.219882135987,
+   0.077883668462,
+   -0.760184441855,
+   0.389418342309,
+   0.520070157801,
+   1.015787801199,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "hand": [
+   0.564642473395,
+   0.0,
+   0.82533561491,
+   0.19316600811,
+   0.321400827006,
+   0.921060994003,
+   -0.219882135987,
+   0.130914804918,
+   -0.760184441855,
+   0.389418342309,
+   0.520070157801,
+   0.890357368293,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "finger_l": [
+   0.564642473395,
+   0.0,
+   0.82533561491,
+   0.201635645211,
+   0.321400827006,
+   0.921060994003,
+   -0.219882135987,
+   0.158762342173,
+   -0.760184441855,
+   0.389418342309,
+   0.520070157801,
+   0.888690060223,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ],
+  "finger_r": [
+   0.564642473395,
+   0.0,
+   0.82533561491,
+   0.201635645211,
+   0.321400827006,
+   0.921060994003,
+   -0.219882135987,
+   0.112709292473,
+   -0.760184441855,
+   0.389418342309,
+   0.520070157801,
+   0.869219143108,
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ },
+ "capsule_samples": {
+  "r": 0.03,
+  "hy": 0.1,
+  "count": 364,
+  "first": [
+   0.029999999329447746,
+   -0.10000000149011612,
+   0.0,
+   0.027716385200619698,
+   -0.10000000149011612,
+   0.011480502784252167,
+   0.02121320366859436,
+   -0.10000000149011612,
+   0.02121320366859436
+  ],
+  "last": [
+   0.008564834482967854,
+   -0.11148050427436829,
+   -0.02635984867811203,
+   0.018545882776379585,
+   -0.11148050427436829,
+   -0.020597288385033607,
+   0.025320177897810936,
+   -0.11148050427436829,
+   -0.011273269541561604
+  ]
+ }
+}

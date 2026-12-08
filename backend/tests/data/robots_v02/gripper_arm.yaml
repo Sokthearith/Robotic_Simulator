@@ -1,0 +1,63 @@
+# A robot-description/0.2 test robot (Phase 7): every 0.2 field in one file.
+# Mount on the wall, capsule links, a part (drawn only), a two-finger gripper
+# whose right finger mimics the left, a tool and a builder block.
+schema: robot-description/0.2
+name: gripper_arm
+title: "Gripper Arm (0.2 test robot)"
+base_link: base
+mount: {type: wall, height: "1200mm"}
+
+materials:
+  grey: {color: "#64748b"}
+  orange: {color: "#f97316", metalness: 0.2}
+
+links:
+  - name: base
+    visuals:
+      - {name: plate, shape: cylinder, radius: 0.06, length: 0.04, origin: {xyz: [0, 0, 0.02]}, material: grey}
+  - name: upper
+    visuals:
+      - {name: upper housing, shape: part, kind: housing, params: {radius: 0.035, length: 0.2, bolts: 6}, finish: matte, material: orange}
+    collisions:
+      - {name: upper capsule, shape: capsule, radius: 0.03, length: "200mm", origin: {xyz: [0.1, 0, 0], rpy: [0, 90deg, 0]}}
+  - name: fore
+    visuals:
+      - {name: fore capsule, shape: capsule, radius: 0.025, length: 0.15, origin: {xyz: [0.075, 0, 0], rpy: [0, 90deg, 0]}, material: orange}
+  - name: hand
+    visuals:
+      - {name: palm, shape: box, size: [0.03, 0.08, 0.03], material: grey}
+  - name: finger_l
+    visuals:
+      - {name: left finger, shape: box, size: [0.04, 0.01, 0.02], origin: {xyz: [0.03, 0, 0]}, material: grey}
+  - name: finger_r
+    visuals:
+      - {name: right finger, shape: box, size: [0.04, 0.01, 0.02], origin: {xyz: [0.03, 0, 0]}, material: grey}
+
+joints:
+  - {name: shoulder, type: revolute, parent: base, child: upper, origin: {xyz: [0, 0, 0.1]}, axis: [0, 0, 1],
+     limits: {lower: -150deg, upper: 150deg, velocity: 90deg/s}}
+  - {name: elbow, type: revolute, parent: upper, child: fore, origin: {xyz: [0.2, 0, 0]}, axis: [0, 1, 0],
+     limits: {lower: -120deg, upper: 120deg, velocity: 90deg/s}}
+  - {name: wrist, type: fixed, parent: fore, child: hand, origin: {xyz: [0.165, 0, 0]}}
+  - {name: finger_l_joint, type: prismatic, parent: hand, child: finger_l, origin: {xyz: [0.015, 0.01, 0]}, axis: [0, 1, 0],
+     limits: {lower: 0, upper: 25mm, velocity: 50mm/s}}
+  - {name: finger_r_joint, type: prismatic, parent: hand, child: finger_r, origin: {xyz: [0.015, -0.01, 0]}, axis: [0, 1, 0],
+     limits: {lower: -25mm, upper: 0}, mimic: {joint: finger_l_joint, multiplier: -1}}
+
+end_effectors:
+  - name: tcp
+    parent: hand
+    origin: {xyz: [0.08, 0, 0]}
+    tool: {type: gripper2, length: 80mm, grip: 0.5}
+
+collision:
+  ignore_adjacent: true
+
+home: {finger_l_joint: 10mm}
+
+builder:
+  template: arm_2dof
+  parts: [{kind: housing, joint: shoulder}]
+  styles: {housing: round}
+  paint: {scheme: orange}
+  version: 1

@@ -31,7 +31,7 @@ class Material:
 class Shape:
     """One primitive. ``params`` holds the shape fields in SI (see the spec, §3)."""
 
-    shape: Literal["box", "cylinder", "sphere", "hull", "mesh"]
+    shape: Literal["box", "cylinder", "sphere", "hull", "mesh", "capsule", "part"]
     params: dict[str, Any]
     origin: Origin
     name: str | None = None
@@ -77,6 +77,16 @@ class DhRow:
 
 
 @dataclass(frozen=True)
+class Mimic:
+    """A mimic joint's coupling (ADR-0022): value = ``multiplier`` × leader + ``offset``
+    (rad or m). The leader is a joint in the joint vector."""
+
+    joint: str
+    multiplier: float = 1.0
+    offset: float = 0.0
+
+
+@dataclass(frozen=True)
 class Joint:
     name: str
     type: JointType
@@ -90,10 +100,22 @@ class Joint:
     hardware: HardwareMapping | None = None
     dh: DhRow | None = None
     """The row the file gave; ``origin`` and ``axis`` are computed from it."""
+    mimic: Mimic | None = None
+    """Set when this joint follows another (0.2, ADR-0022)."""
 
     @property
     def moves(self) -> bool:
-        return self.type != "fixed"
+        """In the joint vector: not fixed, and not a mimic joint (which follows its leader)."""
+        return self.type != "fixed" and self.mimic is None
+
+
+@dataclass(frozen=True)
+class Tool:
+    """An end effector's tool (0.2, ADR-0023). ``length`` in m, ``grip`` 0 to 1."""
+
+    type: str
+    length: float
+    grip: float | None = None
 
 
 @dataclass(frozen=True)
@@ -101,6 +123,19 @@ class EndEffector:
     name: str
     parent: str
     origin: Origin
+    tool: Tool | None = None
+
+
+@dataclass(frozen=True)
+class Mount:
+    """Where the base stands (0.2, ADR-0024); ``height`` in m above the floor."""
+
+    type: Literal["floor", "wall", "ceiling"] = "floor"
+    height: float = 0.0
+
+    @property
+    def is_identity(self) -> bool:
+        return self.type == "floor" and self.height == 0.0
 
 
 @dataclass(frozen=True)
@@ -182,6 +217,11 @@ class RobotModel:
     ik: IkConfig = field(default_factory=IkConfig)
     collision: CollisionConfig = field(default_factory=CollisionConfig)
     display: DisplayConfig = field(default_factory=DisplayConfig)
+    mount: Mount = field(default_factory=Mount)
+    builder: dict[str, Any] | None = None
+    """The robot builder's record (0.2, ADR-0023), kept as data."""
+    schema: str = "robot-description/0.1"
+    """The file's ``schema:`` line."""
     source: str | None = None
     """File the model was loaded from (not served)."""
     warnings: tuple[str, ...] = ()
@@ -189,12 +229,28 @@ class RobotModel:
 
     @property
     def joint_order(self) -> tuple[str, ...]:
-        """Names of the moving joints, in file order: the joint vector order."""
+        """Names of the moving joints, in file order: the joint vector order.
+
+        Mimic joints are not in it: their value follows their leader's."""
         return tuple(j.name for j in self.joints if j.moves)
 
     @property
     def moving_joints(self) -> tuple[Joint, ...]:
         return tuple(j for j in self.joints if j.moves)
+
+    @property
+    def mimic_joints(self) -> tuple[Joint, ...]:
+        """The joints that follow another (0.2), in file order."""
+        return tuple(j for j in self.joints if j.mimic is not None)
+
+    def mimic_values(self, q: tuple[float, ...] | list[float]) -> dict[str, float]:
+        """Each mimic joint's value for the joint vector ``q`` (``joint_order``, SI)."""
+        index = {name: i for i, name in enumerate(self.joint_order)}
+        return {
+            j.name: j.mimic.multiplier * float(q[index[j.mimic.joint]]) + j.mimic.offset
+            for j in self.joints
+            if j.mimic is not None
+        }
 
     def link(self, name: str) -> Link:
         return next(link for link in self.links if link.name == name)
@@ -203,17 +259,24 @@ class RobotModel:
         return next(j for j in self.joints if j.name == name)
 
     def to_json(self) -> dict[str, Any]:
+        """The served model. A 0.1 file's is exactly as before Phase 7; the 0.2 fields
+        are served for a 0.2 file (``mount``, ``builder``) or where given (``mimic``,
+        ``tool``)."""
         data = asdict(self)
-        data.pop("source")
-        data.pop("warnings")
+        for key in ("source", "warnings", "schema", "mount", "builder"):
+            data.pop(key)
         for joint in data["joints"]:  # served only where the file gives one
-            if joint["dh"] is None:
-                del joint["dh"]
-        return {
-            "schema": "robot-description/0.1",
-            **data,
-            "joint_order": list(self.joint_order),
-        }
+            for key in ("dh", "mimic"):
+                if joint[key] is None:
+                    del joint[key]
+        for ee in data["end_effectors"]:
+            if ee["tool"] is None:
+                del ee["tool"]
+        out = {"schema": self.schema, **data, "joint_order": list(self.joint_order)}
+        if self.schema != "robot-description/0.1":
+            out["mount"] = asdict(self.mount)
+            out["builder"] = self.builder
+        return out
 
     def summary(self) -> dict[str, Any]:
         """Entry for ``GET /api/robots``."""

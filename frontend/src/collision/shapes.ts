@@ -3,8 +3,13 @@
  *
  * Every drawn part carries one of these in its local frame, so the checker
  * tests the geometry that is actually drawn. Shapes are "Y-axis" primitives:
- * boxes centred on the origin, cylinders along local Y, and hulls (rounded,
- * tapered plates) outlined in local XY and extruded along Z.
+ * boxes centred on the origin, cylinders along local Y, hulls (rounded,
+ * tapered plates) outlined in local XY and extruded along Z, and capsules
+ * (robot-description 0.2, ADR-0021) along local Y: the points within `r` of
+ * the segment from (0, -hy, 0) to (0, hy, 0).
+ *
+ * `backend/src/robotic_simulator/collision/shapes.py` is a literal port: the
+ * same samples in the same order and the same inside tests.
  */
 import * as THREE from 'three';
 
@@ -53,7 +58,15 @@ export interface SphereShape {
   samples?: Float32Array;
 }
 
-export type PartShape = BoxShape | CylShape | HullShape | SphereShape;
+export interface CapsuleShape {
+  type: 'capsule';
+  r: number;
+  /** Half the distance between the two hemisphere centres. */
+  hy: number;
+  samples?: Float32Array;
+}
+
+export type PartShape = BoxShape | CylShape | HullShape | SphereShape | CapsuleShape;
 
 /** Tangent hull of circle r1 at (0,0) and circle r2 at (0,L) in the XY plane. */
 export function hullShape(r1: number, r2: number, L: number): THREE.Shape {
@@ -109,6 +122,10 @@ export function insideShape(s: PartShape, x: number, y: number, z: number, tol: 
     return rr < r - tol;
   }
   if (s.type === 'sphere') return Math.hypot(x, y, z) < s.r - tol;
+  if (s.type === 'capsule') {
+    const dy = Math.max(Math.abs(y) - s.hy, 0);
+    return Math.sqrt(x * x + dy * dy + z * z) < s.r - tol;
+  }
   if (Math.abs(z) >= s.hz - tol) return false;
   return inHull2D(s, x, y, tol);
 }
@@ -163,6 +180,27 @@ export function sampleShape(s: PartShape): Float32Array {
     ] as const) {
       const r0 = s.rInner || 0;
       for (const f of [0, 0.33, 0.66]) ring(y, r0 + (r - r0) * f);
+    }
+  } else if (s.type === 'capsule') {
+    // Rings along the straight part, then each end's hemisphere in rings of
+    // latitude from its pole down to (not including) the equator.
+    const ring = (y: number, r: number) => {
+      if (r <= 1e-6) {
+        pts.push(0, y, 0);
+        return;
+      }
+      const na = Math.max(10, Math.ceil((2 * Math.PI * r) / SAMPLE_STEP));
+      for (let k = 0; k < na; k++) {
+        const t = (2 * Math.PI * k) / na;
+        pts.push(r * Math.cos(t), y, r * Math.sin(t));
+      }
+    };
+    const ny = count(2 * s.hy);
+    for (let i = 0; i < ny; i++) ring(lin(-s.hy, s.hy, ny, i), s.r);
+    const nLat = Math.max(2, Math.ceil(((Math.PI / 2) * s.r) / SAMPLE_STEP));
+    for (let i = 0; i < nLat; i++) {
+      const phi = ((Math.PI / 2) * i) / nLat;
+      for (const sign of [1, -1]) ring(sign * (s.hy + s.r * Math.cos(phi)), s.r * Math.sin(phi));
     }
   } else if (s.type === 'sphere') {
     // Rings of latitude, spaced about SAMPLE_STEP apart along the surface.

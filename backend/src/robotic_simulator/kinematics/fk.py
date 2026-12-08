@@ -11,6 +11,15 @@ where ``motion`` is a rotation about ``axis`` by ``q`` (revolute, continuous),
 a translation ``axis · q`` (prismatic) or nothing (fixed). ``rpy`` is URDF's
 fixed-axis roll-pitch-yaw: ``R = Rz(yaw) · Ry(pitch) · Rx(roll)``.
 
+Robot-description 0.2 (Phase 7):
+
+- **Mount** (ADR-0024): the base link frame is the mount transform instead of
+  the identity (``mount_transform``), so every frame is in world coordinates.
+- **Mimic joints** (ADR-0022): a mimic joint is not in ``q``; its value is
+  ``multiplier · q[leader] + offset``. Its frame is in ``FkResult.mimic_joints``,
+  and the Jacobian adds ``multiplier`` × its column to the leader's (the
+  chain rule).
+
 The functions are pure. The constant part of each step (the origin matrices
 and the walk order) is computed once per model and cached; models are
 immutable, so the cache can never go stale.
@@ -26,7 +35,7 @@ from typing import Literal
 
 import numpy as np
 
-from robotic_simulator.model.robot import Origin, RobotModel
+from robotic_simulator.model.robot import Mount, Origin, RobotModel
 
 MovingJointType = Literal["revolute", "continuous", "prismatic"]
 
@@ -56,6 +65,8 @@ class FkResult:
     """End-effector name -> (4, 4) world transform of the TCP frame."""
     joints: tuple[JointFrame, ...]
     """The moving joints, in ``model.joint_order``."""
+    mimic_joints: tuple[JointFrame, ...] = ()
+    """The mimic joints (0.2), in ``model.mimic_joints`` order, at their followed value."""
 
 
 def forward_kinematics(model: RobotModel, q: Sequence[float]) -> FkResult:
@@ -68,14 +79,19 @@ def forward_kinematics(model: RobotModel, q: Sequence[float]) -> FkResult:
     """
     plan = _plan(model)
     qv = _joint_vector(plan, q).tolist()
-    links: dict[str, np.ndarray] = {plan.base_link: _IDENTITY}
-    frames: list[JointFrame | None] = [None] * plan.n
+    links: dict[str, np.ndarray] = {plan.base_link: plan.base}
+    frames: list[JointFrame | None] = [None] * (plan.n + plan.n_mimic)
     for step in plan.steps:
         t_joint = links[step.parent] @ step.origin
         if step.index is None:  # fixed
             t_child = t_joint
         else:
-            t_child = _frozen(t_joint @ _motion(step, qv[step.index]))
+            if step.mimic is None:
+                value = qv[step.index]
+            else:
+                leader, multiplier, offset = step.mimic
+                value = multiplier * qv[leader] + offset
+            t_child = _frozen(t_joint @ _motion(step, value))
             frames[step.index] = JointFrame(
                 name=step.name,
                 type=step.type,  # type: ignore[arg-type]
@@ -85,7 +101,12 @@ def forward_kinematics(model: RobotModel, q: Sequence[float]) -> FkResult:
         _frozen(t_joint)
         links[step.child] = t_child
     end_effectors = {ee.name: _frozen(links[ee.parent] @ ee.origin) for ee in plan.end_effectors}
-    return FkResult(links=links, end_effectors=end_effectors, joints=tuple(frames))  # type: ignore[arg-type]
+    return FkResult(
+        links=links,
+        end_effectors=end_effectors,
+        joints=tuple(frames[: plan.n]),  # type: ignore[arg-type]
+        mimic_joints=tuple(frames[plan.n :]),  # type: ignore[arg-type]
+    )
 
 
 def supporting_joints(model: RobotModel, link: str) -> tuple[int, ...]:
@@ -93,12 +114,45 @@ def supporting_joints(model: RobotModel, link: str) -> tuple[int, ...]:
 
     These are the joints on the path from the base link to ``link``, base
     first. Joints on other branches don't move it, so their Jacobian columns
-    are zero.
+    are zero. A mimic joint on the path counts as its leader (listed once).
+    """
+    terms = chain_terms(model, link)
+    return tuple(dict.fromkeys(column for _frame, column, _mult in terms))
+
+
+def chain_terms(model: RobotModel, link: str) -> tuple[tuple[int, int, float], ...]:
+    """The joints that move ``link``, base first, as ``(frame, column, multiplier)``.
+
+    ``frame`` indexes ``FkResult.joints + FkResult.mimic_joints``; ``column`` is
+    the joint-vector entry that drives it, times ``multiplier`` (1 for an
+    ordinary joint; a mimic joint's multiplier for a follower).
     """
     try:
         return _plan(model).supporting[link]
     except KeyError:
         raise ValueError(f"robot '{model.name}' has no link '{link}'") from None
+
+
+MOUNT_ROTATIONS: dict[str, np.ndarray] = {
+    "floor": np.eye(3),
+    # base Z along world +X: a quarter turn about world Y
+    "wall": np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]),
+    # base Z down: a half turn about world X
+    "ceiling": np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]),
+}
+
+
+def mount_transform(mount: Mount) -> np.ndarray:
+    """The (4, 4) world transform of the base link frame for a mount (ADR-0024).
+
+    ``floor``: identity, raised by ``height``. ``wall``: turned 90° about world Y
+    (base Z along +X). ``ceiling``: turned 180° about world X (base Z down).
+    All at ``height`` above the floor (z = 0).
+    """
+    t = np.eye(4)
+    t[:3, :3] = MOUNT_ROTATIONS[mount.type]
+    t[2, 3] = mount.height
+    return t
 
 
 def origin_transform(origin: Origin) -> np.ndarray:
@@ -174,7 +228,8 @@ class _Step:
     origin: np.ndarray  # (4, 4)
     axis: np.ndarray  # (3,) unit, in the joint frame
     axis_xyz: tuple[float, float, float]  # the same, as floats (faster to unpack)
-    index: int | None  # position in the joint vector; None for fixed joints
+    index: int | None  # frame slot: joint-vector position (mimic: n + k); None if fixed
+    mimic: tuple[int, float, float] | None = None  # (leader column, multiplier, offset)
 
 
 @dataclass(frozen=True)
@@ -187,10 +242,12 @@ class _EndEffector:
 @dataclass(frozen=True)
 class _Plan:
     base_link: str
+    base: np.ndarray  # (4, 4) the mount transform
     n: int
+    n_mimic: int
     steps: tuple[_Step, ...]  # parents before children
     end_effectors: tuple[_EndEffector, ...]
-    supporting: dict[str, tuple[int, ...]]  # link -> moving joints from the base
+    supporting: dict[str, tuple[tuple[int, int, float], ...]]  # link -> chain_terms
 
 
 def _joint_vector(plan: _Plan, q: Sequence[float]) -> np.ndarray:
@@ -217,8 +274,15 @@ def _plan(model: RobotModel) -> _Plan:
 
 def _build_plan(model: RobotModel) -> _Plan:
     index = {name: i for i, name in enumerate(model.joint_order)}
+    n = len(index)
+    mimics = {j.name: k for k, j in enumerate(model.mimic_joints)}
     by_parent: dict[str, list[_Step]] = {}
     for joint in model.joints:
+        mimic = None
+        slot = index.get(joint.name)
+        if joint.mimic is not None and joint.type != "fixed":
+            slot = n + mimics[joint.name]
+            mimic = (index[joint.mimic.joint], joint.mimic.multiplier, joint.mimic.offset)
         by_parent.setdefault(joint.parent, []).append(
             _Step(
                 name=joint.name,
@@ -228,28 +292,35 @@ def _build_plan(model: RobotModel) -> _Plan:
                 origin=_frozen(origin_transform(joint.origin)),
                 axis=_frozen(np.array(joint.axis, dtype=float)),
                 axis_xyz=joint.axis,
-                index=index.get(joint.name),
+                index=slot,
+                mimic=mimic,
             )
         )
     # Breadth-first from the base: parents always come before their children,
     # whatever order the joints have in the file. The loader guarantees a tree.
     steps: list[_Step] = []
-    supporting: dict[str, tuple[int, ...]] = {model.base_link: ()}
+    supporting: dict[str, tuple[tuple[int, int, float], ...]] = {model.base_link: ()}
     todo = [model.base_link]
     while todo:
         link = todo.pop(0)
         for step in by_parent.get(link, []):
             steps.append(step)
-            extra = () if step.index is None else (step.index,)
+            extra: tuple[tuple[int, int, float], ...] = ()
+            if step.index is not None:
+                column, mult = (step.index, 1.0) if step.mimic is None else step.mimic[:2]
+                extra = ((step.index, column, mult),)
             supporting[step.child] = supporting[link] + extra
             todo.append(step.child)
     end_effectors = tuple(
         _EndEffector(ee.name, ee.parent, _frozen(origin_transform(ee.origin)))
         for ee in model.end_effectors
     )
+    base = _IDENTITY if model.mount.is_identity else _frozen(mount_transform(model.mount))
     return _Plan(
         base_link=model.base_link,
-        n=len(index),
+        base=base,
+        n=n,
+        n_mimic=len(mimics),
         steps=tuple(steps),
         end_effectors=end_effectors,
         supporting=supporting,

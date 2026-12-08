@@ -22,13 +22,25 @@
  * or if they fail to, the link's collision primitives are drawn in their place.
  * `rig.meshes` settles when every mesh has loaded or failed, with a plain-words
  * problem for each failure.
+ *
+ * Robot description 0.2 (Phase 7):
+ * - **mount** (ADR-0024): the base link frame sits at the mount transform
+ *   (floor raised by `height`; wall: base Z along world +X; ceiling: base Z
+ *   down), as the backend's FK puts it, so every drawn frame is in world
+ *   coordinates.
+ * - **mimic joints** (ADR-0022) are not in `q`: `setJointPositions` sets each
+ *   one to `multiplier × leader + offset`, the coupling the backend serves
+ *   (no FK here: one multiply-add per follower, exactly the backend's value).
+ * - **capsule** shapes are drawn (with their collision shape, along local Z
+ *   like a cylinder); **part** shapes are drawn as a simple box or cylinder
+ *   per kind, never collide (the procedural CAD parts come with the builder).
  */
 import * as THREE from 'three';
 import { meshUrl } from '../api/rest';
-import type { JointJson, OriginJson, RobotModelJson, ShapeJson } from '../robots/description';
+import type { JointJson, MountJson, OriginJson, RobotModelJson, ShapeJson } from '../robots/description';
 import { movingJoints } from '../robots/description';
-import type { MeshShape, ModelRig } from '../robots/types';
-import { isMesh } from '../robots/types';
+import type { MeshShape, ModelRig, PartShape } from '../robots/types';
+import { isMesh, mimicOf, mountOf } from '../robots/types';
 import { explainLoadError, meshCache, scaleVector, type GltfCache } from './gltf';
 import { PartBuilder } from './parts';
 
@@ -63,6 +75,14 @@ const HULL_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0
 
 const DEFAULT_MATERIAL = { color: '#94a3b8', metalness: 0.2, roughness: 0.5 };
 const TCP_COLOR = 0x22d3ee;
+
+/** The base frame for a mount (ADR-0024), applied to `obj` in the Z-up model frame. */
+export function applyMount(obj: THREE.Object3D, mount: MountJson): void {
+  obj.position.set(0, 0, mount.height);
+  if (mount.type === 'wall') obj.rotation.set(0, Math.PI / 2, 0); // base Z along world +X
+  else if (mount.type === 'ceiling') obj.rotation.set(Math.PI, 0, 0); // base Z down
+  else obj.rotation.set(0, 0, 0);
+}
 
 /** Place an object at a spec origin: xyz, then R = Rz(yaw) Ry(pitch) Rx(roll). */
 export function applyOrigin(obj: THREE.Object3D, origin: OriginJson): void {
@@ -103,6 +123,7 @@ export function buildRobot(model: RobotModelJson, options: BuildOptions = {}): B
   const linkFrames: Record<string, THREE.Object3D> = {};
   const base = new THREE.Group();
   base.name = model.base_link;
+  applyMount(base, mountOf(model));
   root.add(base);
 
   // Walk the tree from the base link, adding a link's shapes before its
@@ -163,13 +184,19 @@ export function buildRobot(model: RobotModelJson, options: BuildOptions = {}): B
 
   const joints = movingJoints(model);
   const moving = joints.map((j) => nodes.get(j.name)!);
+  const followers = model.joints.flatMap((j) => {
+    const mimic = mimicOf(j);
+    if (!mimic || j.type === 'fixed') return [];
+    return [{ node: nodes.get(j.name)!, leader: model.joint_order.indexOf(mimic.joint), mimic }];
+  });
 
+  const pose = ({ joint, motion, axis }: JointNode, v: number) => {
+    if (joint.type === 'prismatic') motion.position.copy(axis).multiplyScalar(v);
+    else motion.quaternion.setFromAxisAngle(axis, v);
+  };
   const setJointPositions = (q: readonly number[]) => {
-    moving.forEach(({ joint, motion, axis }, i) => {
-      const v = q[i] ?? 0;
-      if (joint.type === 'prismatic') motion.position.copy(axis).multiplyScalar(v);
-      else motion.quaternion.setFromAxisAngle(axis, v);
-    });
+    moving.forEach((node, i) => pose(node, q[i] ?? 0));
+    for (const { node, leader, mimic } of followers) pose(node, mimic.multiplier * (q[leader] ?? 0) + mimic.offset);
   };
   setJointPositions(model.home);
 
@@ -301,6 +328,41 @@ function addMesh(
   );
 }
 
+/** Part kinds drawn as a cylinder along local Z; the rest are boxes. */
+const ROUND_PARTS = new Set(['housing', 'flange', 'tube', 'quill', 'pedestal', 'riser', 'telescopic', 'tool']);
+
+/**
+ * A procedural part (ADR-0023) as a simple primitive: a cylinder (`radius`,
+ * `length`) for round kinds, else a box (`size`, or `length` × `width` ×
+ * `height`). Drawn only: its capsules collide. Sizes default to a small part.
+ */
+function addPart(
+  P: PartBuilder,
+  frame: THREE.Object3D,
+  body: string,
+  name: string,
+  shape: PartShape,
+  mat: THREE.Material,
+): { mesh: THREE.Mesh; turn: THREE.Quaternion | null } {
+  const p = shape.params.params;
+  const num = (key: string, fallback: number): number => {
+    const v = p[key];
+    return typeof v === 'number' && v > 0 ? v : fallback;
+  };
+  const opts = { noCollide: true };
+  if (ROUND_PARTS.has(shape.params.kind)) {
+    const r = num('radius', num('diameter', 0.06) / 2);
+    const length = num('length', num('height', 0.05));
+    return { mesh: P.cyl(frame, body, name, mat, r, r, length, undefined, undefined, opts), turn: CYLINDER_TURN };
+  }
+  const size = p['size'];
+  const [x, y, z] =
+    Array.isArray(size) && size.length === 3 && size.every((v) => v > 0)
+      ? size
+      : [num('length', 0.1), num('width', 0.04), num('height', num('thickness', 0.02))];
+  return { mesh: P.box(frame, body, name, mat, x!, y!, z!, undefined, undefined, opts), turn: null };
+}
+
 /** One spec §3 shape as a mesh with its collision shape, in the link frame. */
 function addShape(
   P: PartBuilder,
@@ -332,6 +394,13 @@ function addShape(
     }
     case 'sphere':
       mesh = P.sphere(frame, body, name, mat, shape.params.radius, undefined, undefined, opts);
+      break;
+    case 'capsule':
+      mesh = P.capsule(frame, body, name, mat, shape.params.radius, shape.params.length, undefined, undefined, opts);
+      turn = CYLINDER_TURN;
+      break;
+    case 'part':
+      ({ mesh, turn } = addPart(P, frame, body, name, shape, mat));
       break;
     case 'hull': {
       const p = shape.params;

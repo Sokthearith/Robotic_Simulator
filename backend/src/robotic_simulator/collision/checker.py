@@ -2,7 +2,8 @@
 
 A port of the browser's v4 check (``frontend/src/collision/interference.ts``)
 for the backend, where it will gate hardware commands (SAFETY.md rule 7).
-Every part with ``collide: true`` is sampled on its surface; two parts on
+Every part with ``collide: true`` (box, cylinder, sphere, hull, capsule) is
+sampled on its surface; two parts on
 different links touch when a sample of one lies more than ``COLL_TOL``
 inside the other. A part touches the floor when a sample is more than
 ``COLL_TOL`` below ``z = 0``.
@@ -27,6 +28,7 @@ import numpy as np
 from robotic_simulator.collision.shapes import (
     COLL_TOL,
     Box,
+    Capsule,
     Cyl,
     Hole,
     Hull,
@@ -234,6 +236,8 @@ def _part_shape(s: Shape) -> tuple[PartShape, np.ndarray | None]:
         return cyl, _CYLINDER_TURN
     if s.shape == "sphere":
         return Sphere(p["radius"]), None
+    if s.shape == "capsule":  # along Z, like a cylinder
+        return Capsule(p["radius"], p["length"] / 2), _CYLINDER_TURN
     if s.shape == "hull":
         holes = tuple(Hole(-h["center"][1], h["center"][0], h["radius"]) for h in p["holes"])
         return Hull(p["r1"], p["r2"], p["length"], p["thickness"] / 2, holes), _HULL_TURN

@@ -235,7 +235,7 @@ def _schema_message(err: Any, path: DataPath, missing: Any, data: Any) -> str:
             ctx.get("tag"), tags
         )
     if kind == "union_tag_not_found":
-        return "missing 'shape' (box, cylinder, sphere, hull or mesh)"
+        return "missing 'shape' (box, cylinder, sphere, hull, mesh, capsule or part)"
     if kind == "literal_error":
         options = re.findall(r"'([^']+)'", str(ctx.get("expected", "")))
         listed = ", ".join(options) if options else ctx.get("expected", "")
@@ -284,6 +284,16 @@ def _sweep_steps(joint: m.Joint, n: int) -> tuple[float, ...]:
     return tuple(lo + (hi - lo) * i / (n - 1) for i in range(n))
 
 
+def _not_moving(name: str, joints: tuple[m.Joint, ...], moving: dict[str, m.Joint]) -> str:
+    """Why ``name`` has no value of its own in the joint vector, in plain words."""
+    joint = next((j for j in joints if j.name == name), None)
+    if joint is not None and joint.mimic is not None:
+        return f"follows '{joint.mimic.joint}', so its value comes from there"
+    if joint is not None:
+        return "is fixed, so it has no value"
+    return "is not a moving joint" + did_you_mean(name, moving)
+
+
 class _Builder:
     def __init__(self, parsed: s.RobotFile, doc: YamlDocument, filename: str) -> None:
         self.f = parsed
@@ -322,9 +332,11 @@ class _Builder:
         self.unique([j.name for j in f.joints], "joints", "joint")
         self.unique([e.name for e in f.end_effectors], "end_effectors", "end effector")
 
+        self.version_fields()
         links = tuple(self.link(i, link) for i, link in enumerate(f.links))
         joints = tuple(self.joint(i, j, link_names) for i, j in enumerate(f.joints))
         self.tree(link_names)
+        self.mimics(joints)
         end_effectors = tuple(
             self.end_effector(i, e, link_names) for i, e in enumerate(f.end_effectors)
         )
@@ -348,9 +360,53 @@ class _Builder:
             ik=ik,
             collision=collision,
             display=display,
+            mount=self.mount(),
+            builder=f.builder.model_dump() if f.builder is not None else None,
+            schema=f.schema_,
             source=self.filename,
             warnings=tuple(self.warnings),
         )
+
+    def version_fields(self) -> None:
+        """A 0.1 file may not use the 0.2 fields (ADR-0024): name each one used."""
+        f = self.f
+        if f.schema_ != s.SCHEMA_ID:
+            return
+        used: list[tuple[DataPath, str]] = []
+        if f.mount is not None:
+            used.append((("mount",), "mount"))
+        if f.builder is not None:
+            used.append((("builder",), "builder"))
+        for i, link in enumerate(f.links):
+            for section in ("visuals", "collisions"):
+                for k, shape in enumerate(getattr(link, section)):
+                    if shape.shape in ("capsule", "part"):
+                        used.append(((("links", i, section, k, "shape")), f"a {shape.shape} shape"))
+        for i, j in enumerate(f.joints):
+            if j.mimic is not None:
+                used.append((("joints", i, "mimic"), "mimic"))
+        for i, e in enumerate(f.end_effectors):
+            if e.tool is not None:
+                used.append((("end_effectors", i, "tool"), "tool"))
+        for path, what in used:
+            self.error(
+                path,
+                f"{what} is a robot-description/0.2 feature: change the first line to"
+                " 'schema: robot-description/0.2'",
+            )
+
+    def mount(self) -> m.Mount:
+        mount = self.f.mount
+        if mount is None:
+            return m.Mount()
+        if mount.height < 0:
+            self.error(("mount", "height"), "the mount height must be 0 or more (above the floor)")
+        elif mount.type == "ceiling" and mount.height == 0:
+            self.error(
+                ("mount", "height"),
+                "a ceiling mount needs a height above the floor, like height: 2m",
+            )
+        return m.Mount(type=mount.type, height=mount.height)
 
     def unique(self, names: list[str], section: str, label: str) -> list[str]:
         seen: set[str] = set()
@@ -439,6 +495,33 @@ class _Builder:
         elif isinstance(v, s.Sphere):
             positive("radius", v.radius)
             params = {"radius": v.radius}
+        elif isinstance(v, s.Capsule):
+            positive("radius", v.radius)
+            if v.length < 0:
+                self.error((*path, "length"), f"length must be 0 or more, got {v.length}")
+            params = {"radius": v.radius, "length": v.length}
+        elif isinstance(v, s.Part):
+            if "collisions" in path:
+                self.error(
+                    (*path, "shape"),
+                    "a part is only drawn, so it can't be a collision shape:"
+                    " give the link a capsule (or box, cylinder, sphere) here",
+                )
+            elif "collide" in v.model_fields_set and v.collide:
+                self.error(
+                    (*path, "collide"),
+                    "a part is only drawn (collide: false); give the link a capsule for"
+                    " collision checks",
+                )
+            for key, value in v.params.items():
+                numbers = value if isinstance(value, list) else [value]
+                if any(
+                    isinstance(x, float) and not math.isfinite(x)
+                    for x in numbers
+                    if not isinstance(x, bool)
+                ):
+                    self.error((*path, "params", key), f"params.{key} must be a finite number")
+            params = {"kind": v.kind, "params": dict(v.params), "finish": v.finish}
         elif isinstance(v, s.Hull):
             for field in ("r1", "r2", "length", "thickness"):
                 positive(field, getattr(v, field))
@@ -468,7 +551,7 @@ class _Builder:
             origin=self.origin(v.origin),
             name=v.name,
             material=v.material,
-            collide=v.collide and v.shape != "mesh",
+            collide=v.collide and v.shape not in ("mesh", "part"),
         )
 
     def mesh(self, v: s.Mesh, path: DataPath) -> dict[str, Any]:
@@ -541,7 +624,9 @@ class _Builder:
             acceleration=q(lim.acceleration, acceleration, "acceleration"),
         )
         if j.type in ("revolute", "prismatic"):
-            if lim.lower is None or lim.upper is None:
+            if j.mimic is not None and lim.lower is None and lim.upper is None:
+                pass  # a follower's range comes from its leader (ADR-0022)
+            elif lim.lower is None or lim.upper is None:
                 self.error(
                     lp if j.limits else path,
                     f"a {j.type} joint needs limits.lower and limits.upper",
@@ -578,6 +663,22 @@ class _Builder:
                 f"a {j.type} joint is shown in {' or '.join(allowed)}, not {unit}",
             )
 
+        mimic = None
+        if j.mimic is not None:
+            mp: DataPath = (*path, "mimic")
+            if not math.isfinite(j.mimic.multiplier):
+                self.error((*mp, "multiplier"), "multiplier must be a finite number")
+            offset = self.quantity(j.mimic.offset, position, (*mp, "offset"))
+            mimic = m.Mimic(j.mimic.joint, j.mimic.multiplier, offset or 0.0)
+            if j.type == "fixed":
+                self.error(mp, "a fixed joint does not move, so it can't follow another joint")
+            if j.hardware is not None:
+                self.error(
+                    (*path, "hardware"),
+                    f"'{j.name}' follows '{j.mimic.joint}', so it is never a hardware channel;"
+                    f" map '{j.mimic.joint}' instead",
+                )
+
         hardware = None
         if j.hardware is not None:
             hw = j.hardware
@@ -600,6 +701,7 @@ class _Builder:
             display_unit=unit,
             hardware=hardware,
             dh=row,
+            mimic=mimic,
         )
 
     def dh_joint(
@@ -663,22 +765,85 @@ class _Builder:
                 )
                 self.error(("links", i), f"not connected to base_link '{f.base_link}' ({why})")
 
+    def mimics(self, joints: tuple[m.Joint, ...]) -> None:
+        """Each mimic joint follows one joint of the joint vector, of a compatible type,
+        and its own limits (if any) hold over the leader's whole range (ADR-0022)."""
+        by_name = {j.name: j for j in joints}
+        for i, j in enumerate(joints):
+            if j.mimic is None or j.type == "fixed":
+                continue
+            path: DataPath = ("joints", i, "mimic", "joint")
+            name = j.mimic.joint
+            leader = by_name.get(name)
+            if name == j.name:
+                self.error(path, f"'{j.name}' can't follow itself")
+                continue
+            if leader is None:
+                self.error(path, f"'{name}' is not a joint{did_you_mean(name, by_name)}")
+                continue
+            if leader.type == "fixed":
+                self.error(path, f"'{name}' is fixed, so there is nothing to follow")
+                continue
+            if leader.mimic is not None:
+                self.error(
+                    path,
+                    f"'{name}' follows '{leader.mimic.joint}' itself: a mimic joint must follow a"
+                    f" joint that moves on its own (make '{j.name}' follow '{leader.mimic.joint}')",
+                )
+                continue
+            if (j.type == "prismatic") != (leader.type == "prismatic"):
+                self.error(
+                    path,
+                    f"'{j.name}' is {j.type} but '{name}' is {leader.type}: a mimic joint"
+                    " follows a joint of the same kind (turning or sliding)",
+                )
+                continue
+            self.mimic_range(i, j, leader)
+
+    def mimic_range(self, i: int, j: m.Joint, leader: m.Joint) -> None:
+        assert j.mimic is not None
+        lo, hi = j.limits.lower, j.limits.upper
+        if lo is None and hi is None:
+            return
+        mult, off = j.mimic.multiplier, j.mimic.offset
+        a, b = leader.limits.lower, leader.limits.upper
+        if a is None or b is None:  # a continuous leader turns without end
+            if mult != 0:
+                self.error(
+                    ("joints", i, "limits"),
+                    f"'{j.name}' has limits but follows the continuous joint"
+                    f" '{leader.name}', so it would pass them: remove its limits",
+                )
+            return
+        ends = (mult * a + off, mult * b + off)
+        low, high = min(ends), max(ends)
+        eps = 1e-9
+        if (lo is not None and low < lo - eps) or (hi is not None and high > hi + eps):
+            self.error(
+                ("joints", i, "limits"),
+                f"'{j.name}' follows '{leader.name}' from {_show(low, j.type)} to"
+                f" {_show(high, j.type)}, outside its own limits"
+                f" ({_show(lo if lo is not None else -math.inf, j.type)} .."
+                f" {_show(hi if hi is not None else math.inf, j.type)}):"
+                " widen them, or change the multiplier or offset",
+            )
+
     def end_effector(self, i: int, e: s.EndEffector, link_names: list[str]) -> m.EndEffector:
         self.ref(e.parent, link_names, ("end_effectors", i, "parent"), "link", "parent")
-        return m.EndEffector(name=e.name, parent=e.parent, origin=self.origin(e.origin))
+        tool = None
+        if e.tool is not None:
+            if e.tool.length < 0:
+                self.error(("end_effectors", i, "tool", "length"), "tool length must be 0 or more")
+            tool = m.Tool(type=e.tool.type, length=e.tool.length, grip=e.tool.grip)
+        return m.EndEffector(name=e.name, parent=e.parent, origin=self.origin(e.origin), tool=tool)
 
     def home(self, joints: tuple[m.Joint, ...]) -> tuple[float, ...]:
         moving = {j.name: j for j in joints if j.moves}
-        fixed = {j.name for j in joints if not j.moves}
         values: dict[str, float] = {}
         for name, raw in self.f.home.items():
             path: DataPath = ("home", name)
             if name not in moving:
-                why = (
-                    "is fixed, so it has no value"
-                    if name in fixed
-                    else "is not a moving joint" + did_you_mean(name, moving)
-                )
+                why = _not_moving(name, joints, moving)
                 self.error(path, f"home: '{name}' {why}")
                 continue
             joint = moving[name]
@@ -740,16 +905,11 @@ class _Builder:
     def sweep(self, joints: tuple[m.Joint, ...]) -> tuple[tuple[float, ...], ...]:
         """The self-test sweep values per moving joint; ``DEFAULT_SWEEP_STEPS`` if not listed."""
         moving = {j.name: j for j in joints if j.moves}
-        fixed = {j.name for j in joints if not j.moves}
         listed: dict[str, tuple[float, ...]] = {}
         for name, spec in self.f.collision.sweep.items():
             path: DataPath = ("collision", "sweep", name)
             if name not in moving:
-                why = (
-                    "is fixed, so it has no value"
-                    if name in fixed
-                    else "is not a moving joint" + did_you_mean(name, moving)
-                )
+                why = _not_moving(name, joints, moving)
                 self.error(path, f"collision.sweep: '{name}' {why}")
                 continue
             joint = moving[name]

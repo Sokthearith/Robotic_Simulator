@@ -1,18 +1,30 @@
-"""URDF import: a URDF string -> a robot-file dict (``robot-description/0.1``) + warnings.
+"""URDF import: a URDF string (+ its mesh files) -> a robot-file dict + warnings.
 
-The subset is ADR-0018's (docs/ROBOT_DESCRIPTION.md §12):
+The subset is ADR-0018's, widened in Phase 7 (ADR-0021, 0022, 0024;
+docs/ROBOT_DESCRIPTION.md §12):
 
 - ``<link>`` with ``<visual>`` and ``<collision>`` (box, cylinder, sphere, and
-  ``.glb`` meshes as ``mesh`` shapes) and the mass and centre of mass of
+  meshes as ``mesh`` shapes) and the mass and centre of mass of
   ``<inertial>``;
 - ``<joint>`` (revolute, continuous, prismatic, fixed) with ``<origin>``,
-  ``<axis>`` (normalised; URDF's default 1 0 0) and ``<limit>`` (lower,
-  upper, velocity; effort is ignored);
+  ``<axis>`` (normalised; URDF's default 1 0 0), ``<limit>`` (lower,
+  upper, velocity; effort is ignored) and ``<mimic>`` (a mimic joint; a
+  follower of a follower is made to follow the first leader directly);
+- a root link ``world`` joined to the robot by one fixed joint that stands it
+  on the floor, a wall or the ceiling becomes the robot's ``mount``;
 - ``<material>`` colours.
 
+Meshes: a ``.glb`` stays a mesh. An STL (binary or ASCII) or OBJ file given in
+``files`` is converted to GLB (``mesh_convert``) and returned in
+``UrdfImport.meshes`` under ``meshes/<robot>/<file>.glb``, the uri the mesh
+shape gets; a link with such a mesh and no ``<collision>`` gets a bounding
+capsule, with a warning. A mesh file that isn't given, a DAE, or another
+format gets a placeholder box and a warning naming the file. A file over
+5 MB (or 50 MB in all) is refused. Mesh files are looked up in ``files`` by
+name only: nothing outside the given text and files is ever read.
+
 Everything else is skipped with one plain-words warning naming the element:
-other mesh files (a placeholder box stands in for them), ``<transmission>``,
-``<gazebo>``, ``<ros2_control>``, xacro, ``<mimic>`` and the rest. What our
+``<transmission>``, ``<gazebo>``, ``<ros2_control>``, xacro and the rest. What our
 format needs and URDF lacks is filled in: ``title``, ``base_link`` (the root
 link), ``end_effectors`` (one per leaf link), ``home`` (zeros, clamped into
 the limits), and the ``ik`` and ``collision`` defaults.
@@ -35,10 +47,14 @@ from __future__ import annotations
 import math
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from robotic_simulator.model.schema import NAME_PATTERN, SCHEMA_ID
+import numpy as np
+
+from robotic_simulator.model import mesh_convert
+from robotic_simulator.model.schema import NAME_PATTERN, SCHEMA_ID, SCHEMA_ID_V2
 
 __all__ = ["UrdfImport", "UrdfImportError", "import_urdf"]
 
@@ -52,7 +68,6 @@ _SKIPPED_TOP = {
     " (set up hardware in the editor's Hardware tab)",
 }
 _SKIPPED_JOINT = {
-    "mimic": "mimic joints are not supported yet, so this joint moves on its own",
     "dynamics": "damping and friction are not imported",
     "safety_controller": "the soft limits of a safety controller are not imported",
     "calibration": "calibration offsets are not imported",
@@ -67,6 +82,9 @@ class UrdfImport:
     """A robot file as a dict (the same structure as the YAML), in SI numbers."""
     warnings: list[str] = field(default_factory=list)
     """One plain-words sentence per element that didn't carry over, naming it."""
+    meshes: dict[str, bytes] = field(default_factory=dict)
+    """Converted (or given) GLB files by uri (``meshes/<robot>/<file>.glb``): the
+    caller writes them next to the robot file."""
 
 
 class UrdfImportError(ValueError):
@@ -77,10 +95,22 @@ MAX_TEXT = 5_000_000
 """The longest URDF text imported, in characters."""
 MAX_ELEMENTS = 2_000
 """The most links, and the most joints, a URDF may have (real arms have tens)."""
+MAX_MESH_BYTES = mesh_convert.MAX_MESH_BYTES
+"""The largest mesh file imported (ADR-0021)."""
+MAX_IMPORT_BYTES = 50 * 1024 * 1024
+"""The most mesh bytes in one import (ADR-0021)."""
+_MOUNT_RPY = {
+    "floor": (0.0, 0.0, 0.0),
+    "wall": (0.0, math.pi / 2, 0.0),
+    "ceiling": (math.pi, 0.0, 0.0),
+}
 
 
-def import_urdf(text: str) -> UrdfImport:
+def import_urdf(text: str, files: Mapping[str, bytes] | None = None) -> UrdfImport:
     """Turn a URDF string into a robot-file dict plus warnings.
+
+    ``files`` are the mesh files uploaded with it, by file name (or relative
+    path): ``<mesh filename>`` is matched against them by its last part.
 
     Raises ``UrdfImportError`` (a ``ValueError``) when the text is not XML, is
     not a URDF (no ``<robot>``), declares a DOCTYPE or entity, or describes
@@ -95,6 +125,18 @@ def import_urdf(text: str) -> UrdfImport:
             f" up to {MAX_TEXT / 1e6:g} million (a robot arm is usually well under 1)"
         )
     _refuse_unsafe(text)
+    files = dict(files or {})
+    for name, data in files.items():
+        if len(data) > MAX_MESH_BYTES:
+            raise UrdfImportError(
+                f"mesh file '{name}' is {len(data) / 1e6:.1f} MB; each mesh may be up to"
+                f" {MAX_MESH_BYTES // (1024 * 1024)} MB (simplify it in a CAD tool)"
+            )
+    if sum(len(d) for d in files.values()) > MAX_IMPORT_BYTES:
+        raise UrdfImportError(
+            f"the mesh files add up to more than {MAX_IMPORT_BYTES // (1024 * 1024)} MB,"
+            " the most one import takes"
+        )
     try:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
@@ -103,7 +145,7 @@ def import_urdf(text: str) -> UrdfImport:
         raise UrdfImportError(
             f"this is not a URDF: the top element is <{_local(root.tag)}>, not <robot>"
         )
-    return _Importer(root).run()
+    return _Importer(root, files).run()
 
 
 # ---------------------------------------------------------------------------
@@ -183,8 +225,14 @@ def _is_identity(origin: dict[str, list[float]]) -> bool:
 # The importer: one per call, so the module keeps no state
 # ---------------------------------------------------------------------------
 class _Importer:
-    def __init__(self, root: ET.Element) -> None:
+    def __init__(self, root: ET.Element, files: dict[str, bytes] | None = None) -> None:
         self.root = root
+        self.files = files or {}
+        self.robot_name = "robot"
+        self.meshes: dict[str, bytes] = {}  # uri -> GLB bytes
+        self.converted: dict[str, tuple[str, np.ndarray]] = {}  # file key -> (uri, points)
+        self.mimic_raw: dict[str, tuple[str, float, float]] = {}  # our joint -> URDF leader...
+        self.v2 = False  # a 0.2 field was used
         self.warnings: list[str] = []
         self.materials: dict[str, dict[str, Any]] = {}  # our name -> {color}
         self.material_names: dict[str, str] = {}  # URDF name -> our name
@@ -259,6 +307,7 @@ class _Importer:
         link_names = _assign_names(link_orig, "link", self.warnings)
         joint_names = _assign_names(joint_orig, "joint", self.warnings)
         tree = self.tree(joint_els, link_orig)
+        self.robot_name = _snake(robot_name, "robot")
 
         links: list[dict[str, Any]] = []
         joints: list[dict[str, Any]] = []
@@ -287,9 +336,12 @@ class _Importer:
             )
 
         root_link, leaves = tree
+        base_link = link_names[root_link]
+        mount, base_link = self.world_mount(links, joints, base_link)
+        self.mimics(joints, joint_names)
         home: dict[str, float] = {}
         for joint in joints:
-            if joint["type"] == "fixed":
+            if joint["type"] == "fixed" or "mimic" in joint:
                 continue
             limits = joint.get("limits", {})
             lo = limits.get("lower", -math.inf)
@@ -297,11 +349,13 @@ class _Importer:
             home[joint["name"]] = min(max(0.0, lo), hi)
 
         robot: dict[str, Any] = {
-            "schema": SCHEMA_ID,
-            "name": _snake(robot_name, "robot"),
+            "schema": SCHEMA_ID_V2 if self.v2 else SCHEMA_ID,
+            "name": self.robot_name,
             "title": robot_name,
-            "base_link": link_names[root_link],
+            "base_link": base_link,
         }
+        if mount is not None:
+            robot["mount"] = mount
         if self.materials:
             robot["materials"] = self.materials
         robot["links"] = links
@@ -317,7 +371,94 @@ class _Importer:
         robot["ik"] = {"solver": "dls", "orientation": "none"}
         robot["collision"] = {"ignore_adjacent": True, "ignore_pairs": [], "floor": True}
         robot["home"] = home
-        return UrdfImport(robot=robot, warnings=self.warnings)
+        return UrdfImport(robot=robot, warnings=self.warnings, meshes=self.meshes)
+
+    # ----- 0.2: mount and mimic -----
+    def world_mount(
+        self, links: list[dict[str, Any]], joints: list[dict[str, Any]], base: str
+    ) -> tuple[dict[str, Any] | None, str]:
+        """A bare root link ``world`` with one fixed joint that stands the robot on the
+        floor, a wall or the ceiling -> ``(mount, new base link)`` (ADR-0024)."""
+        world = next(link for link in links if link["name"] == base)
+        out = [j for j in joints if j["parent"] == base]
+        if base != "world" or set(world) != {"name"} or len(out) != 1 or out[0]["type"] != "fixed":
+            return None, base
+        joint = out[0]
+        (x, y, z), rpy = joint["origin"]["xyz"], joint["origin"]["rpy"]
+        kind = next(
+            (
+                k
+                for k, want in _MOUNT_RPY.items()
+                if all(_same_angle(a, b) for a, b in zip(rpy, want, strict=True))
+            ),
+            None,
+        )
+        off_axis = abs(x) > 1e-9 or abs(y) > 1e-9
+        if kind is None or off_axis or z < 0 or (kind == "ceiling" and z <= 0):
+            return None, base
+        links.remove(world)
+        joints.remove(joint)
+        if kind == "floor" and z == 0:
+            return None, joint["child"]
+        self.v2 = True
+        self.warnings.append(
+            f"the fixed joint '{joint['name']}' from 'world' is now the robot's mount:"
+            f" {kind}, {z:g} m above the floor"
+        )
+        return {"type": kind, "height": z}, joint["child"]
+
+    def mimics(self, joints: list[dict[str, Any]], joint_names: dict[str, str]) -> None:
+        """Turn each ``<mimic>`` into a ``mimic`` block on our joint (ADR-0022)."""
+        by_name = {j["name"]: j for j in joints}
+        for name, (leader_orig, mult, offset) in self.mimic_raw.items():
+            joint = by_name[name]
+            leader_name = joint_names.get(leader_orig)
+            seen = {name}
+            # A follower of a follower follows the first leader directly.
+            while leader_name in self.mimic_raw and leader_name not in seen:
+                seen.add(leader_name)
+                up, m2, o2 = self.mimic_raw[leader_name]
+                mult, offset = mult * m2, mult * o2 + offset
+                leader_name = joint_names.get(up)
+            leader = by_name.get(leader_name) if leader_name is not None else None
+            where = f"joint '{name}': <mimic joint='{leader_orig}'>"
+            if leader is None or leader_name in seen:
+                why = "a loop of mimic joints" if leader_name in seen else "no such joint"
+                self.warnings.append(f"{where} skipped ({why}), so this joint moves on its own")
+                continue
+            if leader["type"] == "fixed" or (joint["type"] == "prismatic") != (
+                leader["type"] == "prismatic"
+            ):
+                self.warnings.append(
+                    f"{where} skipped: a {joint['type']} joint can't follow the"
+                    f" {leader['type']} joint '{leader_name}', so it moves on its own"
+                )
+                continue
+            if len(seen) > 1:
+                self.warnings.append(
+                    f"joint '{name}' follows a mimic joint; it now follows '{leader_name}'"
+                    f" directly (multiplier {mult:g}, offset {offset:g})"
+                )
+            joint["mimic"] = {"joint": leader_name, "multiplier": mult, "offset": offset}
+            self.v2 = True
+            limits = joint.get("limits", {})
+            lo, hi = limits.get("lower"), limits.get("upper")
+            a = leader.get("limits", {}).get("lower")
+            b = leader.get("limits", {}).get("upper")
+            if lo is None or hi is None:
+                continue
+            ends = (
+                (mult * a + offset, mult * b + offset) if a is not None and b is not None else None
+            )
+            if ends is None or min(ends) < lo - 1e-9 or max(ends) > hi + 1e-9:
+                del limits["lower"], limits["upper"]
+                if not limits:
+                    del joint["limits"]
+                self.warnings.append(
+                    f"joint '{name}': its <limit> lower and upper don't hold over the whole"
+                    f" range of '{leader_name}', which it follows, so they are dropped"
+                    " (its range comes from the leader's)"
+                )
 
     def unique_names(self, els: list[ET.Element], kind: str) -> list[str]:
         names: list[str] = []
@@ -480,6 +621,24 @@ class _Importer:
                 shape.pop("origin", None)
                 if "origin" in box:
                     shape["origin"] = {k: list(v) for k, v in box["origin"].items()}
+        fitted = [shape.pop("_points") for shape in visuals if "_points" in shape]
+        if fitted and not collisions:
+            capsule = mesh_convert.bounding_capsule(np.concatenate(fitted))
+            collisions.append(
+                {
+                    "shape": "capsule",
+                    "name": "bounding capsule",
+                    "radius": capsule.radius,
+                    "length": capsule.length,
+                    "origin": {"xyz": list(capsule.xyz), "rpy": list(capsule.rpy)},
+                }
+            )
+            self.v2 = True
+            self.warnings.append(
+                f"link '{orig}' has a mesh but no <collision>: a capsule around the mesh"
+                f" (radius {capsule.radius * 1000:.0f} mm, length {capsule.length * 1000:.0f} mm)"
+                " stands in for it in collision checks"
+            )
         if visuals:
             link["visuals"] = visuals
         if collisions:
@@ -524,7 +683,7 @@ class _Importer:
         else:
             self.warnings.append(
                 f"{where} skipped: <{kind}> is not a shape this format has"
-                " (box, cylinder, sphere or a .glb mesh)"
+                " (box, cylinder, sphere or a mesh)"
             )
             return None
         label = el.get("name")
@@ -533,6 +692,9 @@ class _Importer:
         origin = self.origin(el, where)
         if not _is_identity(origin):
             shape["origin"] = origin
+        if "_points" in shape:  # the mesh's points in the link frame, for a capsule
+            scale = np.asarray(shape.get("scale", [1.0, 1.0, 1.0]))
+            shape["_points"] = _place(shape["_points"] * scale, origin)
         return shape
 
     def mesh(self, geo: ET.Element, tag: str, where: str) -> dict[str, Any] | None:
@@ -546,10 +708,30 @@ class _Importer:
                 " so give the link a box or cylinder for collision checks"
             )
             return None
-        if not filename.lower().endswith(".glb"):
+        lower = filename.lower()
+        key = self.file_for(filename)
+        points = None
+        if lower.endswith((".stl", ".obj")) and key is not None:
+            uri, points = self.convert(key, where)
+        elif lower.endswith(".glb") and key is not None:
+            data = self.files[key]
+            if data[:4] != b"glTF":
+                raise UrdfImportError(f"{where}: mesh file '{key}' is not a GLB file")
+            uri = self.mesh_slot(key)
+            self.meshes[uri] = data
+        elif not lower.endswith(".glb"):
+            if lower.endswith(".dae"):
+                why = (
+                    "DAE (Collada) meshes are not supported: convert it to STL, OBJ or GLB"
+                    " (e.g. with Blender) and import again"
+                )
+            elif lower.endswith((".stl", ".obj")):
+                why = "the file wasn't uploaded with the URDF: import again with the mesh files"
+            else:
+                why = "meshes are STL, OBJ or GLB files"
             self.warnings.append(
-                f"{where}: mesh '{filename}' is not a .glb file, so a placeholder box stands in"
-                " for it (convert it to .glb, e.g. with Blender, and use a mesh shape)"
+                f"{where}: mesh '{filename}' can't be drawn, so a placeholder box stands in"
+                f" for it ({why})"
             )
             return {
                 "shape": "box",
@@ -557,13 +739,16 @@ class _Importer:
                 "name": f"placeholder for {filename}",
                 "_placeholder": True,  # sized in link(), once its collisions are known
             }
-        uri = _mesh_uri(filename)
-        if uri != filename:
-            self.warnings.append(
-                f"{where}: mesh '{filename}' is now '{uri}': put the file in the meshes/"
-                " folder next to the robot file"
-            )
+        else:
+            uri = _mesh_uri(filename)
+            if uri != filename:
+                self.warnings.append(
+                    f"{where}: mesh '{filename}' is now '{uri}': put the file in the meshes/"
+                    " folder next to the robot file"
+                )
         shape: dict[str, Any] = {"shape": "mesh", "uri": uri}
+        if points is not None:
+            shape["_points"] = points
         if geo.get("scale") is not None:
             shape["scale"] = self.floats(geo, "scale", 3, where)
             if any(k <= 0 for k in shape["scale"]):
@@ -571,6 +756,37 @@ class _Importer:
                     f"{where}: mesh scale must be greater than 0, got '{geo.get('scale')}'"
                 )
         return shape
+
+    def file_for(self, filename: str) -> str | None:
+        """The uploaded file a ``<mesh filename>`` names: the same last part of the path
+        (case ignored if needed); with several, the one sharing the longest path end."""
+        want = re.split(r"[\\/]", filename)[-1]
+        found = [k for k in self.files if re.split(r"[\\/]", k)[-1] == want] or [
+            k for k in self.files if re.split(r"[\\/]", k)[-1].lower() == want.lower()
+        ]
+        if not found:
+            return None
+        return max(found, key=lambda k: (filename.endswith(k), len(k)))
+
+    def mesh_slot(self, key: str) -> str:
+        """A new uri ``meshes/<robot>/<stem>.glb`` for the uploaded file ``key``."""
+        base = f"meshes/{self.robot_name}/{mesh_convert.stem(key)}"
+        uri, n = f"{base}.glb", 2
+        while uri in self.meshes:
+            uri, n = f"{base}_{n}.glb", n + 1
+        return uri
+
+    def convert(self, key: str, where: str) -> tuple[str, np.ndarray]:
+        """Convert an uploaded STL or OBJ to GLB once; return its uri and points."""
+        if key not in self.converted:
+            try:
+                glb, points = mesh_convert.convert_to_glb(key, self.files[key])
+            except mesh_convert.MeshError as exc:
+                raise UrdfImportError(f"{where}: {exc}") from None
+            uri = self.mesh_slot(key)
+            self.meshes[uri] = glb
+            self.converted[key] = (uri, points)
+        return self.converted[key]
 
     def inertial(self, el: ET.Element, link: str) -> dict[str, Any] | None:
         where = f"link '{link}', <inertial>"
@@ -622,10 +838,25 @@ class _Importer:
             limits = self.limits(el, jtype, where)
             if limits:
                 joint["limits"] = limits
+        mimic_el = el.find("mimic")
+        if mimic_el is not None and jtype != "fixed":
+            leader = (mimic_el.get("joint") or "").strip()
+            if not leader:
+                self.warnings.append(f'{where}: <mimic> has no joint="…", so it is skipped')
+            else:
+                mult = self.number(mimic_el, "multiplier", where)
+                offset = self.number(mimic_el, "offset", where)
+                self.mimic_raw[joint["name"]] = (
+                    leader,
+                    1.0 if mult is None else mult,
+                    0.0 if offset is None else offset,
+                )
         # A fixed joint's <axis> and <limit> mean nothing, so dropping them loses nothing.
         for child_el in el:
             tag = _local(child_el.tag)
-            if tag in ("parent", "child", "origin", "axis", "limit"):
+            if tag in ("parent", "child", "origin", "axis", "limit") or (
+                tag == "mimic" and jtype != "fixed"
+            ):
                 continue
             reason = _SKIPPED_JOINT.get(tag, "it is not part of the URDF subset")
             self.warnings.append(f"{where}: {_show(child_el)} skipped: {reason}")
@@ -673,6 +904,25 @@ class _Importer:
                     " greater than 0"
                 )
         return result
+
+
+def _same_angle(a: float, b: float) -> bool:
+    return abs(math.remainder(a - b, 2 * math.pi)) < 1e-6
+
+
+def _place(points: np.ndarray, origin: dict[str, list[float]]) -> np.ndarray:
+    """Points in a shape frame -> its link frame (URDF xyz, rpy)."""
+    roll, pitch, yaw = origin["rpy"]
+    cr, sr, cp, sp = math.cos(roll), math.sin(roll), math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    rotation = np.array(
+        [
+            [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+            [-sp, cp * sr, cp * cr],
+        ]
+    )
+    return points @ rotation.T + np.asarray(origin["xyz"])
 
 
 def _mesh_uri(filename: str) -> str:

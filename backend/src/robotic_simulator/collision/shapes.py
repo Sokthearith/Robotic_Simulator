@@ -14,6 +14,8 @@ Shapes are three.js-style "Y-axis primitives" in their own part frame:
 - ``Hull``: a rounded, tapered plate. The outline is the tangent hull of a
   circle ``r1`` at (0, 0) and a circle ``r2`` at (0, L) in local XY,
   extruded from ``-hz`` to ``+hz`` along Z, with optional round holes.
+- ``Capsule`` (0.2, ADR-0021): the points within ``r`` of the segment from
+  (0, -hy, 0) to (0, hy, 0): a cylinder with hemispherical ends, along Y.
 
 ``checker.py`` turns robot-description shapes (cylinder along Z, hull along
 +X) into these with a fixed turn, exactly like ``viewer/buildRobot.ts``.
@@ -77,20 +79,28 @@ class Hull:
         object.__setattr__(self, "sa", math.sin(a))
 
 
-PartShape = Box | Cyl | Sphere | Hull
+@dataclass(frozen=True)
+class Capsule:
+    r: float
+    hy: float
+    """Half the distance between the two hemisphere centres."""
+
+
+PartShape = Box | Cyl | Sphere | Hull | Capsule
 
 
 # ---------------------------------------------------------------------------
 # Inside tests (vectorised over points)
 # ---------------------------------------------------------------------------
-_BOX, _CYL, _SPHERE, _HULL = range(4)
+_BOX, _CYL, _SPHERE, _HULL, _CAPSULE = range(5)
 
 
 class ShapeTable:
     """Many shapes as arrays, so points against many shapes is one numpy pass.
 
     ``params`` rows hold, by kind: box ``hx hy hz``; cylinder
-    ``r_top r_bot hy r_inner``; sphere ``r``; hull ``r1 r2 L hz ca sa``.
+    ``r_top r_bot hy r_inner``; sphere ``r``; hull ``r1 r2 L hz ca sa``;
+    capsule ``r hy``.
     Hull holes are padded with radius ``-inf`` (never excludes a point).
     """
 
@@ -108,6 +118,8 @@ class ShapeTable:
                 self.kind[k], self.params[k, :4] = _CYL, (s.r_top, s.r_bot, s.hy, s.r_inner)
             elif isinstance(s, Sphere):
                 self.kind[k], self.params[k, 0] = _SPHERE, s.r
+            elif isinstance(s, Capsule):
+                self.kind[k], self.params[k, :2] = _CAPSULE, (s.r, s.hy)
             else:
                 self.kind[k] = _HULL
                 self.params[k] = (s.r1, s.r2, s.length, s.hz, s.ca, s.sa)
@@ -136,6 +148,9 @@ class ShapeTable:
                 ok &= (r_inner == 0) | (rr > r_inner + tol)
             elif kind == _SPHERE:
                 ok = np.sqrt(x * x + y * y + z * z) < q[0] - tol
+            elif kind == _CAPSULE:
+                dy = np.maximum(np.abs(y) - q[1], 0.0)
+                ok = np.sqrt(x * x + dy * dy + z * z) < q[0] - tol
             else:
                 r1, r2, length, hz, ca, sa = q
                 dy = y - length
@@ -189,6 +204,8 @@ def bounding_box(s: PartShape) -> tuple[np.ndarray, np.ndarray]:
         h = np.array([r, s.hy, r])
     elif isinstance(s, Sphere):
         h = np.array([s.r, s.r, s.r])
+    elif isinstance(s, Capsule):
+        h = np.array([s.r, s.hy + s.r, s.r])
     else:
         rmax = max(s.r1, s.r2)
         lo = np.array([-rmax, -s.r1, -s.hz]) - _MARGIN
@@ -205,6 +222,8 @@ def bounding_sphere(s: PartShape) -> tuple[np.ndarray, float]:
         return np.zeros(3), math.hypot(max(s.r_top, s.r_bot), s.hy) + _MARGIN
     if isinstance(s, Sphere):
         return np.zeros(3), s.r + _MARGIN
+    if isinstance(s, Capsule):
+        return np.zeros(3), s.hy + s.r + _MARGIN
     lo, hi = bounding_box(s)
     return (lo + hi) / 2, float(np.linalg.norm(hi - lo) / 2)
 
@@ -315,6 +334,26 @@ def sample_shape(s: PartShape) -> np.ndarray:
             r0 = s.r_inner or 0.0
             for f in (0, 0.33, 0.66):
                 ring(y, r0 + (r - r0) * f)
+    elif isinstance(s, Capsule):
+        # Rings along the straight part, then each end's hemisphere in rings of
+        # latitude from its pole down to (not including) the equator.
+        def capsule_ring(y: float, r: float) -> None:
+            if r <= 1e-6:
+                pts.append((0.0, y, 0.0))
+                return
+            na = max(10, math.ceil((2 * math.pi * r) / SAMPLE_STEP))
+            for k in range(na):
+                t = (2 * math.pi * k) / na
+                pts.append((r * math.cos(t), y, r * math.sin(t)))
+
+        ny = _count(2 * s.hy)
+        for i in range(ny):
+            capsule_ring(_lin(-s.hy, s.hy, ny, i), s.r)
+        n_lat = max(2, math.ceil((math.pi / 2 * s.r) / SAMPLE_STEP))
+        for i in range(n_lat):
+            phi = (math.pi / 2 * i) / n_lat
+            for sign in (1, -1):
+                capsule_ring(sign * (s.hy + s.r * math.cos(phi)), s.r * math.sin(phi))
     elif isinstance(s, Sphere):
         n_lat = max(4, math.ceil((math.pi * s.r) / SAMPLE_STEP))
         for i in range(n_lat + 1):

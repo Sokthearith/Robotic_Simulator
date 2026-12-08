@@ -88,6 +88,17 @@ export class PartBuilder {
     return this.place(new THREE.Mesh(geo, mat), parent, body, name, shape, pos, rot, opts);
   }
 
+  /** A capsule along local Y: `length` between the hemisphere centres (ADR-0021). */
+  capsule(
+    parent: THREE.Object3D, body: string, name: string, mat: THREE.Material,
+    r: number, length: number,
+    pos: Vec3Tuple = [0, 0, 0], rot: Euler3 = NO_ROT, opts: PartOptions = {},
+  ): THREE.Mesh {
+    const shape: PartShape = { type: 'capsule', r, hy: length / 2 };
+    const geo = new THREE.CapsuleGeometry(r, length, 8, opts.segments || 32);
+    return this.place(new THREE.Mesh(geo, mat), parent, body, name, shape, pos, rot, opts);
+  }
+
   /** Rounded, tapered link plate: outline in local XY (along +Y), extruded along Z. */
   hull(
     parent: THREE.Object3D, body: string, name: string, mat: THREE.Material,

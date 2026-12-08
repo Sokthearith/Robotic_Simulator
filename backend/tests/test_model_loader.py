@@ -199,7 +199,7 @@ CASES = {
     "wrong schema": (
         edit("robot-description/0.1", "robot-description/9"),
         "robots/mini.yaml:1: schema: 'robot-description/9' is not allowed here;"
-        " use one of: robot-description/0.1",
+        " use one of: robot-description/0.1, robot-description/0.2",
     ),
     "unknown field": (
         edit("radius: 0.1, length", "radus: 0.1, length"),
@@ -209,7 +209,7 @@ CASES = {
     "unknown shape": (
         edit("shape: hull", "shape: hul"),
         "robots/mini.yaml:12: link 'link1', visual #1: unknown shape 'hul';"
-        " use one of: box, cylinder, sphere, hull, mesh (did you mean 'hull'?)",
+        " use one of: box, cylinder, sphere, hull, mesh, capsule, part (did you mean 'hull'?)",
     ),
     "missing field": (
         edit(", thickness: 0.08", ""),

@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<!-- Phase 7 (ADR-0021, ADR-0022): an arm drawn with STL and OBJ meshes and a
+     two-finger gripper whose right finger mimics the left. The meshes are in
+     backend/tests/data/meshes/; none of the links has a <collision>, so the
+     import fits a capsule around each mesh. -->
+<robot name="mesh_gripper">
+  <material name="steel"><color rgba="0.55 0.6 0.68 1"/></material>
+  <material name="orange"><color rgba="0.96 0.45 0.09 1"/></material>
+
+  <link name="base">
+    <visual>
+      <geometry><mesh filename="package://mesh_gripper/meshes/column_binary.stl"/></geometry>
+      <material name="steel"/>
+    </visual>
+  </link>
+  <link name="arm">
+    <visual>
+      <geometry><mesh filename="package://mesh_gripper/meshes/bar_ascii.stl"/></geometry>
+      <material name="orange"/>
+    </visual>
+  </link>
+  <link name="finger_l">
+    <visual>
+      <geometry><mesh filename="package://mesh_gripper/meshes/finger.obj"/></geometry>
+      <material name="steel"/>
+    </visual>
+  </link>
+  <link name="finger_r">
+    <visual>
+      <geometry><mesh filename="package://mesh_gripper/meshes/finger.obj"/></geometry>
+      <material name="steel"/>
+    </visual>
+  </link>
+
+  <joint name="shoulder" type="revolute">
+    <parent link="base"/>
+    <child link="arm"/>
+    <origin xyz="0 0 0.22"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.5" upper="2.5" effort="10" velocity="1.5"/>
+  </joint>
+  <joint name="finger_l_joint" type="prismatic">
+    <parent link="arm"/>
+    <child link="finger_l"/>
+    <origin xyz="0.2 0.02 0.015"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0" upper="0.03" effort="5" velocity="0.05"/>
+  </joint>
+  <joint name="finger_r_joint" type="prismatic">
+    <parent link="arm"/>
+    <child link="finger_r"/>
+    <origin xyz="0.2 -0.02 0.015"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.03" upper="0" effort="5" velocity="0.05"/>
+    <mimic joint="finger_l_joint" multiplier="-1" offset="0"/>
+  </joint>
+</robot>

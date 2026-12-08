@@ -37,11 +37,11 @@ export function dhRow(joint: JointJson): DhRow | null {
   return joint.dh ?? null;
 }
 
-// ---- robot-description/0.2 (Phase 7; served from P7-T5) ----
+// ---- robot-description/0.2 (Phase 7; served since P7-T5) ----
 
-/** A capsule shape (ADR-0021): visual and collision. Drawn by P7-T9. */
+/** A capsule shape (ADR-0021): visual and collision, drawn by `viewer/buildRobot.ts`. */
 export type CapsuleShape = Extract<ShapeJson, { shape: 'capsule' }>;
-/** A procedural CAD part (ADR-0023): drawn only. Drawn by P7-T9. */
+/** A procedural CAD part (ADR-0023): drawn only (a simple primitive per kind for now). */
 export type PartShape = Extract<ShapeJson, { shape: 'part' }>;
 
 export function isCapsule(shape: ShapeJson): shape is CapsuleShape {

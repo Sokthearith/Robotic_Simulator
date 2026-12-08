@@ -24,6 +24,12 @@ What is written:
   inside the joint.
 - Each end effector as a fixed joint to an empty link
   (``<end effector>_link``, made unique against the robot's own names).
+- 0.2 (Phase 7): a mimic joint gets ``<mimic joint multiplier offset>``
+  (ADR-0022); a ``mount`` other than the plain floor becomes an empty link
+  ``world`` and a fixed joint ``world_mount`` from it to the base link
+  (ADR-0024; the import reads that back as the mount). A ``capsule`` becomes
+  its bounding cylinder, with a warning; a ``part`` (drawn by the viewer from
+  its kind) is left out, with a warning.
 
 Placeholders. URDF requires ``effort`` (and ``velocity``) on every
 ``<limit>``; the robot file has no effort limits, so ``PLACEHOLDER_EFFORT``
@@ -51,6 +57,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from robotic_simulator.model.robot import Joint, Link, Origin, RobotModel, Shape
+
+MOUNT_RPY = {
+    "floor": (0.0, 0.0, 0.0),
+    "wall": (0.0, math.pi / 2, 0.0),
+    "ceiling": (math.pi, 0.0, 0.0),
+}
+"""The ``world_mount`` joint's rpy per mount type (ADR-0024)."""
 
 PLACEHOLDER_EFFORT = 1000.0
 """Written as ``<limit effort>``: the robot file has no effort limits."""
@@ -90,6 +103,20 @@ def export_urdf(model: RobotModel) -> UrdfExport:
 
     link_names = {link.name for link in model.links}
     joint_names = {joint.name for joint in model.joints}
+    mount_joint = None
+    if not model.mount.is_identity:
+        world = _unique("world", link_names)
+        robot.append(ET.Element("link", {"name": _clean(world)}))
+        mount_joint = ET.Element(
+            "joint", {"name": _clean(_unique("world_mount", joint_names)), "type": "fixed"}
+        )
+        mount_joint.append(
+            ET.Comment(_comment(f"mount: {model.mount.type}, {_num(model.mount.height)} m"))
+        )
+        ET.SubElement(mount_joint, "parent", {"link": _clean(world)})
+        ET.SubElement(mount_joint, "child", {"link": _clean(model.base_link)})
+        rpy = MOUNT_RPY[model.mount.type]
+        mount_joint.append(_origin(Origin(xyz=(0.0, 0.0, model.mount.height), rpy=rpy)))
     ee_links: dict[str, str] = {}
     ee_joints: list[ET.Element] = []
     for ee in model.end_effectors:
@@ -104,8 +131,10 @@ def export_urdf(model: RobotModel) -> UrdfExport:
         joint.append(_origin(ee.origin))
         ee_joints.append(joint)
 
+    if mount_joint is not None:
+        robot.append(mount_joint)
     for joint in model.joints:
-        robot.append(_joint(joint, warnings))
+        robot.append(_joint(joint, warnings, model))
     robot.extend(ee_joints)
 
     ET.indent(robot, space="  ")
@@ -125,7 +154,7 @@ def _link(link: Link, warnings: list[str]) -> ET.Element:
             continue
         geometry_element, origin = geometry
         element.append(_part("visual", shape, origin, geometry_element, with_material=True))
-        if shape.collide and shape.shape != "mesh":
+        if shape.collide and shape.shape not in ("mesh", "part"):
             collisions.append(_part("collision", shape, origin, geometry_element))
     for k, shape in enumerate(link.collisions):
         if not shape.collide:
@@ -207,6 +236,21 @@ def _geometry(
             f" exported as its bounding box ({' x '.join(f'{v:.4g}' for v in size)} m)"
         )
         return ET.Element("box", {"size": _vec(size)}), _shifted(shape.origin, centre)
+    if shape.shape == "capsule":
+        radius, length = float(p["radius"]), float(p["length"])
+        warnings.append(
+            f"link '{link}': {label} is a capsule, which URDF has no shape for;"
+            f" exported as its bounding cylinder (radius {radius:.4g} m,"
+            f" length {length + 2 * radius:.4g} m)"
+        )
+        attrs = {"radius": _num(radius), "length": _num(length + 2 * radius)}
+        return ET.Element("cylinder", attrs), shape.origin
+    if shape.shape == "part":
+        warnings.append(
+            f"link '{link}': {label} is a {p.get('kind')} part, which only this app draws;"
+            " it is left out (its capsules carry the collision shape)"
+        )
+        return None
     if shape.shape == "mesh":
         scale = p.get("scale", 1.0)
         if isinstance(scale, int | float):
@@ -247,7 +291,7 @@ def _rpy_matrix(rpy: Sequence[float]) -> list[list[float]]:
 # ---------------------------------------------------------------------------
 # Joints
 # ---------------------------------------------------------------------------
-def _joint(joint: Joint, warnings: list[str]) -> ET.Element:
+def _joint(joint: Joint, warnings: list[str], model: RobotModel | None = None) -> ET.Element:
     element = ET.Element("joint", {"name": _clean(joint.name), "type": joint.type})
     if joint.hardware is not None:
         hw = joint.hardware
@@ -278,6 +322,14 @@ def _joint(joint: Joint, warnings: list[str]) -> ET.Element:
     if joint.type == "fixed":
         return element
     ET.SubElement(element, "axis", {"xyz": _vec(joint.axis)})
+    if joint.mimic is not None:
+        mimic = joint.mimic
+        attrs = {
+            "joint": _clean(mimic.joint),
+            "multiplier": _num(mimic.multiplier),
+            "offset": _num(mimic.offset),
+        }
+        ET.SubElement(element, "mimic", attrs)
     limits = joint.limits
     if joint.type == "continuous":
         if limits.velocity is not None:
@@ -291,9 +343,19 @@ def _joint(joint: Joint, warnings: list[str]) -> ET.Element:
             f"joint '{joint.name}' has no limits.velocity, which URDF requires;"
             f" wrote the placeholder {_num(PLACEHOLDER_VELOCITY)}"
         )
+    lower, upper = limits.lower, limits.upper
+    if joint.mimic is not None and model is not None and lower is None and upper is None:
+        # A follower without limits of its own moves over its leader's range.
+        leader = model.joint(joint.mimic.joint).limits
+        if leader.lower is not None and leader.upper is not None:
+            ends = [
+                joint.mimic.multiplier * v + joint.mimic.offset
+                for v in (leader.lower, leader.upper)
+            ]
+            lower, upper = min(ends), max(ends)
     attrs = {
-        "lower": _num(limits.lower if limits.lower is not None else 0.0),
-        "upper": _num(limits.upper if limits.upper is not None else 0.0),
+        "lower": _num(lower if lower is not None else 0.0),
+        "upper": _num(upper if upper is not None else 0.0),
         "effort": _num(PLACEHOLDER_EFFORT),
         "velocity": _num(velocity),
     }
