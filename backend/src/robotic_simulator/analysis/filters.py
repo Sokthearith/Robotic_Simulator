@@ -73,55 +73,51 @@ def _kalman(
     data. With ``settle`` (evenly spaced samples) they converge, and once they
     stop changing the rest runs with them held: the same answer, less work.
     """
-    n = len(z)
     dt = np.diff(tt)
-    dts = dt.tolist()
     # The process noise of each gap, q·[[dt³/3, dt²/2], [dt²/2, dt]], computed at once.
     q3 = (q * dt**3 / 3.0).tolist()
     q2 = (q * dt**2 / 2.0).tolist()
     q1 = (q * dt).tolist()
     zs = z.tolist()
-    pos = [0.0] * n
-    vel = [0.0] * n
     x0, x1 = zs[0], 0.0
-    pos[0] = x0
+    pos = [x0]
+    vel = [x1]
+    add_pos = pos.append
+    add_vel = vel.append
     p00, p01 = r, 0.0
+    g0 = g1 = 0.0
     k0 = k1 = math.nan
-    k = 1
-    while k < n:
-        d = dts[k - 1]
-        p00 += d * (2.0 * p01 + d * p11) + q3[k - 1]  # predict the covariance
-        p01 += d * p11 + q2[k - 1]
-        p11 += q1[k - 1]
-        s = p00 + r
-        g0 = p00 / s
-        g1 = p01 / s
-        p11 -= g1 * p01  # (I - KH) P
-        p01 -= g0 * p01
-        p00 -= g0 * p00
+    steps = zip(dt.tolist(), q3, q2, q1, zs[1:], strict=True)
+    for d, n3, n2, n1, zk in steps:
+        a = p00 + d * (2.0 * p01 + d * p11) + n3  # predict the covariance
+        b = p01 + d * p11 + n2
+        p11 += n1
+        s = a + r
+        g0 = a / s
+        g1 = b / s
+        p00 = g0 * r  # (I - KH) P, simplified: a - a²/s = a·r/s
+        p01 = g1 * r
+        p11 -= g1 * b
         x0 += d * x1  # predict the state, then correct it
-        e = zs[k] - x0
+        e = zk - x0
         x0 += g0 * e
         x1 += g1 * e
-        pos[k] = x0
-        vel[k] = x1
-        k += 1
+        add_pos(x0)
+        add_vel(x1)
         if (
             settle
-            and abs(g0 - k0) <= _GAIN_SETTLED * abs(g0)
+            and abs(g0 - k0) <= _GAIN_SETTLED * g0
             and abs(g1 - k1) <= _GAIN_SETTLED * abs(g1)
         ):
             break
         k0, k1 = g0, g1
-    while k < n:  # converged gains, even sampling
-        d = dts[k - 1]
+    for d, _, _, _, zk in steps:  # the same steps, on from the break: the gains held
         x0 += d * x1
-        e = zs[k] - x0
+        e = zk - x0
         x0 += g0 * e
         x1 += g1 * e
-        pos[k] = x0
-        vel[k] = x1
-        k += 1
+        add_pos(x0)
+        add_vel(x1)
     return pos, vel
 
 
