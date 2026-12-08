@@ -104,6 +104,17 @@ describe('fit parameters in the display unit, as the chart (P5-H2)', () => {
     expect(paramDisplay(3, 'rad/s per 1')).toEqual({ value: 3, unit: 'rad/s per 1' });
   });
 
+  it('a ratio is converted on both sides: never °/s per rad/s (P5-H4)', () => {
+    expect(paramDisplay(2, 'rad/s per rad/s', DEG)).toEqual({ value: 2, unit: '°/s per °/s' });
+    expect(paramDisplay(2, 'm/s per m/s', MM)).toEqual({ value: 2, unit: 'mm/s per mm/s' });
+    const k = paramDisplay(1, 'rad/s per A', DEG);
+    expect(k.unit).toBe('°/s per A');
+    expect(k.value).toBeCloseTo(180 / Math.PI, 9);
+    const inverse = paramDisplay(1, '1 per rad', DEG); // only the bottom in the joint's unit
+    expect(inverse.unit).toBe('1 per °');
+    expect(inverse.value).toBeCloseTo(Math.PI / 180, 12);
+  });
+
   it('paramLines uses them', () => {
     const lines = paramLines({ params: { K: 1, tau: 0.05 }, units: { K: 'rad/s per 1', tau: 's' } }, DEG);
     expect(lines.map((l) => l.text)).toEqual(['K (gain) = 57.3 °/s per 1', 'τ (time constant) = 0.05 s']);

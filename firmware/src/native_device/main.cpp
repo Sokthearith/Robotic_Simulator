@@ -80,6 +80,7 @@ robosim::ODriveChannel::Config simChannelConfig() {
   c.vel_gain = simDriveConfig().vel_gain;
   c.vel_integrator_gain = simDriveConfig().vel_integrator_gain;
   c.gains_known = true;  // the simulated drive starts with exactly these
+  c.current_limit = simDriveConfig().current_lim;  // as a board sets kCurrentLimitA
   return c;
 }
 
@@ -368,6 +369,12 @@ int main(int argc, char** argv) {
 
   p.device.begin(p.link(), p.board);
   p.next_tick = p.board.micros() + kTickUs;
+  if (p.odrives > 0) {
+    // As the ESP32 app: the simulated ODrives' first heartbeats arrive
+    // before the host can connect (ENABLE needs one). They send at once.
+    const uint64_t until = p.board.micros() + 5 * kTickUs;
+    while (p.board.micros() < until) p.tick();
+  }
 
   reply(where);
   fprintf(stderr,

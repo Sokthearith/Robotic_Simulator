@@ -232,3 +232,42 @@ export function sameTarget(
     target.channel === pending.channel
   );
 }
+
+/** A confirm waiting for the user: the joint and the channel the backend checked. */
+export interface ConfirmTarget {
+  joint: string;
+  device: string;
+  channel: number;
+}
+
+/** What the panel knows when it decides whether a confirm may still be sent. */
+export interface ConfirmContext {
+  /** The joint's target now (null: not mapped on a connected device any more). */
+  target: Pick<TuneTarget, 'joint' | 'device' | 'channel'> | null;
+  /** The joint selected in the panel. */
+  selected: string | null;
+  /** The WebSocket is open (a request sent while it isn't would go to the next session). */
+  wsOpen: boolean;
+  /** The joint's label, for the reason. */
+  label: string;
+}
+
+export type ConfirmVerdict = { keep: true } | { keep: false; reason: string };
+
+/**
+ * Whether *Send anyway* may still send `confirm: true` (P5-H2, P5-H4): only to
+ * the joint and channel the backend checked, on the same open connection, for
+ * the joint shown. Else the dialog closes, sending nothing, with the reason.
+ * The checks go from the most to the least serious.
+ */
+export function confirmVerdict(pending: ConfirmTarget, ctx: ConfirmContext): ConfirmVerdict {
+  if (!ctx.wsOpen) return { keep: false, reason: 'the connection to the backend was lost' };
+  if (ctx.target === null) {
+    return { keep: false, reason: `${ctx.label} is no longer mapped to a channel of a connected device` };
+  }
+  if (!sameTarget(pending, ctx.target)) return { keep: false, reason: `${ctx.label}'s device or channel changed` };
+  if (ctx.selected !== pending.joint) {
+    return { keep: false, reason: `another joint is selected now; select ${ctx.label} to apply its gains` };
+  }
+  return { keep: true };
+}

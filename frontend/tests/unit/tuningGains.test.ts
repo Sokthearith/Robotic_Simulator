@@ -7,6 +7,7 @@ import {
   channelKey,
   confirmLines,
   confirmQuestion,
+  confirmVerdict,
   forgetStale,
   gainFields,
   isConfirmDetails,
@@ -276,5 +277,52 @@ describe('remembered gains follow the channel and its connection (P5-H2)', () =>
     expect(sameTarget(pending, { joint: 'b', device: 'dev2', channel: 1 })).toBe(false);
     expect(sameTarget(pending, { joint: 'a', device: 'dev1', channel: 1 })).toBe(false);
     expect(sameTarget(pending, null)).toBe(false); // gone
+  });
+});
+
+describe('confirmVerdict: when the confirm dialog closes, sending nothing (P5-H4)', () => {
+  const pending = { joint: 'elbow', device: 'dev1', channel: 1 };
+  const ok = {
+    target: { joint: 'elbow', device: 'dev1', channel: 1 },
+    selected: 'elbow',
+    wsOpen: true,
+    label: 'Elbow',
+  };
+
+  it('kept while the joint, its channel and the connection stay the same', () => {
+    expect(confirmVerdict(pending, ok)).toEqual({ keep: true });
+  });
+
+  it('closed when the WebSocket is not open (a send would go to the next session)', () => {
+    expect(confirmVerdict(pending, { ...ok, wsOpen: false })).toEqual({
+      keep: false,
+      reason: 'the connection to the backend was lost',
+    });
+  });
+
+  it('closed when the device disconnects or the joint is unmapped', () => {
+    const v = confirmVerdict(pending, { ...ok, target: null });
+    expect(v.keep).toBe(false);
+    expect(!v.keep && v.reason).toContain('Elbow is no longer mapped');
+  });
+
+  it('closed when the joint is remapped to another channel or device', () => {
+    for (const target of [
+      { joint: 'elbow', device: 'dev1', channel: 0 },
+      { joint: 'elbow', device: 'dev2', channel: 1 },
+    ]) {
+      const v = confirmVerdict(pending, { ...ok, target });
+      expect(!v.keep && v.reason).toBe("Elbow's device or channel changed");
+    }
+  });
+
+  it('another joint selected while the backend answered: that reason, not a channel change', () => {
+    const v = confirmVerdict(pending, { ...ok, selected: 'shoulder' });
+    expect(!v.keep && v.reason).toBe('another joint is selected now; select Elbow to apply its gains');
+  });
+
+  it('the most serious reason wins', () => {
+    const v = confirmVerdict(pending, { target: null, selected: 'shoulder', wsOpen: false, label: 'Elbow' });
+    expect(!v.keep && v.reason).toBe('the connection to the backend was lost');
   });
 });

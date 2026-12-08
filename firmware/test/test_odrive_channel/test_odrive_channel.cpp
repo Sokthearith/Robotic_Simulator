@@ -50,6 +50,7 @@ ODriveChannel::Config channelConfig() {
   ODriveChannel::Config c;
   c.pos_gain = 40.0f;  // must match the drive (gains are the ODrive's, in its units)
   c.gains_known = true;
+  c.current_limit = 10.0f;
   return c;
 }
 
@@ -161,14 +162,16 @@ struct DeviceBench {
   ODriveBus odrives{bus};
   SimODrive drive0{bus, kNode, driveConfig(), drivePlant()};
   SimODrive drive1{bus, kNode + 1, driveConfig(), drivePlant()};
-  ODriveChannel ch0{odrives, kNode, channelConfig()};
-  ODriveChannel ch1{odrives, kNode + 1, channelConfig()};
+  ODriveChannel ch0;
+  ODriveChannel ch1;
   ClockBoard board;
   Link link;
   RoboSimDevice device{"test-odrive", "test-board", "0.0.1"};
   uint16_t s = 1;
 
-  explicit DeviceBench(uint32_t watchdog_ms = 250) {
+  explicit DeviceBench(uint32_t watchdog_ms = 250,
+                       const ODriveChannel::Config& config = channelConfig())
+      : ch0(odrives, kNode, config), ch1(odrives, kNode + 1, config) {
     TEST_ASSERT_TRUE(device.addChannel(ch0, ch0.channelInfo()));
     TEST_ASSERT_TRUE(device.addChannel(ch1, ch1.channelInfo()));
     device.setWatchdogMs(watchdog_ms);
@@ -201,8 +204,9 @@ struct DeviceBench {
   }
 };
 
-std::unique_ptr<DeviceBench> deviceBench(uint32_t watchdog_ms = 250) {
-  return std::unique_ptr<DeviceBench>(new DeviceBench(watchdog_ms));
+std::unique_ptr<DeviceBench> deviceBench(uint32_t watchdog_ms = 250,
+                                         const ODriveChannel::Config& config = channelConfig()) {
+  return std::unique_ptr<DeviceBench>(new DeviceBench(watchdog_ms, config));
 }
 
 // ---- one channel behind another back end ------------------------------------------------
@@ -261,9 +265,20 @@ struct Mcp2515Like : ICanBus {
     pump();
     return sim.receive(f);
   }
+  /// As Mcp2515CanBus: the queue, then the frame in the buffer (a reset).
+  uint8_t dropPending(uint32_t mask, uint32_t match) override {
+    return static_cast<uint8_t>(fifo.removeMatching(mask, match) + sim.dropPending(mask, match));
+  }
   bool healthy() const override { return sim.healthy(); }
   CanBusStats stats() const override { return sim.stats(); }
 };
+
+/// The channel's default Config but for the current limit, which has none.
+ODriveChannel::Config soloConfig() {
+  ODriveChannel::Config c;
+  c.current_limit = 10.0f;
+  return c;
+}
 
 /// The ODrive 0.5 defaults (pos_gain 20, no friction), one channel on node 2
 /// behind the back end `Can`, with the channel's default Config.
@@ -273,7 +288,7 @@ struct SoloBench {
   Can can{sim};
   ODriveBus odrives{can};
   SimODrive drive{sim, kNode};
-  ODriveChannel ch{odrives, kNode};
+  ODriveChannel ch{odrives, kNode, soloConfig()};
   explicit SoloBench(const SimCanBus::TxModel& tx = SimCanBus::TxModel{}) {
     sim.setTxModel(tx);
     TEST_ASSERT_TRUE(ch.begin());
@@ -678,9 +693,22 @@ void test_a_silent_drive_isnt_a_fault_while_disabled() {
   b->run(1.5f);
   TEST_ASSERT_TRUE(b->ch0.fault() == Fault::None);
   TEST_ASSERT_FALSE(b->ch0.online());
-  TEST_ASSERT_TRUE(b->ch0.enable() == Result::Ok);  // but enabling it is
-  b->tick();
+  // But enabling it is (SAFETY.md rule 1), and nothing goes out for it.
+  const uint32_t from = b->bus.logSize();
+  TEST_ASSERT_TRUE(b->ch0.enable() == Result::Faulted);
   TEST_ASSERT_TRUE(b->ch0.fault() == Fault::Driver);
+  TEST_ASSERT_FALSE(b->ch0.state().enabled);
+  TEST_ASSERT_EQUAL_STRING("the ODrive (node 2) isn't answering: no heartbeat for 500 ms",
+                           b->ch0.refusal());
+  b->tick();
+  const std::vector<CanFrame> f = sent(b->bus, from);
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetControllerMode));
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetInputPos));
+  for (const CanFrame& frame : f) {
+    if (cs::is(frame, kNode, cs::Cmd::SetAxisState)) {
+      TEST_ASSERT_EQUAL_UINT32(static_cast<uint32_t>(cs::AxisState::Idle), requestedState(frame));
+    }
+  }
 }
 
 void test_an_axis_that_wont_enter_closed_loop_is_driver() {
@@ -1138,6 +1166,9 @@ void test_a_partial_set_gains_never_sends_a_gain_the_drive_wasnt_given() {
   uint32_t from = b->sim.logSize();
   const GainSetting vel_only[] = {{"vel_gain", 0.2}};  // Set_Vel_Gains needs both
   TEST_ASSERT_TRUE(b->ch.setGains(vel_only, 1) == Result::Invalid);
+  TEST_ASSERT_EQUAL_STRING(
+      "vel_gain and vel_integrator_gain go in one CAN frame: give both, or set gains_known",
+      b->ch.refusal());
   std::vector<CanFrame> f = sent(b->sim, from);
   TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetVelGains));
   TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetPosGain));
@@ -1255,6 +1286,193 @@ void test_on_an_mcp2515_frames_go_out_in_order_and_a_move_completes() {
   }
 }
 
+// ---- round 2: ENABLE for a silent drive, the current limit (PR #94) ------------------
+
+/// The reviewer's round-2 probe: ENABLE `delay_ms` after the ODrive lost its
+/// supply, on the MCP2515 back end with nothing acknowledging (the
+/// controller holds its frame, the queue waits). DRIVER latches; then the
+/// drive is powered up with a new count. No CLOSED_LOOP may reach it.
+void enableWhileUnpoweredThenPowerUp(int delay_ms, Result expected) {
+  auto b = soloBench<Mcp2515Like>(mcp2515());
+  TEST_ASSERT_TRUE(b->ch.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch.setZero(0.0f) == Result::Ok);
+  b->drive.setPosition(3.0f);
+  b->run(0.2f);
+  b->drive.setOnline(false);  // supply off
+  b->sim.setTxHeld(true);     // nobody acknowledges
+  b->run(delay_ms * 1e-3f);
+  const Result r = b->ch.enable();
+  b->run(0.8f);
+  char msg[200];
+  snprintf(msg, sizeof(msg), "ENABLE %d ms after the cut -> %d; then fault %d, %u queued, %u held",
+           delay_ms, static_cast<int>(r), static_cast<int>(b->ch.fault()),
+           static_cast<unsigned>(b->can.fifo.size()), static_cast<unsigned>(b->sim.txBusy()));
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_TRUE(r == expected);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::Driver);
+  b->drive.setPosition(0.4f);  // boots, its count started over
+  b->drive.setOnline(true);
+  b->sim.setTxHeld(false);
+  int closed_ms = 0;
+  float moved = 0.0f;
+  const float p0 = b->drive.position();
+  for (int i = 0; i < 500; ++i) {
+    b->tick();
+    if (b->drive.state() == cs::AxisState::ClosedLoopControl) ++closed_ms;
+    moved = std::fmax(moved, std::fabs(b->drive.position() - p0) * kTwoPiF);
+  }
+  snprintf(msg, sizeof(msg), "after power-up: %d ms in CLOSED_LOOP, %.4f rad of motion", closed_ms,
+           moved);
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, closed_ms, "a stale CLOSED_LOOP reached a freshly powered drive");
+  TEST_ASSERT_TRUE(moved < 1e-3f);
+  TEST_ASSERT_EQUAL_INT(0, static_cast<int>(b->drive.received(cs::Cmd::SetControllerMode)));
+}
+
+void test_enable_50_ms_after_the_drive_lost_power_never_reaches_it_at_power_up() {
+  // The heartbeat is still fresh: ENABLE is taken and its frames are held.
+  // DRIVER drops them (the queue and the controller's buffer) before IDLE.
+  enableWhileUnpoweredThenPowerUp(50, Result::Ok);
+}
+
+void test_enable_600_ms_after_the_drive_lost_power_is_refused_with_driver() {
+  enableWhileUnpoweredThenPowerUp(600, Result::Faulted);
+}
+
+void test_a_drive_that_loses_power_mid_move_gets_no_stale_frames_at_power_up() {
+  auto b = soloBench<Mcp2515Like>(mcp2515());
+  TEST_ASSERT_TRUE(b->ch.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch.enable() == Result::Ok);
+  b->run(0.1f);
+  TEST_ASSERT_TRUE(b->ch.setVelocity(4.0) == Result::Ok);
+  b->run(0.3f);
+  b->drive.setOnline(false);
+  b->sim.setTxHeld(true);
+  b->run(0.8f);
+  // FOLLOWING_ERROR first (the estimates stopped while the setpoint ran on),
+  // or DRIVER: either disables, dropping the held frames before IDLE.
+  TEST_ASSERT_TRUE(b->ch.fault() != Fault::None);
+  TEST_ASSERT_FALSE(b->ch.state().enabled);
+  const uint32_t before = b->drive.received(cs::Cmd::SetInputPos);
+  b->drive.setPosition(0.0f);
+  b->drive.setOnline(true);
+  b->sim.setTxHeld(false);
+  int closed_ms = 0;
+  for (int i = 0; i < 300; ++i) {
+    b->tick();
+    if (b->drive.state() == cs::AxisState::ClosedLoopControl) ++closed_ms;
+  }
+  TEST_ASSERT_EQUAL_INT(0, closed_ms);
+  TEST_ASSERT_EQUAL_UINT32(before, b->drive.received(cs::Cmd::SetInputPos));  // none stale
+  TEST_ASSERT_TRUE(b->drive.state() == cs::AxisState::Idle);
+}
+
+void test_enable_is_refused_until_the_current_limit_is_set() {
+  // Config's current_limit 0 means "not set": Set_Limits would write it over
+  // the drive's own (SAFETY.md §3), so ENABLE is refused and nothing is sent.
+  SimCanBus sim;
+  ODriveBus odrives{sim};
+  SimODrive drive{sim, kNode};
+  ODriveChannel ch{odrives, kNode};  // the default Config
+  TEST_ASSERT_TRUE(ch.begin());
+  for (int i = 0; i < 300; ++i) {
+    sim.advance(kDt);
+    ch.update(kDt);
+  }
+  const uint32_t from = sim.logSize();
+  TEST_ASSERT_TRUE(ch.enable() == Result::Config);
+  TEST_ASSERT_FALSE(ch.state().enabled);
+  TEST_ASSERT_TRUE(ch.fault() == Fault::None);
+  TEST_ASSERT_EQUAL_STRING(
+      "current limit not set: set kCurrentLimitA in board_config.h (at most odrivetool's)",
+      ch.refusal());
+  const std::vector<CanFrame> f = sent(sim, from);
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetLimits));
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetAxisState));
+}
+
+void test_enable_of_a_silent_drive_is_nacked_driver_over_the_protocol() {
+  auto d = deviceBench(0);
+  d->send("HELLO", ",\"host\":\"test\",\"protocols\":[0]");
+  d->drive0.setOnline(false);
+  d->run(700);
+  d->send("ENABLE");
+  d->run(5);
+  TEST_ASSERT_TRUE(d->lines("\"code\":\"DRIVER\"") >= 1);  // the NACK (and the FAULT event)
+  TEST_ASSERT_EQUAL_INT(
+      1, d->lines("channel 0: the ODrive (node 2) isn't answering: no heartbeat for 500 ms"));
+  const size_t at = d->link.out.find("isn't answering");
+  const size_t start = d->link.out.rfind('\n', at) + 1;  // npos + 1 == 0 on the first line
+  const std::string line = d->link.out.substr(start, d->link.out.find('\n', at) - start);
+  TEST_ASSERT_TRUE(line.find("\"NACK\"") != std::string::npos);
+  TEST_ASSERT_TRUE(line.find("\"code\":\"DRIVER\"") != std::string::npos);
+  TEST_ASSERT_FALSE(d->ch0.state().enabled);
+  TEST_ASSERT_FALSE(d->ch1.state().enabled);  // all or nothing
+}
+
+void test_a_partial_set_gains_is_nacked_with_the_reason() {
+  ODriveChannel::Config config = channelConfig();
+  config.gains_known = false;  // the default: the drive's gains aren't known
+  auto d = deviceBench(0, config);
+  d->send("HELLO", ",\"host\":\"test\",\"protocols\":[0]");
+  d->send("SET_GAINS", ",\"ch\":0,\"gains\":{\"vel_gain\":0.2}");
+  d->run(5);
+  TEST_ASSERT_EQUAL_INT(
+      1, d->lines("channel 0: vel_gain and vel_integrator_gain go in one CAN frame: give both, or "
+                  "set gains_known"));
+}
+
+/// Two drives behind the MCP2515 back end (ordered queue, one buffer).
+struct TwoOnMcp {
+  SimCanBus sim;
+  Mcp2515Like can{sim};
+  ODriveBus odrives{can};
+  SimODrive drive0{sim, kNode, driveConfig(), drivePlant()};
+  SimODrive drive1{sim, kNode + 1, driveConfig(), drivePlant()};
+  ODriveChannel ch0{odrives, kNode, channelConfig()};
+  ODriveChannel ch1{odrives, kNode + 1, channelConfig()};
+  TwoOnMcp() {
+    sim.setTxModel(mcp2515());
+    TEST_ASSERT_TRUE(ch0.begin());
+    TEST_ASSERT_TRUE(ch1.begin());
+    for (int i = 0; i < 300; ++i) tick();
+  }
+  void tick() {
+    sim.advance(kDt);
+    ch0.update(kDt);
+    ch1.update(kDt);
+  }
+};
+
+void test_two_moving_axes_on_an_mcp2515_drain_the_queue() {
+  std::unique_ptr<TwoOnMcp> b(new TwoOnMcp());
+  TEST_ASSERT_TRUE(b->ch0.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch1.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch0.enable() == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch1.enable() == Result::Ok);
+  for (int i = 0; i < 100; ++i) b->tick();
+  TEST_ASSERT_TRUE(b->ch0.setVelocity(6.0) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch1.setVelocity(-6.0) == Result::Ok);
+  const size_t sent0 = b->can.sent.size();
+  uint8_t worst = 0;
+  for (int i = 0; i < 1500; ++i) {
+    b->tick();
+    if (b->can.fifo.size() > worst) worst = b->can.fifo.size();
+  }
+  char msg[160];
+  snprintf(msg, sizeof(msg),
+           "2 axes moving on an MCP2515: %u frames in 1.5 s, at most %u queued, %d refused, vel "
+           "%.3f / %.3f rad/s",
+           static_cast<unsigned>(b->can.sent.size() - sent0), static_cast<unsigned>(worst),
+           b->can.refused, b->ch0.velocity(), b->ch1.velocity());
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_EQUAL_INT(0, b->can.refused);
+  TEST_ASSERT_TRUE(worst <= 4);
+  TEST_ASSERT_TRUE(b->ch0.fault() == Fault::None && b->ch1.fault() == Fault::None);
+  TEST_ASSERT_FLOAT_WITHIN(0.3f, 6.0f, b->ch0.velocity());
+  TEST_ASSERT_FLOAT_WITHIN(0.3f, -6.0f, b->ch1.velocity());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_capabilities_are_adr_0014s);
@@ -1298,5 +1516,12 @@ int main(int, char**) {
   RUN_TEST(test_the_sim_bus_models_three_buffers_sent_highest_first);
   RUN_TEST(test_the_tx_fifo_keeps_order_and_refuses_when_full);
   RUN_TEST(test_on_an_mcp2515_frames_go_out_in_order_and_a_move_completes);
+  RUN_TEST(test_enable_50_ms_after_the_drive_lost_power_never_reaches_it_at_power_up);
+  RUN_TEST(test_enable_600_ms_after_the_drive_lost_power_is_refused_with_driver);
+  RUN_TEST(test_a_drive_that_loses_power_mid_move_gets_no_stale_frames_at_power_up);
+  RUN_TEST(test_enable_is_refused_until_the_current_limit_is_set);
+  RUN_TEST(test_enable_of_a_silent_drive_is_nacked_driver_over_the_protocol);
+  RUN_TEST(test_a_partial_set_gains_is_nacked_with_the_reason);
+  RUN_TEST(test_two_moving_axes_on_an_mcp2515_drain_the_queue);
   return UNITY_END();
 }

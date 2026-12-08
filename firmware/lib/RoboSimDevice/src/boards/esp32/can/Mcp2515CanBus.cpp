@@ -71,13 +71,33 @@ bool Mcp2515CanBus::begin() {
     mcp_ = new (storage_) MCP2515(static_cast<uint8_t>(config_.cs_pin), config_.spi_hz, &spi_);
   }
   tx_.clear();
-  if (mcp_->reset() != MCP2515::ERROR_OK || mcp_->setBitrate(s, c) != MCP2515::ERROR_OK ||
-      mcp_->setNormalMode() != MCP2515::ERROR_OK) {
+  if (!setUp()) {
     return false;  // no chip, a wrong crystal for the rate, or MISO not wired
   }
   healthy_ = true;
   last_status_ms_ = millis();
   return true;
+}
+
+bool Mcp2515CanBus::setUp() {
+  CAN_SPEED s;
+  CAN_CLOCK c;
+  return speed(config_.bitrate, &s) && crystal(config_.crystal_hz, &c) &&
+         mcp_->reset() == MCP2515::ERROR_OK && mcp_->setBitrate(s, c) == MCP2515::ERROR_OK &&
+         mcp_->setNormalMode() == MCP2515::ERROR_OK;
+}
+
+uint8_t Mcp2515CanBus::dropPending(uint32_t mask, uint32_t match) {
+  uint8_t dropped = tx_.removeMatching(mask, match);
+  constexpr uint8_t kTxb0Busy = 0x04;
+  if (mcp_ != nullptr && (mcp_->getStatus() & kTxb0Busy) != 0 && (txb0_.id & mask) == match) {
+    // Still waiting for the bus: abort it. A reset is the only abort this
+    // library offers; the receive buffers are lost with it (a frame or two).
+    healthy_ = setUp();
+    ++dropped;
+  }
+  stats_.tx_dropped += dropped;
+  return dropped;
 }
 
 bool Mcp2515CanBus::send(const CanFrame& frame) {
@@ -113,6 +133,7 @@ void Mcp2515CanBus::pump() {
   if (mcp_->sendMessage(MCP2515::TXB0, &m) != MCP2515::ERROR_OK) {
     ++stats_.bus_errors;
   }
+  txb0_ = frame;
   tx_.pop();
 }
 

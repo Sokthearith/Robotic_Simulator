@@ -107,6 +107,17 @@ P5-T11 (PR #94). They replace the Decision's text where they differ.
 - **A restarted ODrive** (a heartbeat after more than 500 ms of silence, or
   an axis error that cleared without `Clear_Errors`) latches `DRIVER` and
   clears `homed` and the `SET_ZERO` offset: its encoder count started over.
+- **Round 2 of the review (SAFETY.md rule 1 and §3).** `ENABLE` needs a live
+  drive: a heartbeat within 500 ms and no axis error, else `NACK DRIVER`
+  and `DRIVER` latched (all or nothing, through the new
+  `IChannel::checkEnable()`). Whenever the axis is disabled the channel
+  first drops its frames still queued (the new `ICanBus::dropPending()`,
+  which also aborts the controller's own frame), then queues IDLE: with no
+  node to acknowledge, a held `CLOSED_LOOP` would otherwise reach the drive
+  at power-up. Both back ends keep an ordered software queue for this. The
+  current limit `Set_Limits` writes is the board's `kCurrentLimitA`, which
+  ships as 0 ("not set"): `ENABLE` is refused (`NACK CONFIG`) until the
+  owner sets it to odrivetool's value or lower, like the E-stop pin.
 
 ## Consequences
 - The ESP32 port gains a CAN layer, the first board-specific driver that

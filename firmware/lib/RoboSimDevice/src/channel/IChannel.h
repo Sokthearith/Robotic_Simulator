@@ -38,6 +38,15 @@ class IChannel {
   /// ENABLE: Faulted while a fault is latched; otherwise powers the motor and
   /// holds where it is.
   virtual Result enable() = 0;
+  /// Called by the device for every channel of an ENABLE before any of them
+  /// is enabled: anything but Ok refuses the whole ENABLE (nothing enabled),
+  /// NACKed with that result's code (Faulted: the latched fault's) and
+  /// refusal() as the message. A channel may latch a fault here (an ODrive
+  /// that doesn't answer: DRIVER). The default: Ok.
+  virtual Result checkEnable() { return Result::Ok; }
+  /// Why the last checkEnable() or setGains() wasn't Ok, for the NACK's
+  /// msg; nullptr: the device's generic text.
+  virtual const char* refusal() const { return nullptr; }
   /// SET_POSITION. `vel_max` caps the speed of this move (> 0; infinity: no cap).
   virtual Result setPosition(double pos, double vel_max) = 0;
   /// SET_VELOCITY.

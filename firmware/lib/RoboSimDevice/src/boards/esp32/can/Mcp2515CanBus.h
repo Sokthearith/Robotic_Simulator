@@ -16,6 +16,12 @@
 //   enable sequence depends on their order. About one frame per control
 //   tick (more when receive() runs several times), against ~0.5 ms a frame
 //   on the wire at 250 kbit/s: enough for the ~420 frames/s of two axes.
+// - dropPending(): removes matching frames from the software queue; if the
+//   frame waiting in transmit buffer 0 matches, the chip is reset and set
+//   up again, the only way this library offers to abort it (SPI RESET
+//   clears TXREQ). With no other node on the bus to acknowledge (every
+//   drive unpowered) the chip retries that frame forever, and it would reach
+//   the drive at power-up.
 // - Bus off: the MCP2515 recovers on its own; healthy() is false meanwhile
 //   (read every kStatusPeriodMs) and the software queue is emptied, so no
 //   stale command reaches the drive afterwards.
@@ -81,6 +87,7 @@ class Mcp2515CanBus : public ICanBus {
   bool receive(CanFrame* frame) override;
   bool healthy() const override { return healthy_; }
   CanBusStats stats() const override { return stats_; }
+  uint8_t dropPending(uint32_t mask, uint32_t match) override;
 
   const Config& config() const { return config_; }
   /// The MCP2515's EFLG register at the last status read.
@@ -99,6 +106,8 @@ class Mcp2515CanBus : public ICanBus {
   void refresh(bool force);
   /// Hand the oldest queued frame to transmit buffer 0 if it is free.
   void pump();
+  /// Reset the chip and set the bit rate and normal mode again.
+  bool setUp();
 
   Config config_;
   SPIClass& spi_;
@@ -107,6 +116,7 @@ class Mcp2515CanBus : public ICanBus {
   alignas(MCP2515) unsigned char storage_[sizeof(MCP2515)];
   MCP2515* mcp_ = nullptr;
   CanTxFifo tx_;
+  CanFrame txb0_;  ///< the frame last loaded into transmit buffer 0
   bool healthy_ = false;
   uint8_t flags_ = 0;
   uint32_t last_status_ms_ = 0;

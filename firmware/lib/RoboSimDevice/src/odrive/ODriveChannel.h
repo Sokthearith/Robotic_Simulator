@@ -31,8 +31,14 @@
 //   Set_Axis_State CLOSED_LOOP_CONTROL. The position goes before the mode,
 //   so the drive never runs a position loop on a stale input position, and
 //   the ODrive clamps the speed itself. The mode is never switched again.
+//   Only for a drive that answers: checkEnable() refuses ENABLE (DRIVER)
+//   without a heartbeat in heartbeat_timeout_ms or with an axis error, and
+//   (CONFIG) while Config::current_limit is 0, "not set".
 // - STOP disable, and every fault but LIMIT: Set_Axis_State IDLE at once
-//   (in the same call, so within one control tick). LIMIT decelerates and
+//   (in the same call, so within one control tick), after dropping this
+//   node's frames still queued (ICanBus::dropPending): with no node to
+//   acknowledge, a held CLOSED_LOOP would reach an unpowered drive at
+//   power-up, ahead of the IDLE. LIMIT decelerates and
 //   holds (as Channel). WATCHDOG does the configured stop_mode, as every
 //   channel (DEVICE_PROTOCOL.md §6; ADR-0014 amendment D1): decel ramps down
 //   and holds in closed loop, disable puts the axis IDLE.
@@ -173,8 +179,11 @@ class ODriveChannel : public IChannel {
     /// the channel already latches LIMIT.
     float vel_limit_margin = 1.25f;
     /// Set_Limits at ENABLE: the ODrive's current limit (A). It replaces
-    /// motor.config.current_lim: no looser than the motor and the robot allow.
-    float current_limit = 10.0f;
+    /// motor.config.current_lim, so set it to the drive's own value or lower
+    /// (SAFETY.md §3: low on the bench). 0, the default, means "not set":
+    /// ENABLE is refused (NACK CONFIG) until it is, as an E-stop pin that
+    /// isn't wired refuses it.
+    float current_limit = 0.0f;
     /// The gains the ODrive is configured with (odrivetool); 0.5.x defaults.
     float pos_gain = 20.0f;                   ///< (turns/s)/turn
     float vel_gain = 1.0f / 6.0f;             ///< Nm/(turns/s)
@@ -228,7 +237,16 @@ class ODriveChannel : public IChannel {
   bool begin() override;
   /// Limits and stop_mode; refused while enabled. `pid` is ignored.
   Result configure(const Limits& limits, const PidGains* pid, StopMode stop_mode) override;
+  /// ENABLE: checkEnable() first, then velocity 0, the position to hold,
+  /// the mode, Set_Limits and CLOSED_LOOP (each queued after the one before).
   Result enable() override;
+  /// Refuses ENABLE (nothing is sent) when: a fault is latched (Faulted);
+  /// Config::current_limit isn't set (Config); the bus is down, or the drive
+  /// hasn't sent a heartbeat within heartbeat_timeout_ms, or its last one
+  /// carries an axis error (each latches DRIVER: Faulted); a Clear_Errors
+  /// isn't confirmed by a heartbeat yet (NotEnabled). refusal() says which.
+  Result checkEnable() override;
+  const char* refusal() const override { return refusal_[0] != '\0' ? refusal_ : nullptr; }
   Result setPosition(double pos, double vel_max) override;
   Result setVelocity(double vel) override;
   void stop(StopMode mode) override;
@@ -304,7 +322,10 @@ class ODriveChannel : public IChannel {
   void onFrame(const CanFrame& frame);
 
   bool send(const CanFrame& frame);
+  /// Drop this node's frames still queued (ICanBus::dropPending), then IDLE:
+  /// a CLOSED_LOOP held for a silent drive never reaches it after IDLE.
   void sendIdle();
+  Result refuse(Result r, const char* why);
   /// Queue the ENABLE frames from enable_step_ on; true when all are queued.
   bool sendEnable();
   bool sendSetpoint(uint32_t step_us, float dt);
@@ -362,6 +383,7 @@ class ODriveChannel : public IChannel {
   bool restart_ = false;                ///< a heartbeat after a silence: handle it
   uint32_t restarts_ = 0;
   float hold_turns_ = 0.0f;  ///< the position ENABLE holds
+  char refusal_[96] = {};    ///< why the last checkEnable() / setGains() refused
 
   // Time (µs, counted in update() steps)
   uint32_t since_heartbeat_us_ = 0;  ///< saturating

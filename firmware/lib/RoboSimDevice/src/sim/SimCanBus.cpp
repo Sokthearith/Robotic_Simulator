@@ -155,7 +155,7 @@ void SimCanBus::advance(float dt) {
   // nodes step up to each frame's end, then hear it.
   const uint32_t end = now_us_ + whole;
   float left = dt;
-  for (int b = nextTxBuffer(); b >= 0; b = nextTxBuffer()) {
+  for (int b = tx_held_ ? -1 : nextTxBuffer(); b >= 0; b = nextTxBuffer()) {
     const uint32_t start = wire_free_us_ > now_us_ ? wire_free_us_ : now_us_;
     const uint32_t done = start + tx_model_.frame_us;
     if (done > end) {
@@ -184,6 +184,17 @@ void SimCanBus::setTxModel(const TxModel& model) {
   if (tx_model_.buffers > kMaxTxBuffers) tx_model_.buffers = kMaxTxBuffers;
   for (uint32_t& o : tx_order_) o = 0;
   wire_free_us_ = now_us_;
+}
+
+uint8_t SimCanBus::dropPending(uint32_t mask, uint32_t match) {
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < tx_model_.buffers; ++i) {
+    if (tx_order_[i] != 0 && (tx_frame_[i].id & mask) == match) {
+      tx_order_[i] = 0;
+      ++n;
+    }
+  }
+  return n;
 }
 
 uint8_t SimCanBus::txBusy() const {

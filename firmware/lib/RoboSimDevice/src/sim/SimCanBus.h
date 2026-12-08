@@ -117,6 +117,13 @@ class SimCanBus : public ICanBus {
   void setTxModel(const TxModel& model);
   /// Frames waiting in the transmit buffers (always 0 without a TxModel).
   uint8_t txBusy() const;
+  /// With a TxModel: true holds every frame in its buffer, as a controller
+  /// does when no node acknowledges (every drive unpowered): it retries
+  /// forever and nothing leaves.
+  void setTxHeld(bool held) { tx_held_ = held; }
+  /// With a TxModel: drops the matching frames still in the transmit
+  /// buffers (a controller's abort).
+  uint8_t dropPending(uint32_t mask, uint32_t match) override;
 
   // --- the log -------------------------------------------------------------------------
   /// Logged frames (at most kLogSize, the newest), oldest first.
@@ -179,6 +186,7 @@ class SimCanBus : public ICanBus {
   uint32_t tx_order_[kMaxTxBuffers] = {};  ///< when each was filled (0: free)
   uint32_t tx_seq_ = 0;
   uint32_t wire_free_us_ = 0;
+  bool tx_held_ = false;
   uint32_t node_dropped_ = 0;
   bool begun_ = false;
   bool bus_off_ = false;

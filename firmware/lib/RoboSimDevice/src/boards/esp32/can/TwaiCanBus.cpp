@@ -63,7 +63,8 @@ bool TwaiCanBus::begin() {
   twai_general_config_t g =
       TWAI_GENERAL_CONFIG_DEFAULT(static_cast<gpio_num_t>(config_.tx_pin),
                                   static_cast<gpio_num_t>(config_.rx_pin), TWAI_MODE_NORMAL);
-  g.tx_queue_len = config_.tx_queue;
+  g.tx_queue_len = 0;  // the ordered software queue (tx_) feeds the controller
+  tx_.clear();
   g.rx_queue_len = config_.rx_queue;
   const twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
 
@@ -81,26 +82,53 @@ bool TwaiCanBus::begin() {
 }
 
 bool TwaiCanBus::send(const CanFrame& frame) {
-  if (!running_ || !healthy_ || frame.len > 8) {
+  if (!running_ || !healthy_ || frame.len > 8 || !tx_.push(frame)) {
     ++stats_.tx_dropped;
-    return false;
-  }
-  twai_message_t m;
-  memset(&m, 0, sizeof(m));
-  m.identifier = frame.id;
-  m.extd = frame.extended ? 1 : 0;
-  m.rtr = frame.rtr ? 1 : 0;
-  m.data_length_code = frame.len;
-  if (!frame.rtr) {
-    memcpy(m.data, frame.data, frame.len);
-  }
-  if (twai_transmit(&m, 0) != ESP_OK) {
-    ++stats_.tx_dropped;
-    refresh(true);  // a refusal may be a bus off: find out now
     return false;
   }
   ++stats_.sent;
+  pump();
   return true;
+}
+
+void TwaiCanBus::pump() {
+  const CanFrame* next = tx_.front();
+  if (next == nullptr || !running_) {
+    return;
+  }
+  twai_message_t m;
+  memset(&m, 0, sizeof(m));
+  m.identifier = next->id;
+  m.extd = next->extended ? 1 : 0;
+  m.rtr = next->rtr ? 1 : 0;
+  m.data_length_code = next->len;
+  if (!next->rtr) {
+    memcpy(m.data, next->data, next->len);
+  }
+  // Without a driver queue, ESP_FAIL means the controller is still busy
+  // with the previous frame: try again at the next pump.
+  const esp_err_t r = twai_transmit(&m, 0);
+  if (r == ESP_OK) {
+    in_controller_ = *next;
+    tx_.pop();
+  } else if (r != ESP_FAIL) {
+    refresh(true);  // not running: a bus off? find out now
+  }
+}
+
+uint8_t TwaiCanBus::dropPending(uint32_t mask, uint32_t match) {
+  uint8_t dropped = tx_.removeMatching(mask, match);
+  twai_status_info_t s;
+  if (running_ && twai_get_status_info(&s) == ESP_OK && s.msgs_to_tx > 0 &&
+      (in_controller_.id & mask) == match) {
+    // Still waiting for the bus: abort it (reset mode aborts a transmission).
+    twai_stop();
+    running_ = twai_start() == ESP_OK;
+    healthy_ = running_;
+    ++dropped;
+  }
+  stats_.tx_dropped += dropped;
+  return dropped;
 }
 
 bool TwaiCanBus::receive(CanFrame* frame) {
@@ -108,6 +136,7 @@ bool TwaiCanBus::receive(CanFrame* frame) {
     return false;
   }
   refresh(false);
+  pump();
   twai_message_t m;
   if (twai_receive(&m, 0) != ESP_OK) {
     return false;
@@ -145,6 +174,7 @@ void TwaiCanBus::refresh(bool force) {
       break;
     case TWAI_STATE_BUS_OFF:
       healthy_ = false;
+      tx_.clear();  // stale commands mustn't reach the drive when the bus comes back
       if (!recovering_ && twai_initiate_recovery() == ESP_OK) {
         recovering_ = true;
       }

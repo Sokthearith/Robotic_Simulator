@@ -60,9 +60,14 @@ constexpr float kVelGain = 1.0f / 6.0f;          // Nm/(turns/s)   PLACEHOLDER (
 constexpr float kVelIntegratorGain = 1.0f / 3.0f;  // Nm/turn      PLACEHOLDER (NEEDS_HUMAN)
 constexpr bool kGainsMatchDrive = false;         // PLACEHOLDER (NEEDS_HUMAN)
 
-// Sent with Set_Limits at ENABLE (the drive's controller.config.vel_limit is
-// the joint's max speed x 1.25, from CONFIGURE_JOINT): the motor current limit.
-constexpr float kCurrentLimitA = 10.0f;  // motor.config.current_lim  PLACEHOLDER (NEEDS_HUMAN)
+// The motor current limit (A). Every ENABLE writes it into the ODrive
+// (Set_Limits, with the speed limit), replacing the
+// odrv0.axis0.motor.config.current_lim you set in odrivetool. So put the
+// same value here, or a lower one; on the bench keep it low (about a third of
+// the motor's rating, SAFETY.md §3). 0 means "not set yet": the firmware
+// then refuses ENABLE with "current limit not set: set kCurrentLimitA in
+// board_config.h", as it refuses ENABLE while the E-stop isn't wired.
+constexpr float kCurrentLimitA = 0.0f;  // motor.config.current_lim  PLACEHOLDER (NEEDS_HUMAN)
 
 // The following-error threshold at the motor shaft (rad); above it the
 // channel puts the axis in IDLE and latches FOLLOWING_ERROR (SAFETY.md rule 6).

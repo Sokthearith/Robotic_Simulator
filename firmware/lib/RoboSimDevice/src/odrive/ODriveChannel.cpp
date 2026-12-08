@@ -252,6 +252,7 @@ void ODriveChannel::setLimits(const Limits& limits) {
 }
 
 Result ODriveChannel::setGains(const GainSetting* gains, uint8_t count) {
+  refusal_[0] = '\0';
   float next[kGainCount] = {gains_[0], gains_[1], gains_[2]};
   bool named[kGainCount] = {false, false, false};
   for (uint8_t i = 0; i < count; ++i) {
@@ -275,7 +276,9 @@ Result ODriveChannel::setGains(const GainSetting* gains, uint8_t count) {
   // the other known.
   const bool vel_named = named[1] || named[2];
   if (vel_named && (!(named[1] || known_[1]) || !(named[2] || known_[2]))) {
-    return Result::Invalid;
+    return refuse(Result::Invalid,
+                  "vel_gain and vel_integrator_gain go in one CAN frame: give both, or set "
+                  "gains_known");
   }
   for (uint8_t k = 0; k < kGainCount; ++k) {
     gains_[k] = next[k];
@@ -300,9 +303,56 @@ void ODriveChannel::sendGains() {
 
 // ---- motion ----------------------------------------------------------------------------
 
-Result ODriveChannel::enable() {
+Result ODriveChannel::refuse(Result r, const char* why) {
+  snprintf(refusal_, sizeof(refusal_), "%s", why);
+  return r;
+}
+
+Result ODriveChannel::checkEnable() {
+  refusal_[0] = '\0';
   if (fault_ != Fault::None) {
     return Result::Faulted;
+  }
+  if (!(config_.current_limit > 0.0f) || !isfinite(config_.current_limit)) {
+    // Set_Limits would write it over the drive's own: refuse until it's set.
+    return refuse(Result::Config,
+                  "current limit not set: set kCurrentLimitA in board_config.h (at most "
+                  "odrivetool's)");
+  }
+  if (bus_ == nullptr || !bus_->can().healthy()) {
+    raiseFault(Fault::Driver);
+    return refuse(Result::Faulted, "the CAN bus is down");
+  }
+  if (!online()) {
+    // SAFETY.md rule 1: nothing for a drive that may be unpowered (its
+    // CLOSED_LOOP would wait in the queue and reach it at power-up).
+    raiseFault(Fault::Driver);
+    snprintf(refusal_, sizeof(refusal_), "the ODrive (node %u) isn't answering: no heartbeat for %u ms",
+             static_cast<unsigned>(node_), static_cast<unsigned>(config_.heartbeat_timeout_ms));
+    return Result::Faulted;
+  }
+  if (hb_error_ != 0) {
+    if (clear_sent_) {
+      return refuse(Result::NotEnabled,
+                    "the ODrive hasn't confirmed Clear_Errors yet: ENABLE again in 0.1 s");
+    }
+    raiseFault(Fault::Driver);
+    snprintf(refusal_, sizeof(refusal_), "the ODrive (node %u) reports axis error 0x%lX",
+             static_cast<unsigned>(node_), static_cast<unsigned long>(hb_error_));
+    return Result::Faulted;
+  }
+  return Result::Ok;
+}
+
+Result ODriveChannel::enable() {
+  if (enabled_ && fault_ == Fault::None) {
+    traj_.hold();  // an enabled channel stops its motion (as Channel)
+    needs_enable_ = false;
+    return Result::Ok;
+  }
+  const Result check = checkEnable();
+  if (check != Result::Ok) {
+    return check;
   }
   if (!enabled_) {
     measure();
@@ -676,6 +726,13 @@ bool ODriveChannel::send(const CanFrame& frame) {
 }
 
 void ODriveChannel::sendIdle() {
+  if (bus_ != nullptr &&
+      bus_->can().dropPending(0x1FFFFFE0u, static_cast<uint32_t>(node_) << 5) > 0) {
+    // Whatever was dropped: the gains go again (harmless), a request is new.
+    pos_gain_pending_ = known_[0];
+    vel_gains_pending_ = known_[1] && known_[2];
+    est_requested_ = false;
+  }
   idle_pending_ = !send(cs::setAxisState(node_, cs::AxisState::Idle));
 }
 

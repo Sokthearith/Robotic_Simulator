@@ -48,13 +48,22 @@ with a different CAN back end. Pins, bit rate, crystal and node id live in
 [`board_config.h`](../../firmware/src/esp32_odrive/board_config.h): values
 from the owner are marked `OWNER BENCH`, guesses `PLACEHOLDER (NEEDS_HUMAN)`
 (the E-stop pin, the ODrive gains the firmware starts from, the
-following-error limit). The host side is
+following-error limit, and `kCurrentLimitA`). The host side is
 [`profiles/esp32_odrive_can.example.yaml`](../../profiles/esp32_odrive_can.example.yaml).
+
+> **Before the first ENABLE: set `kCurrentLimitA`.** Every `ENABLE` writes
+> this current limit (in amps) into the ODrive, replacing the
+> `motor.config.current_lim` you set in odrivetool. Use the **same value as
+> in odrivetool, or a lower one**. On the bench keep it low, about a third of
+> the motor's rating ([SAFETY.md](../SAFETY.md) §3). It ships as `0`, which
+> means "not set yet": until you change it, `ENABLE` is refused with
+> `current limit not set: set kCurrentLimitA in board_config.h`. HT-10
+> checks the value reached the drive.
 
 | Build | RAM | Flash |
 |---|---|---|
-| `esp32_odrive` (TWAI) | 19.9 % (65 320 B) | 26.5 % (347 577 B) |
-| `esp32_odrive_mcp2515` | 20.0 % (65 440 B) | 26.4 % (346 529 B) |
+| `esp32_odrive` (TWAI) | 20.1 % (65 968 B) | 26.7 % (349 377 B) |
+| `esp32_odrive_mcp2515` | 20.2 % (66 088 B) | 26.6 % (348 345 B) |
 
 ## Wiring
 
@@ -121,7 +130,7 @@ Names are ODrive 0.5.x; 0.5.1 spells some of them `can_node_id` and
 | `odrv0.axis0.config.can.heartbeat_rate_ms` | `100` (the default) | the firmware latches `DRIVER` after 500 ms without one |
 | `odrv0.axis0.config.watchdog_timeout` = `0.2`, then `odrv0.axis0.config.enable_watchdog` = `True` | **REQUIRED** | the ESP32 can die mid-move (a crash; the FireBeetle is powered by the USB cable, so unplugging it stops the ESP32 but not the ODrive). The drive then holds the last streamed position in closed loop; its own watchdog puts it in IDLE 0.2 s later. In 0.5.x every CANSimple message to the axis feeds the watchdog, and the firmware sends one at least every 10 ms while enabled. Set `enable_watchdog` *after* the axis is in IDLE, or it trips at once. **Checked in HT-10 and HT-11** |
 | `odrv0.axis0.config.startup_closed_loop_control` | `False` (the default) | **REQUIRED**: after a reboot (the E-stop cuts the ODrive's supply) the axis must come up in IDLE, never holding a position the firmware didn't send. **Checked in HT-10** |
-| `odrv0.axis0.motor.config.current_lim` | your motor's, **no looser than the robot file allows** | used until `ENABLE`, which sets the drive's current limit to `kCurrentLimitA` (`Set_Limits`) |
+| `odrv0.axis0.motor.config.current_lim` | your motor's, **no looser than the robot file allows** | used until `ENABLE`, which sets the drive's current limit to `kCurrentLimitA` (`Set_Limits`): make `kCurrentLimitA` the same or lower |
 | `odrv0.axis0.controller.config.vel_limit` | turns/s at the motor, **no looser than** the joint's `vel` × 100 / 2π (+ a margin) | used until `ENABLE`, which sets it to the joint's `vel` (from `CONFIGURE_JOINT`) × 1.25 (`Set_Limits`): the ODrive clamps the speed itself |
 | `odrv0.axis0.trap_traj.config.*` | no looser than the joint's limits × 100 | unused by the firmware (it streams its own trajectory), but a safe floor |
 | `odrv0.axis0.controller.config.pos_gain`, `vel_gain`, `vel_integrator_gain` | your tuning | copy them into `board_config.h` (`kPosGain`, …) and set `kGainsMatchDrive = true` if they match the drive. The firmware never pushes gains at boot. With `kGainsMatchDrive` false a `SET_GAINS` naming `vel_gain` must also name `vel_integrator_gain` (one frame carries both), so no frame carries a value the drive wasn't given |
@@ -157,10 +166,21 @@ that. A third axis on one 250 kbit/s bus would go over budget: use 500 kbit/s
 or a second bus.
 
 **Frame order.** The enable sequence depends on frames reaching the drive in
-the order they were sent. The TWAI back end has one ordered queue. The
-MCP2515 has three transmit buffers that go out highest number first, so
-`Mcp2515CanBus` keeps an ordered software queue (32 frames, no heap) and
-feeds one buffer at a time.
+the order they were sent. The MCP2515 has three transmit buffers that go out
+highest number first, so both back ends keep an ordered software queue (32
+frames, no heap) and feed the controller one frame at a time.
+
+**A drive without power.** With every drive unpowered nobody acknowledges a
+frame, so the CAN controller retries it forever and the queue waits behind
+it. So `ENABLE` is refused with `DRIVER` unless the drive sent a heartbeat
+in the last 500 ms with no axis error, e.g. `channel 0: the ODrive (node 2)
+isn't answering: no heartbeat for 500 ms`. At boot the app waits up to
+250 ms for the first heartbeat before it reads the host, so a host that
+connects (and resets the board) and enables at once isn't refused. And whenever the axis is
+disabled (a fault, `STOP`, `DISABLE`) the channel first drops its frames
+still waiting, aborting the one in the controller if needed, then queues
+IDLE: a `CLOSED_LOOP` held for an unpowered drive never reaches it at
+power-up.
 
 **Faults.** The channel latches `DRIVER` (and puts the axis in IDLE) when a
 heartbeat carries an axis error, when no heartbeat or estimate came for
@@ -171,7 +191,14 @@ after more than 500 ms of silence, or an axis error that went away without a
 supply, its encoder count starts over, so a restart also clears `homed` and
 the `SET_ZERO` offset; home the axis again before trusting the position.
 The firmware watchdog (no host heartbeat) does the joint's `stop_mode`, like
-every channel: `decel` ramps down and holds, `disable` puts the axis in IDLE. `FOLLOWING_ERROR` when the motor is more
+every channel: `decel` ramps down and holds, `disable` puts the axis in IDLE.
+A restart is assumed after 5 heartbeats in a row are lost (4 are not
+enough), and also when the axis error is cleared by hand in odrivetool over
+USB: that case latches `DRIVER` and clears `homed` too, which is safe but
+means homing again. If the ESP32 itself stops mid-move (a crash, or USB
+unplugged), the drive holds a little past the last streamed position (about
+`vel_ff` / `pos_gain`: 0.3 rad at the motor from 6 rad/s, 0.003 rad at the
+joint behind 1:100) until its own watchdog puts it in IDLE. `FOLLOWING_ERROR` when the motor is more
 than `kFollowingErrorRad` (motor shaft) behind the trajectory. `LIMIT`
 ramps down and holds, like every channel. `CLEAR_FAULT` also clears the
 ODrive's errors.
