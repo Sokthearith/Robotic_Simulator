@@ -42,10 +42,15 @@ jobs:
           fi
           ci='|\.github/workflows/ci\.yml$'
           any() { grep -qE "$1" <<<"$files" && echo true || echo false; }
-          # Backend: anything but docs, Markdown and the frontend.
-          backend=$(grep -qvE '^(docs/|frontend/)|\.md$' <<<"$files" && echo true || echo false)
-          frontend=$(any "^(frontend/|robots/)$ci")
-          firmware=$(any "^(firmware/|tools/|backend/src/)$ci")
+          # Backend: anything but the frontend, top-level Markdown (README, CLAUDE.md…)
+          # and the reference-only legacy versions. docs/ counts: tests parse the
+          # examples and schemas in it (test_doc_examples, test_protocol_json0,
+          # test_profiles, test_model_loader).
+          backend=$(grep -qvE '^frontend/|^[^/]+\.md$|^legacy/v[5-9]/' <<<"$files" && echo true || echo false)
+          # The unit tests also read the contract examples and golden files in backend/tests/.
+          frontend=$(any "^(frontend/|robots/|backend/tests/(contract|golden)/)$ci")
+          # The protocol vectors are generated from DEVICE_PROTOCOL.md (make_protocol_vectors --check).
+          firmware=$(any "^(firmware/|tools/|backend/src/|docs/DEVICE_PROTOCOL\.md$)$ci")
           # The browser test: the UI, or what the backend serves to it.
           e2e=$(any "^(frontend/|backend/src/|backend/pyproject\.toml$|robots/|profiles/|legacy/v4/)$ci")
           {
