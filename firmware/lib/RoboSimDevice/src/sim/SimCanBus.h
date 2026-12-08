@@ -100,6 +100,24 @@ class SimCanBus : public ICanBus {
   /// Bus off: send() and sendFromNode() fail, healthy() is false.
   void setBusOff(bool off) { bus_off_ = off; }
 
+  // --- the host controller's transmit buffers (optional, P5-T11) ----------------------
+  /// A bounded controller, like an MCP2515: `buffers` transmit buffers
+  /// (send() refuses when all are full), one frame on the wire every
+  /// `frame_us` (frames reach the nodes spread over the tick, the nodes
+  /// stepping in between), and with `highest_first` the busy buffer with the
+  /// highest number goes first (the MCP2515's rule for equal priorities),
+  /// else the oldest. buffers 0 (the default): unbounded, every frame
+  /// delivered at the next advance(), in order.
+  struct TxModel {
+    uint8_t buffers = 0;
+    uint32_t frame_us = 0;
+    bool highest_first = false;
+  };
+  static constexpr uint8_t kMaxTxBuffers = 8;
+  void setTxModel(const TxModel& model);
+  /// Frames waiting in the transmit buffers (always 0 without a TxModel).
+  uint8_t txBusy() const;
+
   // --- the log -------------------------------------------------------------------------
   /// Logged frames (at most kLogSize, the newest), oldest first.
   uint32_t logSize() const { return log_count_ < kLogSize ? log_count_ : kLogSize; }
@@ -137,6 +155,10 @@ class SimCanBus : public ICanBus {
   bool lose(Rule& rule);
   void log(const CanFrame& frame, Direction dir, bool dropped);
   void deliver();
+  void stepNodes(float dt);
+  /// The transmit buffer to send next, or -1.
+  int nextTxBuffer() const;
+  void transmit(uint8_t buffer);
 
   SimCanNode* nodes_[kMaxNodes] = {};
   uint8_t node_count_ = 0;
@@ -152,6 +174,11 @@ class SimCanBus : public ICanBus {
   uint32_t now_us_ = 0;
   double now_s_frac_ = 0.0;  ///< sub-microsecond remainder of advance()
   CanBusStats stats_{};
+  TxModel tx_model_;
+  CanFrame tx_frame_[kMaxTxBuffers];
+  uint32_t tx_order_[kMaxTxBuffers] = {};  ///< when each was filled (0: free)
+  uint32_t tx_seq_ = 0;
+  uint32_t wire_free_us_ = 0;
   uint32_t node_dropped_ = 0;
   bool begun_ = false;
   bool bus_off_ = false;

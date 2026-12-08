@@ -55,6 +55,8 @@ ODriveChannel::Config driveConfig() {
   c.pos_gain = board::kPosGain;
   c.vel_gain = board::kVelGain;
   c.vel_integrator_gain = board::kVelIntegratorGain;
+  c.gains_known = board::kGainsMatchDrive;
+  c.current_limit = board::kCurrentLimitA;
   c.following_error_limit = board::kFollowingErrorRad;
   return c;
 }

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "RoboSimDevice.h"
+#include "can/CanTxFifo.h"
 #include "odrive/CanSimple.h"
 #include "odrive/ODriveChannel.h"
 #include "protocol/crc16.h"
@@ -48,6 +49,7 @@ SimODrive::Plant drivePlant() {
 ODriveChannel::Config channelConfig() {
   ODriveChannel::Config c;
   c.pos_gain = 40.0f;  // must match the drive (gains are the ODrive's, in its units)
+  c.gains_known = true;
   return c;
 }
 
@@ -203,6 +205,105 @@ std::unique_ptr<DeviceBench> deviceBench(uint32_t watchdog_ms = 250) {
   return std::unique_ptr<DeviceBench>(new DeviceBench(watchdog_ms));
 }
 
+// ---- one channel behind another back end ------------------------------------------------
+
+/// An ICanBus over a SimCanBus that can refuse frames, as a full transmit
+/// queue does: the next `refuse_count` frames with command `refuse_cmd`.
+struct FlakyBus : ICanBus {
+  SimCanBus& sim;
+  cs::Cmd refuse_cmd = cs::Cmd::SetInputPos;
+  int refuse_count = 0;
+  int refused = 0;
+  explicit FlakyBus(SimCanBus& s) : sim(s) {}
+  bool begin() override { return sim.begin(); }
+  bool send(const CanFrame& f) override {
+    if (refuse_count > 0 && cs::is(f, kNode, refuse_cmd)) {
+      --refuse_count;
+      ++refused;
+      return false;
+    }
+    return sim.send(f);
+  }
+  bool receive(CanFrame* f) override { return sim.receive(f); }
+  bool healthy() const override { return sim.healthy(); }
+  CanBusStats stats() const override { return sim.stats(); }
+};
+
+/// What Mcp2515CanBus does, over a SimCanBus modelling the controller: an
+/// ordered software queue (CanTxFifo) feeding one transmit buffer, pumped in
+/// send() and receive(). `sent` is every frame in the order send() took it.
+struct Mcp2515Like : ICanBus {
+  SimCanBus& sim;
+  CanTxFifo fifo;
+  std::vector<CanFrame> sent;
+  int refused = 0;
+  explicit Mcp2515Like(SimCanBus& s) : sim(s) {}
+  bool begin() override {
+    fifo.clear();
+    return sim.begin();
+  }
+  bool send(const CanFrame& f) override {
+    if (!fifo.push(f)) {
+      ++refused;
+      return false;
+    }
+    sent.push_back(f);
+    pump();
+    return true;
+  }
+  void pump() {
+    while (!fifo.empty() && sim.txBusy() == 0) {
+      sim.send(*fifo.front());
+      fifo.pop();
+    }
+  }
+  bool receive(CanFrame* f) override {
+    pump();
+    return sim.receive(f);
+  }
+  bool healthy() const override { return sim.healthy(); }
+  CanBusStats stats() const override { return sim.stats(); }
+};
+
+/// The ODrive 0.5 defaults (pos_gain 20, no friction), one channel on node 2
+/// behind the back end `Can`, with the channel's default Config.
+template <typename Can>
+struct SoloBench {
+  SimCanBus sim;
+  Can can{sim};
+  ODriveBus odrives{can};
+  SimODrive drive{sim, kNode};
+  ODriveChannel ch{odrives, kNode};
+  explicit SoloBench(const SimCanBus::TxModel& tx = SimCanBus::TxModel{}) {
+    sim.setTxModel(tx);
+    TEST_ASSERT_TRUE(ch.begin());
+    run(0.3f);
+  }
+  void tick() {
+    sim.advance(kDt);
+    ch.update(kDt);
+  }
+  void run(float seconds) {
+    const int n = static_cast<int>(std::lround(seconds / kDt));
+    for (int i = 0; i < n; ++i) tick();
+  }
+};
+
+template <typename Can>
+std::unique_ptr<SoloBench<Can>> soloBench(const SimCanBus::TxModel& tx = SimCanBus::TxModel{}) {
+  return std::unique_ptr<SoloBench<Can>>(new SoloBench<Can>(tx));
+}
+
+/// An MCP2515 at 250 kbit/s: three buffers, equal priorities highest number
+/// first, an 8-byte frame about 0.5 ms on the wire.
+SimCanBus::TxModel mcp2515() {
+  SimCanBus::TxModel m;
+  m.buffers = 3;
+  m.frame_us = 500;
+  m.highest_first = true;
+  return m;
+}
+
 }  // namespace
 
 void setUp() {}
@@ -242,6 +343,13 @@ void test_configure_joint_node_id_must_match() {
   TEST_ASSERT_FALSE(settings->configure("{\"type\":\"odrive_can\",\"node_id\":3}", "{}"));
   TEST_ASSERT_FALSE(settings->configure("{\"type\":\"odrive_can\",\"node_id\":\"2\"}", "{}"));
   TEST_ASSERT_FALSE(settings->configure("{\"type\":\"odrive_can\",\"node_id\":2.5}", "{}"));
+  TEST_ASSERT_FALSE(settings->configure("{\"type\":\"odrive_can\",\"node_id\":null}", "{}"));
+  TEST_ASSERT_FALSE(settings->configure("{\"type\":\"odrive_can\",\"node_id\":[2]}", "{}"));
+  TEST_ASSERT_FALSE(
+      settings->configure("{\"type\":\"odrive_can\",\"node_id\":{\"id\":2}}", "{}"));
+  TEST_ASSERT_FALSE(settings->configure("{\"type\":\"odrive_can\",\"node_id\":true}", "{}"));
+  TEST_ASSERT_EQUAL_STRING("node_id must be an integer (this firmware drives node 2)",
+                           settings->refusal());
 }
 
 void test_a_profile_with_another_node_id_is_refused_at_connect_naming_both() {
@@ -331,8 +439,9 @@ void test_enable_sends_velocity_zero_before_closed_loop() {
   const uint32_t from = b->bus.logSize();
   TEST_ASSERT_TRUE(b->ch0.enable() == Result::Ok);
   const std::vector<CanFrame> f = sent(b->bus, from);
-  // Set_Input_Vel 0 first, then the mode and Set_Input_Pos(here), then CLOSED_LOOP.
-  TEST_ASSERT_TRUE(f.size() >= 4);
+  // Set_Input_Vel 0 first, then Set_Input_Pos(here) BEFORE the mode (no position
+  // loop on a stale input), Set_Limits, then CLOSED_LOOP.
+  TEST_ASSERT_TRUE(f.size() >= 5);
   TEST_ASSERT_TRUE(cs::is(f[0], kNode, cs::Cmd::SetInputVel));
   cs::InputVel vel;
   TEST_ASSERT_TRUE(cs::decode(f[0], &vel));
@@ -340,8 +449,14 @@ void test_enable_sends_velocity_zero_before_closed_loop() {
   TEST_ASSERT_EQUAL_FLOAT(0.0f, vel.torque_ff);
   const int mode = find(f, kNode, cs::Cmd::SetControllerMode);
   const int pos = find(f, kNode, cs::Cmd::SetInputPos);
+  const int limits = find(f, kNode, cs::Cmd::SetLimits);
   const int state = find(f, kNode, cs::Cmd::SetAxisState);
-  TEST_ASSERT_TRUE(mode > 0 && pos > mode && state > pos);
+  TEST_ASSERT_TRUE(pos > 0 && mode > pos && limits > mode && state > limits);
+  cs::DriveLimits dl;
+  TEST_ASSERT_TRUE(cs::decode(f[limits], &dl));
+  // The default limits' 6 rad/s × 1.25, in turns/s; Config's current limit.
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, 6.0f * 1.25f / kTwoPiF, dl.vel_limit);
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, dl.current_limit);
   cs::ControllerMode cm;
   TEST_ASSERT_TRUE(cs::decode(f[mode], &cm));
   TEST_ASSERT_TRUE(cm.control == cs::ControlMode::PositionControl);
@@ -402,7 +517,8 @@ void test_a_velocity_command_runs_at_speed_and_decel_stops_and_holds() {
   b->run(0.3f);
   TEST_ASSERT_FLOAT_WITHIN(0.2f, -4.0f, b->ch0.velocity());
   TEST_ASSERT_TRUE(b->ch0.phase() == ODriveChannel::Phase::Stream);
-  TEST_ASSERT_TRUE(b->drive0.controlMode() == cs::ControlMode::VelocityControl);
+  // Streamed as positions: the drive stays in position control.
+  TEST_ASSERT_TRUE(b->drive0.controlMode() == cs::ControlMode::PositionControl);
   b->ch0.stop(StopMode::Decel);
   b->run(0.4f);
   TEST_ASSERT_TRUE(b->ch0.state().enabled);
@@ -680,7 +796,7 @@ void test_every_frame_for_node_2_has_id_node_shl_5_or_cmd() {
                           cs::Cmd::SetControllerMode, cs::Cmd::SetInputPos,
                           cs::Cmd::SetInputVel,       cs::Cmd::GetIq,
                           cs::Cmd::ClearErrors,       cs::Cmd::SetPosGain,
-                          cs::Cmd::SetVelGains};
+                          cs::Cmd::SetVelGains,       cs::Cmd::SetLimits};
   for (cs::Cmd cmd : used) {
     TEST_ASSERT_TRUE_MESSAGE(count(f, kNode, cmd) > 0, "a command was never sent");
   }
@@ -773,8 +889,13 @@ void test_stop_disable_from_the_host_idles_the_axis_within_one_tick() {
   TEST_ASSERT_TRUE(d->drive1.state() == cs::AxisState::Idle);
 }
 
-void test_can_load_at_100_hz_telemetry_and_setpoints_2_axes_is_under_40_percent() {
+/// The CAN load of the last second of a 2 s run, both axes moving (setpoints
+/// streamed every stream_period_ms), 100 Hz telemetry. `encoder_ms` > 0: the
+/// ODrives also send their encoder estimates unasked at that period.
+double canLoad(uint32_t encoder_ms, int* setpoints_out, int* requests_out) {
   auto d = deviceBench(250);
+  d->drive0.config().encoder_ms = encoder_ms;
+  d->drive1.config().encoder_ms = encoder_ms;
   d->send("HELLO", ",\"host\":\"test\",\"protocols\":[0]");
   d->send("SET_TELEMETRY", ",\"rate_hz\":100,\"fields\":[\"pos\",\"vel\",\"err\",\"cur\"]");
   d->send("ENABLE");
@@ -790,7 +911,7 @@ void test_can_load_at_100_hz_telemetry_and_setpoints_2_axes_is_under_40_percent(
   const uint32_t to = d->bus.nowUs();
   const uint32_t from = to - 1000000u;  // the last second, both axes moving
   const double load = d->bus.busLoad(from, to, 250000);
-  // The frames of that second, by command, for the message.
+  // The frames of that second, by kind, for the message.
   int hb = 0, setpoints = 0, requests = 0, replies = 0;
   for (uint32_t i = 0; i < d->bus.logSize(); ++i) {
     const SimCanBus::LogEntry& e = d->bus.logAt(i);
@@ -806,14 +927,332 @@ void test_can_load_at_100_hz_telemetry_and_setpoints_2_axes_is_under_40_percent(
       ++setpoints;
     }
   }
-  char msg[160];
+  char msg[200];
   snprintf(msg, sizeof(msg),
-           "CAN load, 2 axes, 250 kbit/s, 1 s: %.1f %% (%d setpoints, %d requests, %d replies, "
-           "%d heartbeats)",
-           load * 100.0, setpoints, requests, replies, hb);
+           "CAN load, 2 axes moving, 250 kbit/s, encoder_ms %u, 1 s: %.1f %% (%d setpoints, "
+           "%d requests, %d replies and cyclic estimates, %d heartbeats)",
+           static_cast<unsigned>(encoder_ms), load * 100.0, setpoints, requests, replies, hb);
   TEST_MESSAGE(msg);
-  TEST_ASSERT_TRUE(setpoints >= 2 * 99);  // 100 Hz per axis
+  *setpoints_out = setpoints;
+  *requests_out = requests;
+  return load;
+}
+
+void test_can_load_streaming_2_axes_with_100_hz_telemetry_is_under_40_percent() {
+  int setpoints = 0, requests = 0;
+  const double load = canLoad(0, &setpoints, &requests);
+  TEST_ASSERT_TRUE(setpoints >= 2 * 199);  // 200 Hz per axis while moving
+  TEST_ASSERT_TRUE(requests >= 2 * 109);   // estimates at 100 Hz, Iq at 10 Hz
   TEST_ASSERT_TRUE(load <= 0.40);
+}
+
+void test_can_load_with_the_odrives_own_10_ms_estimates_is_under_40_percent() {
+  // ODrives set to send their estimates themselves (encoder_rate_ms 10): the
+  // channel stops asking, and the load is about the same.
+  int setpoints = 0, requests = 0;
+  const double load = canLoad(10, &setpoints, &requests);
+  TEST_ASSERT_TRUE(setpoints >= 2 * 199);
+  TEST_ASSERT_TRUE(requests <= 2 * 11);  // only Get_Iq
+  TEST_ASSERT_TRUE(load <= 0.40);
+}
+
+// =========================================================================================
+// Review fixes (PR #94): frame order, no mode switch, restarts, a dead ESP32
+// =========================================================================================
+
+void test_after_enable_no_controller_mode_is_ever_sent() {
+  // Hold and Stream are both POSITION_CONTROL: the end of a move is one more
+  // Set_Input_Pos, never a mode switch with a stale input position.
+  auto b = soloBench<FlakyBus>();
+  TEST_ASSERT_TRUE(b->ch.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch.enable() == Result::Ok);
+  b->run(0.05f);
+  const uint32_t from = b->sim.logSize();
+  TEST_ASSERT_TRUE(b->ch.setPosition(10.0, INFINITY) == Result::Ok);
+  ODriveChannel::Phase last = b->ch.phase();
+  int ends = 0;
+  for (int i = 0; i < 3000; ++i) {
+    const uint32_t before = b->sim.logSize();
+    b->tick();
+    if (last == ODriveChannel::Phase::Stream && b->ch.phase() == ODriveChannel::Phase::Hold) {
+      // That tick's first frame for the axis is the final input position.
+      const std::vector<CanFrame> f = sent(b->sim, before);
+      const int pos = find(f, kNode, cs::Cmd::SetInputPos);
+      TEST_ASSERT_TRUE(pos >= 0);
+      cs::InputPos in;
+      TEST_ASSERT_TRUE(cs::decode(f[pos], &in));
+      TEST_ASSERT_FLOAT_WITHIN(1e-4f, 10.0f / kTwoPiF, in.pos);
+      TEST_ASSERT_EQUAL_FLOAT(0.0f, in.vel_ff);
+      ++ends;
+    }
+    last = b->ch.phase();
+  }
+  TEST_ASSERT_EQUAL_INT(1, ends);
+  TEST_ASSERT_TRUE(b->ch.setVelocity(4.0) == Result::Ok);
+  b->run(0.3f);
+  b->ch.stop(StopMode::Decel);
+  b->run(0.5f);
+  const std::vector<CanFrame> f = sent(b->sim, from);
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetControllerMode));
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetInputVel));
+  TEST_ASSERT_TRUE(b->drive.controlMode() == cs::ControlMode::PositionControl);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);
+}
+
+void test_a_refused_input_pos_at_the_end_of_a_move_never_reverses_the_motor() {
+  // The reviewer's probe: the Set_Input_Pos of the Stream -> Hold tick isn't
+  // queued (TX full). Run once to find that tick, then again refusing every
+  // Set_Input_Pos from 3 ticks before it to 10 ticks after.
+  int end_tick = -1;
+  {
+    auto b = soloBench<FlakyBus>();
+    TEST_ASSERT_TRUE(b->ch.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+    TEST_ASSERT_TRUE(b->ch.enable() == Result::Ok);
+    b->run(0.05f);
+    TEST_ASSERT_TRUE(b->ch.setPosition(10.0, INFINITY) == Result::Ok);
+    for (int i = 0; i < 3000 && end_tick < 0; ++i) {
+      b->tick();
+      if (b->ch.phase() == ODriveChannel::Phase::Hold) end_tick = i;
+    }
+  }
+  TEST_ASSERT_TRUE(end_tick > 0);
+  auto b = soloBench<FlakyBus>();
+  TEST_ASSERT_TRUE(b->ch.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch.enable() == Result::Ok);
+  b->run(0.05f);
+  TEST_ASSERT_TRUE(b->ch.setPosition(10.0, INFINITY) == Result::Ok);
+  float min_vel = 1e9f;
+  for (int i = 0; i < 3000; ++i) {
+    b->can.refuse_count = (i >= end_tick - 3 && i <= end_tick + 10) ? 1000 : 0;
+    b->tick();
+    if (i > 100) min_vel = std::fmin(min_vel, b->drive.velocity() * kTwoPiF);
+  }
+  char msg[120];
+  snprintf(msg, sizeof(msg), "refused %d Set_Input_Pos; min motor vel %.3f rad/s",
+           b->can.refused, min_vel);
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_TRUE(b->can.refused > 0);
+  TEST_ASSERT_TRUE_MESSAGE(min_vel > -0.5f, "the motor reversed toward a stale position");
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, b->ch.position());
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);
+}
+
+void test_enable_resumes_from_the_first_frame_not_queued() {
+  auto b = soloBench<FlakyBus>();
+  b->can.refuse_cmd = cs::Cmd::SetControllerMode;  // the third of five
+  b->can.refuse_count = 2;
+  const uint32_t from = b->sim.logSize();
+  TEST_ASSERT_TRUE(b->ch.enable() == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch.enabling());
+  b->tick();
+  TEST_ASSERT_TRUE(b->ch.enabling());
+  b->tick();
+  TEST_ASSERT_FALSE(b->ch.enabling());
+  b->run(0.2f);
+  // Each frame once, in order: nothing before the refusal sent twice.
+  const std::vector<CanFrame> f = sent(b->sim, from);
+  std::vector<CanFrame> commands;  // without the feedback requests
+  for (const CanFrame& frame : f) {
+    if (!frame.rtr) commands.push_back(frame);
+  }
+  const cs::Cmd order[] = {cs::Cmd::SetInputVel, cs::Cmd::SetInputPos, cs::Cmd::SetControllerMode,
+                           cs::Cmd::SetLimits, cs::Cmd::SetAxisState};
+  TEST_ASSERT_TRUE(commands.size() >= 5);
+  for (size_t k = 0; k < 5; ++k) {
+    TEST_ASSERT_TRUE(cs::is(commands[k], kNode, order[k]));
+  }
+  TEST_ASSERT_EQUAL_INT(1, count(f, kNode, cs::Cmd::SetInputVel));
+  TEST_ASSERT_EQUAL_INT(1, count(f, kNode, cs::Cmd::SetControllerMode));
+  TEST_ASSERT_EQUAL_INT(1, count(f, kNode, cs::Cmd::SetLimits));
+  TEST_ASSERT_TRUE(b->drive.state() == cs::AxisState::ClosedLoopControl);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);
+}
+
+void test_an_odrive_restart_latches_driver_and_clears_homed_and_the_offset() {
+  // The reviewer's probe: the E-stop cuts the ODrive's supply, the ESP32 stays
+  // up; the drive boots with its count started over.
+  auto b = soloBench<FlakyBus>();
+  TEST_ASSERT_TRUE(b->ch.setZero(1.0f) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch.homed());
+  b->drive.setPosition(5.0f);
+  b->run(0.1f);
+  b->drive.setOnline(false);  // power cut
+  b->run(1.0f);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);  // disabled: silence alone isn't a fault
+  b->drive.setPosition(0.25f);  // boots
+  b->drive.setOnline(true);
+  b->run(0.3f);
+  TEST_ASSERT_EQUAL_UINT32(1, b->ch.restarts());
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::Driver);
+  TEST_ASSERT_FALSE(b->ch.homed());
+  TEST_ASSERT_FLOAT_WITHIN(1e-3f, 0.25f * kTwoPiF, b->ch.position());  // no old offset
+  TEST_ASSERT_TRUE(b->ch.enable() == Result::Faulted);  // until CLEAR_FAULT
+  b->ch.clearFault();
+  b->run(0.2f);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);
+  TEST_ASSERT_EQUAL_UINT32(1, b->ch.restarts());  // Clear_Errors wasn't a second one
+}
+
+void test_an_axis_error_that_clears_without_clear_errors_is_a_restart() {
+  // A quick reboot (under the heartbeat timeout) shows as the error going away
+  // without our Clear_Errors.
+  auto b = soloBench<FlakyBus>();
+  TEST_ASSERT_TRUE(b->ch.setZero(1.0f) == Result::Ok);
+  b->drive.injectAxisError(cs::axis_error::kEncoderFailed);
+  b->run(0.3f);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::Driver);
+  TEST_ASSERT_TRUE(b->ch.homed());  // an error alone keeps the zero
+  TEST_ASSERT_EQUAL_UINT32(0, b->ch.restarts());
+  TEST_ASSERT_TRUE(b->sim.send(cs::clearErrors(kNode)));  // not from the channel
+  b->run(0.3f);
+  TEST_ASSERT_EQUAL_UINT32(1, b->ch.restarts());
+  TEST_ASSERT_FALSE(b->ch.homed());
+}
+
+void test_an_esp32_that_dies_mid_stream_leaves_the_drive_holding() {
+  // The reviewer's probe: the ESP32 stops (a crash; unplugging USB powers it
+  // down) while streaming. The last Set_Input_Pos is a position: the drive
+  // holds near it rather than running on (the ODrive's own watchdog, required
+  // in docs/boards/esp32-can-odrive.md, then IDLEs it; not modelled here).
+  auto b = soloBench<FlakyBus>();
+  TEST_ASSERT_TRUE(b->ch.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch.enable() == Result::Ok);
+  b->run(0.05f);
+  TEST_ASSERT_TRUE(b->ch.setVelocity(6.0) == Result::Ok);
+  b->run(0.3f);
+  const float p0 = b->drive.position() * kTwoPiF;
+  for (int i = 0; i < 2000; ++i) b->sim.advance(kDt);  // no ch.update(): the ESP32 is gone
+  char msg[120];
+  snprintf(msg, sizeof(msg), "2 s after the ESP32 stopped: vel %.3f rad/s, moved %.3f rad",
+           b->drive.velocity() * kTwoPiF, b->drive.position() * kTwoPiF - p0);
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_TRUE_MESSAGE(std::fabs(b->drive.velocity()) < 0.01f, "still spinning");
+  TEST_ASSERT_TRUE(std::fabs(b->drive.position() * kTwoPiF - p0) < 0.5f);
+}
+
+void test_a_partial_set_gains_never_sends_a_gain_the_drive_wasnt_given() {
+  // gains_known false (the default: the drive keeps its own saved gains): a
+  // gain the host never named is not known, so no frame carries a placeholder
+  // for it.
+  auto b = soloBench<FlakyBus>();
+  uint32_t from = b->sim.logSize();
+  const GainSetting vel_only[] = {{"vel_gain", 0.2}};  // Set_Vel_Gains needs both
+  TEST_ASSERT_TRUE(b->ch.setGains(vel_only, 1) == Result::Invalid);
+  std::vector<CanFrame> f = sent(b->sim, from);
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetVelGains));
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetPosGain));
+
+  from = b->sim.logSize();
+  const GainSetting pos_only[] = {{"pos_gain", 25.0}};
+  TEST_ASSERT_TRUE(b->ch.setGains(pos_only, 1) == Result::Ok);
+  f = sent(b->sim, from);
+  TEST_ASSERT_EQUAL_INT(1, count(f, kNode, cs::Cmd::SetPosGain));
+  TEST_ASSERT_EQUAL_INT(0, count(f, kNode, cs::Cmd::SetVelGains));
+  b->run(0.05f);
+  TEST_ASSERT_EQUAL_FLOAT(25.0f, b->drive.config().pos_gain);
+  const float drive_vel_gain = b->drive.config().vel_gain;
+
+  from = b->sim.logSize();
+  const GainSetting both[] = {{"vel_gain", 0.2}, {"vel_integrator_gain", 0.4}};
+  TEST_ASSERT_TRUE(b->ch.setGains(both, 2) == Result::Ok);
+  f = sent(b->sim, from);
+  TEST_ASSERT_EQUAL_INT(1, count(f, kNode, cs::Cmd::SetVelGains));
+  TEST_ASSERT_TRUE(drive_vel_gain != 0.2f);
+
+  from = b->sim.logSize();  // now all three are known: one name is enough
+  const GainSetting one[] = {{"vel_gain", 0.3}};
+  TEST_ASSERT_TRUE(b->ch.setGains(one, 1) == Result::Ok);
+  f = sent(b->sim, from);
+  cs::VelGains vg;
+  TEST_ASSERT_TRUE(cs::decode(f[find(f, kNode, cs::Cmd::SetVelGains)], &vg));
+  TEST_ASSERT_EQUAL_FLOAT(0.3f, vg.vel_gain);
+  TEST_ASSERT_EQUAL_FLOAT(0.4f, vg.vel_integrator_gain);
+  b->run(0.05f);
+  TEST_ASSERT_EQUAL_FLOAT(25.0f, b->drive.config().pos_gain);
+  TEST_ASSERT_EQUAL_FLOAT(0.3f, b->drive.config().vel_gain);
+  TEST_ASSERT_EQUAL_FLOAT(0.4f, b->drive.config().vel_integrator_gain);
+}
+
+// ---- the MCP2515 (bounded, reordering transmit buffers) --------------------------------
+
+void test_the_sim_bus_models_three_buffers_sent_highest_first() {
+  // Why Mcp2515CanBus queues in software: three frames in the three buffers
+  // reach the bus last-first, and a fourth is refused.
+  SimCanBus sim;
+  SimODrive drive{sim, kNode};
+  sim.setTxModel(mcp2515());
+  TEST_ASSERT_TRUE(sim.begin());
+  TEST_ASSERT_TRUE(sim.send(cs::setInputVel(kNode, cs::InputVel{0.0f, 0.0f})));
+  TEST_ASSERT_TRUE(sim.send(cs::setInputPos(kNode, cs::InputPos{0.0f, 0.0f, 0.0f})));
+  TEST_ASSERT_TRUE(sim.send(cs::setControllerMode(kNode, cs::ControlMode::PositionControl,
+                                                  cs::InputMode::Passthrough)));
+  TEST_ASSERT_FALSE(sim.send(cs::setAxisState(kNode, cs::AxisState::ClosedLoopControl)));
+  TEST_ASSERT_EQUAL_UINT8(3, sim.txBusy());
+  sim.clearLog();
+  sim.advance(kDt);  // two frames fit in 1 ms
+  TEST_ASSERT_EQUAL_UINT8(1, sim.txBusy());
+  sim.advance(kDt);
+  TEST_ASSERT_EQUAL_UINT8(0, sim.txBusy());
+  const std::vector<CanFrame> f = sent(sim);
+  TEST_ASSERT_EQUAL_UINT32(3, static_cast<uint32_t>(f.size()));
+  TEST_ASSERT_TRUE(cs::is(f[0], kNode, cs::Cmd::SetControllerMode));
+  TEST_ASSERT_TRUE(cs::is(f[1], kNode, cs::Cmd::SetInputPos));
+  TEST_ASSERT_TRUE(cs::is(f[2], kNode, cs::Cmd::SetInputVel));
+}
+
+void test_the_tx_fifo_keeps_order_and_refuses_when_full() {
+  CanTxFifo fifo;
+  CanFrame f;
+  for (uint8_t i = 0; i < CanTxFifo::kCapacity; ++i) {
+    f.id = i;
+    TEST_ASSERT_TRUE(fifo.push(f));
+  }
+  f.id = 99;
+  TEST_ASSERT_FALSE(fifo.push(f));
+  for (uint8_t i = 0; i < CanTxFifo::kCapacity; ++i) {
+    TEST_ASSERT_EQUAL_UINT32(i, fifo.front()->id);
+    fifo.pop();
+    f.id = 100 + i;  // wrap around while draining
+    if (i < 4) TEST_ASSERT_TRUE(fifo.push(f));
+  }
+  TEST_ASSERT_EQUAL_UINT8(4, fifo.size());
+  TEST_ASSERT_EQUAL_UINT32(100, fifo.front()->id);
+  fifo.clear();
+  TEST_ASSERT_TRUE(fifo.empty());
+  TEST_ASSERT_TRUE(fifo.front() == nullptr);
+}
+
+void test_on_an_mcp2515_frames_go_out_in_order_and_a_move_completes() {
+  // The reviewer's probe on the back end as built: the ordered queue feeding
+  // one buffer of a three-buffer, highest-first controller.
+  auto b = soloBench<Mcp2515Like>(mcp2515());
+  TEST_ASSERT_TRUE(b->ch.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  while (b->sim.txBusy() > 0 || !b->can.fifo.empty()) {  // drain, so the logs line up
+    b->sim.advance(kDt);
+    b->can.pump();
+  }
+  b->can.sent.clear();
+  const uint32_t from = b->sim.logSize();
+  TEST_ASSERT_TRUE(b->ch.enable() == Result::Ok);
+  b->run(0.6f);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);
+  TEST_ASSERT_TRUE(b->drive.state() == cs::AxisState::ClosedLoopControl);
+  TEST_ASSERT_TRUE(b->ch.setPosition(5.0, INFINITY) == Result::Ok);
+  b->run(2.0f);
+  char msg[120];
+  snprintf(msg, sizeof(msg), "pos %.4f rad, %d sends refused, %u queued at the end",
+           b->ch.position(), b->can.refused, static_cast<unsigned>(b->can.fifo.size()));
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 5.0f, b->ch.position());
+  TEST_ASSERT_EQUAL_INT(0, b->can.refused);
+  // On the wire in exactly the order send() took them.
+  const std::vector<CanFrame> wire = sent(b->sim, from);
+  TEST_ASSERT_TRUE(wire.size() + b->can.fifo.size() + b->sim.txBusy() == b->can.sent.size());
+  for (size_t i = 0; i < wire.size(); ++i) {
+    TEST_ASSERT_EQUAL_HEX32(b->can.sent[i].id, wire[i].id);
+    TEST_ASSERT_EQUAL_MEMORY(b->can.sent[i].data, wire[i].data, 8);
+  }
 }
 
 int main(int, char**) {
@@ -847,6 +1286,17 @@ int main(int, char**) {
   RUN_TEST(test_the_watchdog_idles_the_axis_within_watchdog_ms_plus_10_percent);
   RUN_TEST(test_the_watchdog_with_stop_mode_decel_ramps_down_and_holds);
   RUN_TEST(test_stop_disable_from_the_host_idles_the_axis_within_one_tick);
-  RUN_TEST(test_can_load_at_100_hz_telemetry_and_setpoints_2_axes_is_under_40_percent);
+  RUN_TEST(test_can_load_streaming_2_axes_with_100_hz_telemetry_is_under_40_percent);
+  RUN_TEST(test_can_load_with_the_odrives_own_10_ms_estimates_is_under_40_percent);
+  RUN_TEST(test_after_enable_no_controller_mode_is_ever_sent);
+  RUN_TEST(test_a_refused_input_pos_at_the_end_of_a_move_never_reverses_the_motor);
+  RUN_TEST(test_enable_resumes_from_the_first_frame_not_queued);
+  RUN_TEST(test_an_odrive_restart_latches_driver_and_clears_homed_and_the_offset);
+  RUN_TEST(test_an_axis_error_that_clears_without_clear_errors_is_a_restart);
+  RUN_TEST(test_an_esp32_that_dies_mid_stream_leaves_the_drive_holding);
+  RUN_TEST(test_a_partial_set_gains_never_sends_a_gain_the_drive_wasnt_given);
+  RUN_TEST(test_the_sim_bus_models_three_buffers_sent_highest_first);
+  RUN_TEST(test_the_tx_fifo_keeps_order_and_refuses_when_full);
+  RUN_TEST(test_on_an_mcp2515_frames_go_out_in_order_and_a_move_completes);
   return UNITY_END();
 }

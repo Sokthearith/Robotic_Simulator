@@ -368,9 +368,12 @@ profiles/esp32_odrive_can.example.yaml
   documentation and from `legacy/v6/firmware/DCLabRobot` (read, not
   edited).
 - [ ] **P5-T11** The channel driver and the app: `odrive/ODriveChannel.*`
-  (ADR-0014: position and velocity control, gains through `SET_GAINS`,
-  watchdog / STOP / faults → IDLE, `DRIVER` fault on an axis error or 500 ms
-  without heartbeat, motor-side units), `boards/esp32/can/TwaiCanBus.*` and
+  (ADR-0014 with its 2026-12-08 amendments: position and velocity control
+  by streaming `Set_Input_Pos` + `vel_ff` in `POSITION_CONTROL`, gains
+  through `SET_GAINS`, STOP `disable` / faults → IDLE, watchdog → the
+  configured stop_mode (IDLE with `stop_mode: disable`), `DRIVER` fault on
+  an axis error, 500 ms without heartbeat or a drive restart, motor-side
+  units), `boards/esp32/can/TwaiCanBus.*` and
   `Mcp2515CanBus.*`, `firmware/src/esp32_odrive/` (the owner's bench: one
   channel, node ID 2; the CAN back end, pins and bit rate in
   `board_config.h`, marked `OWNER BENCH` with the values the owner gave), a
@@ -394,8 +397,9 @@ profiles/esp32_odrive_can.example.yaml
 ### Acceptance
 - Native: `ODriveChannel` against `SimODrive`: enable → `CLOSED_LOOP` with
   velocity 0 first; a position command reaches the target within 1 % of the
-  move; STOP `disable` → IDLE within one control tick; the watchdog → IDLE
-  and `WATCHDOG` latched within `watchdog_ms` + 10 %; a heartbeat with an
+  move; STOP `disable` → IDLE within one control tick; the watchdog → the
+  configured stop_mode (IDLE with `stop_mode: disable`) and `WATCHDOG`
+  latched within `watchdog_ms` + 10 %; a heartbeat with an
   axis error → `DRIVER` latched; 500 ms without heartbeat while enabled →
   `DRIVER`; `SET_GAINS` → exactly one `Set_Pos_Gain` and one
   `Set_Vel_Gains` frame with the right floats; every frame's id is
@@ -404,7 +408,8 @@ profiles/esp32_odrive_can.example.yaml
   --odrive 2` over pty and TCP.
 - `pio run -e esp32_odrive` builds with 0 library warnings for both back ends
   (TWAI default, `-D ROBOSIM_CAN_MCP2515`) and prints RAM and flash.
-- CAN load at 100 Hz telemetry + 100 Hz setpoints, 2 axes, 250 kbit/s:
+- CAN load at 100 Hz telemetry + the setpoint stream (100 Hz at rest,
+  200 Hz while moving; amended 2026-12-08), 2 axes moving, 250 kbit/s:
   computed from the frame log, ≤ 40 % of the bus.
 - Simple API: the `01_ODriveCAN` sketch is ≤ 8 lines of code; natively it
   answers `HELLO`, lists one `odrive_can` channel and passes the conformance

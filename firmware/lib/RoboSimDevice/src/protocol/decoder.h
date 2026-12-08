@@ -105,6 +105,7 @@ class Json0Decoder {
 // decoder has checked. They return false when the key is missing or its
 // value has another type.
 
+bool hasSetting(const char* object, const char* key);                   // the key, any value
 bool settingNumber(const char* object, const char* key, double* out);  // a finite number
 bool settingInt(const char* object, const char* key, int64_t* out);    // an integer
 bool settingBool(const char* object, const char* key, bool* out);

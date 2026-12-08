@@ -4,13 +4,17 @@ import type { HwDevice, JointMapping } from '../../src/api/messages';
 import { tuningErrorWords } from '../../src/ui/tuning/errors';
 import {
   appliedWords,
+  channelKey,
   confirmLines,
   confirmQuestion,
+  forgetStale,
   gainFields,
   isConfirmDetails,
+  liveChannelKeys,
   pidAvailability,
   restorePlan,
   sameGains,
+  sameTarget,
   tuneTargets,
   UNKNOWN_CURRENT,
   validateGains,
@@ -223,5 +227,54 @@ describe('sameGains', () => {
     expect(sameGains({ a: 1 }, { a: 1, b: 2 })).toBe(false);
     expect(sameGains({ a: 1, b: 2 }, { a: 1, c: 2 })).toBe(false);
     expect(sameGains({ a: 1 }, { a: 1.5 })).toBe(false);
+  });
+});
+
+describe('remembered gains follow the channel and its connection (P5-H2)', () => {
+  const map = (joint: string, ch: number, dev = 'dev1'): JointMapping =>
+    ({ joint, device: dev, channel: ch, gear_ratio: 1, direction: 1, zero_offset: 0 }) as JointMapping;
+
+  it('keys gains by device and channel, not by joint', () => {
+    expect(channelKey('dev1', 1)).toBe('dev1#1');
+    expect(channelKey('dev1', 1)).not.toBe(channelKey('dev2', 1));
+  });
+
+  it('a device that disconnects (or is gone) forgets its gains', () => {
+    const applied = new Map<string, unknown>([
+      [channelKey('dev1', 0), { p: 2 }],
+      [channelKey('dev1', 1), { p: 20 }],
+    ]);
+    const connected = tuneTargets([{ device: device() }], [map('a', 0), map('b', 1)]);
+    expect(forgetStale(applied, liveChannelKeys(connected))).toBe(false);
+    expect(applied.size).toBe(2);
+
+    const gone = tuneTargets([{ device: device({ status: 'disconnected' }) }], [map('a', 0), map('b', 1)]);
+    expect(forgetStale(applied, liveChannelKeys(gone))).toBe(true);
+    expect(applied.size).toBe(0);
+  });
+
+  it('a reconnect drops the mapping first, so the fresh board starts with nothing remembered', () => {
+    const applied = new Map<string, unknown>([[channelKey('dev1', 1), { p: 20 }]]);
+    // The backend drops the mapping when the device goes away: no targets, then the new mapping.
+    forgetStale(applied, liveChannelKeys(tuneTargets([{ device: device() }], [])));
+    forgetStale(applied, liveChannelKeys(tuneTargets([{ device: device() }], [map('b', 1)])));
+    expect(applied.has(channelKey('dev1', 1))).toBe(false);
+  });
+
+  it('an unmapped channel forgets its gains; a joint moved to another channel does not take them along', () => {
+    const applied = new Map<string, unknown>([[channelKey('dev1', 0), { p: 2 }]]);
+    const moved = tuneTargets([{ device: device() }], [map('a', 1)]);
+    forgetStale(applied, liveChannelKeys(moved));
+    expect(applied.has(channelKey('dev1', 0))).toBe(false);
+    expect(applied.has(channelKey('dev1', 1))).toBe(false);
+  });
+
+  it('Send anyway only goes to the joint and channel the backend checked', () => {
+    const pending = { joint: 'b', device: 'dev1', channel: 1 };
+    expect(sameTarget(pending, { joint: 'b', device: 'dev1', channel: 1 })).toBe(true);
+    expect(sameTarget(pending, { joint: 'b', device: 'dev1', channel: 0 })).toBe(false); // remapped
+    expect(sameTarget(pending, { joint: 'b', device: 'dev2', channel: 1 })).toBe(false);
+    expect(sameTarget(pending, { joint: 'a', device: 'dev1', channel: 1 })).toBe(false);
+    expect(sameTarget(pending, null)).toBe(false); // gone
   });
 });

@@ -79,6 +79,7 @@ robosim::ODriveChannel::Config simChannelConfig() {
   c.pos_gain = simDriveConfig().pos_gain;
   c.vel_gain = simDriveConfig().vel_gain;
   c.vel_integrator_gain = simDriveConfig().vel_integrator_gain;
+  c.gains_known = true;  // the simulated drive starts with exactly these
   return c;
 }
 

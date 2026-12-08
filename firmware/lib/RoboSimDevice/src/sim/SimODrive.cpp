@@ -91,6 +91,14 @@ void SimODrive::onFrame(const CanFrame& f) {
       }
       break;
     }
+    case cs::Cmd::SetLimits: {
+      cs::DriveLimits limits;
+      if (cs::decode(f, &limits) && usable(limits.vel_limit) && usable(limits.current_limit)) {
+        config_.vel_limit = limits.vel_limit;
+        config_.current_lim = limits.current_limit;
+      }
+      break;
+    }
     case cs::Cmd::GetEncoderEstimates:
       if (f.rtr) {
         send(cs::encoderEstimates(node_, cs::EncoderEstimates{static_cast<float>(pos_), vel_}));

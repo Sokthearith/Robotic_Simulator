@@ -14,33 +14,35 @@
 // Units: the channel works at the MOTOR shaft in rad, rad/s (the ODrive's
 // turns × 2π). A gearbox is the backend mapping's gear_ratio, like any joint.
 //
-// How it drives the ODrive (one controller mode at a time, PASSTHROUGH input):
-// - holding still (enabled, the trajectory at rest): POSITION_CONTROL,
-//   Set_Input_Pos(hold) every setpoint period; the ODrive's position loop
-//   (pos_gain) holds it;
-// - moving (SET_POSITION, SET_VELOCITY, a decel stop): the channel's own
-//   trapezoid (Trajectory, as in Channel) runs here at the control rate and
-//   reaches the ODrive as VELOCITY_CONTROL, Set_Input_Vel every setpoint
-//   period: the setpoint's average speed over the next period (taken
-//   stream_lead_ms ahead, for the frame's trip and the velocity loop), plus
-//   stream_gain × (setpoint − measured) so the position doesn't drift. At the
-//   end of the move it switches back to holding the target.
-//   Why not Set_Input_Pos while moving: an input position that only changes
-//   every 10 ms makes the ODrive's position loop ripple by pos_gain × v × T
-//   (10 % of the speed at the defaults), and the trapezoid's own limits
-//   (vel, acc, a move's vel_max) can't be set over CANSimple 0.5.
-// - ENABLE: Set_Input_Vel 0 first, then the mode, Set_Input_Pos(here) and
-//   Set_Axis_State CLOSED_LOOP_CONTROL, so the motor can't jump to an old target.
+// How it drives the ODrive: POSITION_CONTROL with PASSTHROUGH input, always
+// (ADR-0014 amendment D2, 2026-12-08):
+// - every stream period (5 ms) while moving, every setpoint period (10 ms) at
+//   rest, and at once when a move starts or ends, one Set_Input_Pos: the
+//   channel's own trapezoid (Trajectory, as in Channel) taken stream_lead_ms
+//   ahead, with its speed as vel_ff (torque_ff 0). At rest that is the
+//   target and vel_ff 0. A stream that stops (the ESP32 dies, the CAN cable
+//   comes loose) leaves the drive holding a position next to the last one,
+//   never running at an old speed; vel_ff keeps the steps of the input
+//   position from rippling the speed (about ±1.5 % at 5 ms, pos_gain 40).
+// - ENABLE, in this order, each frame sent only after the one before it was
+//   queued (resumed next tick if the queue was full): Set_Input_Vel 0,
+//   Set_Input_Pos(here), Set_Controller_Mode(POSITION, PASSTHROUGH),
+//   Set_Limits(limits.vel × vel_limit_margin, current_limit), then
+//   Set_Axis_State CLOSED_LOOP_CONTROL. The position goes before the mode,
+//   so the drive never runs a position loop on a stale input position, and
+//   the ODrive clamps the speed itself. The mode is never switched again.
 // - STOP disable, and every fault but LIMIT: Set_Axis_State IDLE at once
 //   (in the same call, so within one control tick). LIMIT decelerates and
 //   holds (as Channel). WATCHDOG does the configured stop_mode, as every
-//   channel (DEVICE_PROTOCOL.md §6): IDLE with stop_mode disable.
+//   channel (DEVICE_PROTOCOL.md §6; ADR-0014 amendment D1): decel ramps down
+//   and holds in closed loop, disable puts the axis IDLE.
 // - While disabled it keeps the axis IDLE: an IDLE that couldn't be queued is
 //   retried every tick, and a heartbeat that still says CLOSED_LOOP gets
 //   another IDLE.
 // - Feedback: Get_Encoder_Estimates (remote frame) every feedback period,
-//   Get_Iq every current period; cyclic estimates the ODrive sends on its own
-//   are used too. Between replies the position is extrapolated with the last
+//   Get_Iq every current period. An ODrive set to send its estimates
+//   itself (encoder_rate_ms) is seen doing so (an estimate nobody asked
+//   for), and then isn't asked while they keep coming. Between replies the position is extrapolated with the last
 //   velocity (at most kMaxExtrapolationMs), so the following error and the
 //   limits don't see a stale reading.
 //
@@ -51,16 +53,24 @@
 // - no encoder estimate for heartbeat_timeout_ms while enabled,
 // - the axis isn't in CLOSED_LOOP_CONTROL heartbeat_timeout_ms after ENABLE,
 //   or leaves it while enabled,
-// - the CAN bus is off.
+// - the CAN bus is off,
+// - the drive restarted (SAFETY.md rule 8): a heartbeat after more than
+//   heartbeat_timeout_ms of silence, or an axis error that cleared without a
+//   Clear_Errors. Its encoder count started over, so the channel also forgets
+//   SET_ZERO (homed false, offset 0) and the gains it sent: home again.
 // CLEAR_FAULT also sends Clear_Errors to the ODrive.
 //
 // Gains (SET_GAINS, ADR-0011): "pos_gain", "vel_gain", "vel_integrator_gain",
-// in the ODrive's own units ((turns/s)/turn, Nm/(turns/s), Nm/turn). Every
-// SET_GAINS sends exactly one Set_Pos_Gain and one Set_Vel_Gains with the
-// whole set. CANSimple 0.5 can't read gains back, so the channel starts from
-// Config's values: set them to what the ODrive is configured with (odrivetool),
-// or a partial SET_GAINS changes the others too. CONFIGURE_JOINT's `pid` is
-// ignored (the ODrive's loop isn't a PID with kp, ki, kd).
+// in the ODrive's own units ((turns/s)/turn, Nm/(turns/s), Nm/turn), sent as
+// Set_Pos_Gain (pos_gain) and Set_Vel_Gains (the other two, always together).
+// CANSimple 0.5 can't read gains back, so the channel only sends values it
+// knows: the ones a SET_GAINS named, and Config's when Config::gains_known
+// says they are the drive's (copied from odrivetool). A SET_GAINS that would
+// have to send a value it doesn't know (vel_gain alone, before the
+// integrator gain is known) is refused (INVALID) and sends nothing; one full
+// set makes every later partial one possible. A frame none of whose values
+// was named or known isn't sent. CONFIGURE_JOINT's `pid` is ignored (the
+// ODrive's loop isn't a PID with kp, ki, kd).
 //
 // Several channels share one bus through an ODriveBus, which hands each
 // received frame to the channel of its node id. Every update() first reads
@@ -140,8 +150,13 @@ class ODriveBus {
 class ODriveChannel : public IChannel {
  public:
   struct Config {
-    /// Set_Input_Pos / Set_Input_Vel while enabled, every period (100 Hz).
+    /// Set_Input_Pos while enabled and at rest, every period (100 Hz).
     uint16_t setpoint_period_ms = 10;
+    /// Set_Input_Pos while the trajectory moves (200 Hz). The input position
+    /// stays put between two frames while the motor moves on, so the speed
+    /// ripples by about pos_gain × v × period / 2 before the velocity loop
+    /// smooths it: ±1.5 % at 5 ms, ±4 % at 10 ms (simulated, pos_gain 20).
+    uint16_t stream_period_ms = 5;
     /// Get_Encoder_Estimates requests (100 Hz).
     uint16_t feedback_period_ms = 10;
     /// Get_Iq requests, for `cur` (10 Hz); 0: never.
@@ -150,22 +165,32 @@ class ODriveChannel : public IChannel {
     uint16_t heartbeat_timeout_ms = 500;
     /// |setpoint − measured| above this (rad, motor) → FOLLOWING_ERROR.
     float following_error_limit = 0.5f;
-    /// 1/s: the position correction added to the streamed velocity.
-    float stream_gain = 5.0f;
-    /// How far ahead of the setpoint the streamed velocity is taken: about
-    /// the frame's trip plus the ODrive's velocity-loop lag (J / vel_gain).
-    uint16_t stream_lead_ms = 5;
+    /// How far ahead of the trajectory the streamed position is taken: half
+    /// a stream period (the input stays put for one) plus the frame's trip.
+    uint16_t stream_lead_ms = 4;
+    /// Set_Limits at ENABLE: vel_limit = limits.vel × this (turns/s at the
+    /// motor), so the ODrive clamps a runaway itself; above 1.2 × limits.vel
+    /// the channel already latches LIMIT.
+    float vel_limit_margin = 1.25f;
+    /// Set_Limits at ENABLE: the ODrive's current limit (A). It replaces
+    /// motor.config.current_lim: no looser than the motor and the robot allow.
+    float current_limit = 10.0f;
     /// The gains the ODrive is configured with (odrivetool); 0.5.x defaults.
     float pos_gain = 20.0f;                   ///< (turns/s)/turn
     float vel_gain = 1.0f / 6.0f;             ///< Nm/(turns/s)
     float vel_integrator_gain = 1.0f / 3.0f;  ///< Nm/turn
+    /// true: the three gains above are the drive's own (copied from
+    /// odrivetool), so a SET_GAINS may name only some of them. false: the
+    /// first SET_GAINS that needs an unnamed one is refused.
+    bool gains_known = false;
   };
 
-  /// What the channel does with the ODrive right now.
+  /// What the channel does with the ODrive right now (POSITION_CONTROL
+  /// whenever enabled).
   enum class Phase : uint8_t {
     Off,     ///< disabled: the axis is (being put) IDLE
-    Hold,    ///< POSITION_CONTROL, holding a position
-    Stream,  ///< VELOCITY_CONTROL, streaming the trajectory's speed
+    Hold,    ///< the trajectory at rest: Set_Input_Pos(target, vel_ff 0)
+    Stream,  ///< the trajectory moving: Set_Input_Pos(ahead, vel_ff)
   };
 
   /// Measured |vel| above this × limits.vel is a LIMIT fault (as Channel).
@@ -234,6 +259,10 @@ class ODriveChannel : public IChannel {
   /// The last heartbeat's axis state and axis error.
   cansimple::AxisState axisState() const { return hb_state_; }
   uint32_t axisError() const { return hb_error_; }
+  /// Drive restarts seen (a heartbeat after silence, an error cleared alone).
+  uint32_t restarts() const { return restarts_; }
+  /// The ENABLE frames still to queue (0: all sent).
+  bool enabling() const { return enable_step_ < kEnableSteps; }
   /// The gains last sent (or Config's).
   float posGain() const { return gains_[0]; }
   float velGain() const { return gains_[1]; }
@@ -276,11 +305,11 @@ class ODriveChannel : public IChannel {
 
   bool send(const CanFrame& frame);
   void sendIdle();
-  void sendEnable();
-  bool sendMode(Phase phase);
-  void sendHold();
-  void sendStream(uint32_t step_us, float dt);
+  /// Queue the ENABLE frames from enable_step_ on; true when all are queued.
+  bool sendEnable();
+  bool sendSetpoint(uint32_t step_us, float dt);
   void sendGains();
+  void onRestart();
   void requestFeedback(uint32_t step_us);
   void keepIdle();
   void command(uint32_t step_us, float dt);
@@ -321,13 +350,18 @@ class ODriveChannel : public IChannel {
   float gains_[kGainCount];
 
   // The ODrive's side
+  static constexpr uint8_t kEnableSteps = 5;
   Phase phase_ = Phase::Off;
-  Phase mode_sent_ = Phase::Off;  ///< the controller mode the ODrive was last sent (Off: unknown)
-  bool idle_pending_ = false;     ///< IDLE wanted but not queued yet
-  bool enable_pending_ = false;   ///< the ENABLE frames not all queued yet
-  bool pos_gain_pending_ = false;   ///< Set_Pos_Gain of a SET_GAINS not queued yet
-  bool vel_gains_pending_ = false;  ///< Set_Vel_Gains of a SET_GAINS not queued yet
-  float hold_turns_ = 0.0f;       ///< the position Hold sends
+  uint8_t enable_step_ = kEnableSteps;  ///< the next ENABLE frame to queue
+  bool idle_pending_ = false;           ///< IDLE wanted but not queued yet
+  bool setpoint_pending_ = false;       ///< a Set_Input_Pos not queued yet
+  bool pos_gain_pending_ = false;       ///< Set_Pos_Gain of a SET_GAINS not queued yet
+  bool vel_gains_pending_ = false;      ///< Set_Vel_Gains of a SET_GAINS not queued yet
+  bool known_[kGainCount];              ///< gains_[k] is the drive's value
+  bool clear_sent_ = false;             ///< Clear_Errors sent, its effect not seen yet
+  bool restart_ = false;                ///< a heartbeat after a silence: handle it
+  uint32_t restarts_ = 0;
+  float hold_turns_ = 0.0f;  ///< the position ENABLE holds
 
   // Time (µs, counted in update() steps)
   uint32_t since_heartbeat_us_ = 0;  ///< saturating
@@ -344,6 +378,8 @@ class ODriveChannel : public IChannel {
   uint32_t reported_error_ = 0;  ///< the axis error last latched (or 0)
   cansimple::AxisState hb_state_ = cansimple::AxisState::Undefined;
   bool est_seen_ = false;
+  bool est_requested_ = false;  ///< a Get_Encoder_Estimates request without its reply yet
+  bool est_cyclic_ = false;     ///< estimates came unasked: the drive sends them itself
   float est_turns_ = 0.0f;
   float est_vel_turns_ = 0.0f;
 };

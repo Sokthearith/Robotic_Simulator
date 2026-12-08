@@ -11,6 +11,8 @@
  * on the elbow (no confirm): a step overshoots > 10 %; *Restore previous gains*
  * puts the defaults back in one click → < 5 %. Record 2 s (it stops by itself) and
  * download the CSV. Fit the position model to the step's recording → R².
+ * Then a fresh board (the fake replaced, reconnected): the panel shows,
+ * prefills and resends none of the old board's gains (P5-H2).
  * axe finds nothing in the panel (and the confirm dialog), in both themes;
  * every control is reachable by keyboard.
  *
@@ -118,12 +120,17 @@ async function tabWalk(page: Page): Promise<string[]> {
 /** Through the open connect wizard: connect to the TCP FakeDevice, map both joints, Done. */
 async function connectOverTcp(page: Page, fake: TcpFake): Promise<void> {
   const wizard = page.locator('dialog.cw');
-  await page.locator('#cw-network-summary').click();
+  // The wizard remembers an open Network section from the last connect: open it only when closed.
+  if (!(await page.locator('#cw-net-host').isVisible())) await page.locator('#cw-network-summary').click();
   await page.locator('#cw-net-host').fill(fake.host);
   await page.locator('#cw-net-port').fill(String(fake.port));
   await page.locator('#cw-net-use').click();
   await page.locator('#cw-next').click(); // Connect
-  await page.locator('#cw-net-accept').click(); // the network notice
+  // The network notice comes on the first network connect only.
+  const accept = page.locator('#cw-net-accept');
+  const identified = async () => ((await wizard.textContent()) ?? '').includes('Firmware');
+  await expect.poll(async () => (await accept.isVisible()) || (await identified()), { timeout: 15_000 }).toBe(true);
+  if (await accept.isVisible()) await accept.click();
   await expect(wizard).toContainText('Firmware', { timeout: 15_000 });
   await page.locator('#cw-next').click(); // Next: map joints
   await expect(wizard).toContainText('shoulder');
@@ -347,6 +354,7 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
       i_max: Number(DEFAULTS.i_max),
     });
     await expect(page.locator('#tn-gain-ki')).toHaveValue(String(Number(DEFAULTS.ki)));
+    await expect(page.locator('#tn-restore-box')).toBeHidden(); // it doesn't offer the bad gains back
     const calm = await step(page, '-5', frames);
     console.log(`overshoot: ${high.toFixed(1)} % with the high ki, ${calm.toFixed(1)} % with the defaults`);
     expect(calm).toBeLessThan(5);
@@ -406,10 +414,35 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
     ]) {
       expect(walk).toContain(id);
     }
-    expect(walk).toContain('tn-restore');
     expect(walk.some((id) => id.startsWith('tn-rec-csv-'))).toBe(true);
 
-    // ---- 11. Basic hides it again ----------------------------------------------
+    // ---- 11. a fresh board: the panel forgets every gain (P5-H2) --------------
+    // The high ki goes on, then the device is replaced. The backend forgets what it
+    // sent (and a real board reboots), so nothing of the old board may be shown,
+    // prefilled or resent.
+    for (const [name, value] of Object.entries(HIGH_I)) await page.locator(`#tn-gain-${name}`).fill(value);
+    await page.locator('#tn-apply').click();
+    await expect(page.locator('#tn-applied')).toContainText(`ki ${Number(HIGH_I.ki)}`, { timeout: 15_000 });
+    fake.stop();
+    await expect(page.locator('#tn-empty')).toBeVisible({ timeout: 15_000 });
+    fake = await TcpFake.start('--plant');
+    await page.locator('#tn-empty-action').click();
+    await expect(page.locator('dialog.cw')).toBeVisible();
+    await connectOverTcp(page, fake);
+    await page.locator('#tn-joint').selectOption(JOINT);
+    await expect(page.locator('#tn-applied')).toContainText('Nothing applied from this tab yet');
+    for (const name of PLANT_GAINS) await expect(page.locator(`#tn-gain-${name}`)).toHaveValue('');
+    await expect(page.locator('#tn-restore-box')).toBeHidden();
+    await page.locator('#tn-gain-kd').fill('0.05');
+    await page.locator('#tn-apply').click();
+    await expect(page.locator('#tn-confirm')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#tn-confirm-list li')).toHaveCount(1);
+    await expect(page.locator('#tn-confirm-list')).toContainText("kd: from unknown, the board's default");
+    expect(frames.sent.filter((m) => m.type === 'hw.gains').at(-1)!.gains).toEqual({ kd: 0.05 });
+    await page.locator('#tn-confirm-cancel').click();
+    await expect(page.locator('#tn-confirm')).toBeHidden();
+
+    // ---- 12. Basic hides it again ----------------------------------------------
     await view.click();
     await expect(panel).toBeHidden();
     expect(errors).toEqual([]);

@@ -26,13 +26,17 @@ import { tuningErrorWords, type TuningAction } from './errors';
 import { MODEL_CHOICES, modelLabel, modelSeriesIndex, paramLines, r2Words } from './fit';
 import {
   appliedWords,
+  channelKey,
   confirmLines,
   confirmQuestion,
+  forgetStale,
   gainFields,
   isConfirmDetails,
+  liveChannelKeys,
   pidAvailability,
   restorePlan,
   sameGains,
+  sameTarget,
   tuneTargets,
   validateGains,
   type TuneTarget,
@@ -44,6 +48,7 @@ import {
   parseSeconds,
   recordingWords,
   reduceRecordings,
+  safeCsvHref,
   type RecordingsEvent,
 } from './recordings';
 import { fallbackUnits, fmtAmount, jointUnits, parseDelta, stepLimit, type JointUnits } from './units';
@@ -90,6 +95,16 @@ function clearInvalid(ev: Event): void {
 
 type Busy = 'gains' | 'step' | 'record' | 'fit';
 
+/** A `CONFIRM_NEEDED` answer waiting for the user: the joint *and* the channel the backend checked. */
+interface PendingConfirm {
+  joint: string;
+  device: string;
+  channel: number;
+  gains: Record<string, number>;
+  /** It came from *Restore previous gains*. */
+  restore: boolean;
+}
+
 /** A button that stays focusable when it can't be used, and says why (as *Enable motors* does). */
 interface Action {
   button: HTMLButtonElement;
@@ -102,9 +117,13 @@ export class TuningPanel {
   private order: string[] = [];
   private targets: TuneTarget[] = [];
   private selected: string | null = null;
-  /** The last `hw.gains` reply per joint: what the backend knows it sent. */
+  /**
+   * The last `hw.gains` reply per channel (`channelKey`): what the backend
+   * knows it sent. Forgotten when the channel's device goes away or the
+   * connection to the backend starts again: both forget the gains too.
+   */
   private readonly applied = new Map<string, Record<string, number>>();
-  /** The reply before the last one per joint: what *Restore previous gains* sends back. */
+  /** The reply before the last one per channel: what *Restore previous gains* sends back. */
   private readonly previous = new Map<string, Record<string, number>>();
   private gainKey = '';
   private readonly gainInputs = new Map<string, HTMLInputElement>();
@@ -113,7 +132,8 @@ export class TuningPanel {
   private recordingsKey = '';
   private readonly stepResults = new Map<string, HwStepResult>();
   private fit: AnalysisModel | null = null;
-  private pendingConfirm: { joint: string; gains: Record<string, number> } | null = null;
+  /** A `CONFIRM_NEEDED` waiting for the user. */
+  private pendingConfirm: PendingConfirm | null = null;
   private stepChart: uPlot | null = null;
   private fitChart: uPlot | null = null;
   private readonly unsubscribe: (() => void)[] = [];
@@ -466,9 +486,10 @@ export class TuningPanel {
 
     this.unsubscribe.push(
       deps.ws.on('hw.gains', (m) => {
-        const before = this.applied.get(m.joint);
-        if (before && !sameGains(before, m.gains)) this.previous.set(m.joint, before);
-        this.applied.set(m.joint, { ...m.gains });
+        const key = channelKey(m.device, m.channel);
+        const before = this.applied.get(key);
+        if (before && !sameGains(before, m.gains)) this.previous.set(key, before);
+        this.applied.set(key, { ...m.gains });
         if (m.joint === this.selected) for (const [name, v] of Object.entries(m.gains)) this.setGainInput(name, v);
         this.render();
       }),
@@ -486,7 +507,10 @@ export class TuningPanel {
         this.drawCharts();
       }),
       deps.ws.onStatus((status: ConnectionStatus) => {
-        if (status === 'open') this.onRecordings({ type: 'session' });
+        if (status !== 'open') return;
+        // A new backend session knows no gains (nor does a restarted backend): forget ours.
+        this.forgetGains();
+        this.onRecordings({ type: 'session' });
       }),
       deps.hardware.subscribe((s) => this.onShell(s)),
       deps.view.subscribe((advanced) => {
@@ -499,6 +523,8 @@ export class TuningPanel {
 
   dispose(): void {
     for (const off of this.unsubscribe) off();
+    this.pendingConfirm = null;
+    if (this.dialog.open) this.dialog.close();
     this.stepChart?.destroy();
     this.fitChart?.destroy();
   }
@@ -507,6 +533,9 @@ export class TuningPanel {
   setJoints(joints: readonly JointJson[]): void {
     this.units = new Map(joints.map((j) => [j.name, jointUnits(j)]));
     this.order = joints.map((j) => j.name);
+    // A new robot: results keyed by joint name belong to the old one, even when the names match.
+    this.stepResults.clear();
+    this.fit = null;
     this.onShell(this.deps.hardware.state);
     this.drawCharts();
   }
@@ -524,7 +553,32 @@ export class TuningPanel {
   private onShell(s: Readonly<ShellState>): void {
     this.targets = tuneTargets(s.devices, s.mapping, this.order);
     if (!this.targets.some((t) => t.joint === this.selected)) this.selected = this.targets[0]?.joint ?? null;
+    // A channel no longer mapped on a connected device: its gains are gone with it.
+    const live = liveChannelKeys(this.targets);
+    const forgot = forgetStale(this.applied, live);
+    if (forgetStale(this.previous, live) || forgot) this.gainKey = ''; // rebuild the fields empty
+    this.checkPendingConfirm();
     this.render();
+  }
+
+  /** Forget every remembered gain (a new backend session), and rebuild the fields empty. */
+  private forgetGains(): void {
+    this.applied.clear();
+    this.previous.clear();
+    this.gainKey = '';
+    this.checkPendingConfirm(true); // the session that asked is gone
+    this.render();
+  }
+
+  /** The confirm dialog is about one joint on one channel: when that changes, close it, sending nothing. */
+  private checkPendingConfirm(force = false): void {
+    const pending = this.pendingConfirm;
+    if (!pending) return;
+    const target = this.targets.find((t) => t.joint === pending.joint) ?? null;
+    if (!force && sameTarget(pending, target)) return;
+    this.closeConfirm(false);
+    const why = force ? 'the connection to the backend started again' : `${this.unitsOf(pending.joint).label}'s device or channel changed`;
+    this.note('gains', `Not sent: ${why}. Check the gains again.`);
   }
 
   private onRecordings(e: RecordingsEvent): void {
@@ -604,6 +658,7 @@ export class TuningPanel {
     this.empty.hidden = empty === null;
     this.main.hidden = empty !== null;
     if (empty) {
+      this.gainKey = ''; // the next device starts with empty fields
       this.emptyText.textContent = empty.text;
       this.emptyAction.textContent = empty.action;
       this.emptyAction.hidden = !this.deps.openWizard;
@@ -642,8 +697,9 @@ export class TuningPanel {
       this.gainKey = '';
       return;
     }
-    const applied = this.applied.get(t.joint);
-    const key = `${t.joint}|${avail.names.join(',')}`;
+    const channel = channelKey(t.device, t.channel);
+    const applied = this.applied.get(channel);
+    const key = `${t.joint}|${channel}|${avail.names.join(',')}`;
     if (key !== this.gainKey) {
       this.gainKey = key;
       this.gainInputs.clear();
@@ -671,15 +727,15 @@ export class TuningPanel {
     const words = applied ? appliedWords(applied, avail.names) : '';
     this.appliedNote.textContent = words
       ? `Last applied: ${words}`
-      : "Nothing applied from this tab yet: the board uses its own values, which it can't report.";
+      : "Nothing applied from this tab yet, so the values the board runs now aren't shown here.";
     const notController = t.control === 'you' ? null : 'Another tab controls this device, so gains are set from there.';
     this.setAction(this.apply, notController, this.busy.has('gains') ? 'Applying…' : null);
     // The last good gains, one click away (PLAN-phase-5 risks: bad gains make a joint oscillate).
-    const plan = restorePlan(this.previous.get(t.joint), applied, avail.names);
+    const plan = restorePlan(this.previous.get(channel), applied, avail.names);
     this.restoreBox.hidden = plan === null;
     if (plan) {
       const lost = plan.unknown.length
-        ? ` ${plan.unknown.join(', ')} had the board's own ${plan.unknown.length === 1 ? 'value' : 'values'} before, which can't be read back, so ${plan.unknown.length === 1 ? 'it stays' : 'they stay'} as now.`
+        ? ` ${plan.unknown.join(', ')} had ${plan.unknown.length === 1 ? 'a value' : 'values'} this tab didn't know before, so ${plan.unknown.length === 1 ? 'it stays' : 'they stay'} as now.`
         : '';
       this.restoreNote.textContent = `Before the last change: ${plan.words}.${lost}`;
       this.setAction(this.restore, notController, this.busy.has('gains') ? 'Applying…' : null);
@@ -734,18 +790,21 @@ export class TuningPanel {
     this.recList.replaceChildren(
       ...items.map((it) => {
         const id = idPart(it.recording.id);
+        const href = safeCsvHref(it.recording.csv, location.origin);
         return h(
           'li',
           { id: `tn-rec-${id}`, class: 'tn-rec' },
           h('span', { class: 'tn-rec-words' }, recordingWords(it, label)),
           it.recording.recording
             ? h('span', { class: 'tn-rec-live' }, 'Recording…')
-            : h(
+            : href === null
+              ? h('span', { class: 'tn-note' }, 'No download link')
+              : h(
                 'a',
                 {
                   id: `tn-rec-csv-${id}`,
                   class: 'tn-link',
-                  href: it.recording.csv,
+                  href,
                   download: `${it.recording.id}.csv`,
                   'aria-label': `Download recording ${it.n} as CSV`,
                 },
@@ -784,7 +843,7 @@ export class TuningPanel {
     if (!fit) return;
     this.fitTitle.textContent = `${modelLabel(fit.model)} for ${label(fit.joint)}`;
     this.fitParams.replaceChildren(
-      ...paramLines(fit).map((p) => h('li', { id: `tn-param-${idPart(p.name)}` }, p.text)),
+      ...paramLines(fit, this.unitsOf(fit.joint)).map((p) => h('li', { id: `tn-param-${idPart(p.name)}` }, p.text)),
     );
     const r2 = r2Words(fit.r2);
     this.fitR2.textContent = r2.text;
@@ -859,7 +918,12 @@ export class TuningPanel {
     this.note(what, tuningErrorWords(e, action), true);
   }
 
-  private async applyGains(confirm: boolean, gains?: Record<string, number>): Promise<void> {
+  /**
+   * Send `hw.gains` for the selected joint: what is typed, or `gains`. A
+   * `restore` that succeeds forgets the gains it replaced, so *Restore* never
+   * offers the bad set back.
+   */
+  private async applyGains(confirm: boolean, gains?: Record<string, number>, restore = false): Promise<void> {
     const t = this.target;
     if (!t || this.busy.has('gains')) return;
     const avail = pidAvailability(t);
@@ -884,11 +948,15 @@ export class TuningPanel {
     );
     if (reply instanceof Error) {
       if (reply instanceof WsRequestError && reply.code === 'CONFIRM_NEEDED' && isConfirmDetails(reply.detailData)) {
-        this.openConfirm(joint, toSend, reply.detailData);
+        this.openConfirm({ joint, device: t.device, channel: t.channel, gains: toSend, restore }, reply.detailData);
         return;
       }
       this.fail('gains', reply, 'gains');
       return;
+    }
+    if (restore) {
+      this.previous.delete(channelKey(reply.device, reply.channel));
+      this.render();
     }
     const sent = Object.keys(toSend);
     this.note(
@@ -900,24 +968,27 @@ export class TuningPanel {
   private restoreGains(): void {
     const t = this.target;
     if (!t) return;
-    const plan = restorePlan(this.previous.get(t.joint), this.applied.get(t.joint), t.gains);
+    const key = channelKey(t.device, t.channel);
+    const plan = restorePlan(this.previous.get(key), this.applied.get(key), t.gains);
     if (!plan) return;
-    void this.applyGains(false, plan.gains);
+    void this.applyGains(false, plan.gains, true);
   }
 
-  private openConfirm(joint: string, gains: Record<string, number>, details: ConfirmDetails): void {
-    this.pendingConfirm = { joint, gains };
+  private openConfirm(pending: PendingConfirm, details: ConfirmDetails): void {
+    const joint = pending.joint;
+    this.pendingConfirm = pending;
     this.confirmQuestionEl.textContent = confirmQuestion(details, this.unitsOf(joint).label);
     this.confirmList.replaceChildren(...confirmLines(details).map((line) => h('li', {}, line)));
     this.note('gains', 'Waiting for you to check the new gains.');
     if (!this.dialog.open) this.dialog.showModal();
     (this.dialog.querySelector('#tn-confirm-cancel') as HTMLButtonElement | null)?.focus();
+    this.checkPendingConfirm(); // the target may have changed while the backend answered
   }
 
-  private closeConfirm(): void {
+  private closeConfirm(focus = true): void {
     if (this.dialog.open) this.dialog.close();
     this.pendingConfirm = null;
-    if (!this.root.hidden) this.apply.button.focus();
+    if (focus && !this.root.hidden && !this.main.hidden) this.apply.button.focus();
   }
 
   private cancelConfirm(): void {
@@ -932,8 +1003,13 @@ export class TuningPanel {
   private sendConfirmed(): void {
     const pending = this.pendingConfirm;
     this.closeConfirm();
-    if (!pending || pending.joint !== this.selected) return;
-    void this.applyGains(true, pending.gains);
+    if (!pending) return;
+    // confirm: true only to the channel the backend checked.
+    if (pending.joint !== this.selected || !sameTarget(pending, this.target)) {
+      this.note('gains', `Not sent: ${this.unitsOf(pending.joint).label}'s device or channel changed. Check the gains again.`);
+      return;
+    }
+    void this.applyGains(true, pending.gains, pending.restore);
   }
 
   private async runStep(): Promise<void> {

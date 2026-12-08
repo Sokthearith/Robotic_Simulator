@@ -8,6 +8,7 @@ import {
   parseSeconds,
   recordingWords,
   reduceRecordings,
+  safeCsvHref,
   type RecordingsState,
 } from '../../src/ui/tuning/recordings';
 
@@ -105,5 +106,21 @@ describe('words and choices', () => {
     expect(parseSeconds('')).toEqual({ ok: true, seconds: undefined });
     expect(parseSeconds(' 2 ')).toEqual({ ok: true, seconds: 2 });
     for (const bad of ['0', '-1', '61', 'x']) expect(parseSeconds(bad).ok).toBe(false);
+  });
+});
+
+describe('safeCsvHref (P5-H2)', () => {
+  const ORIGIN = 'http://localhost:5173';
+  it('a recordings path on this origin', () => {
+    expect(safeCsvHref('/api/recordings/rec-3.csv', ORIGIN)).toBe('/api/recordings/rec-3.csv');
+    expect(safeCsvHref('http://localhost:5173/api/recordings/rec-3.csv', ORIGIN)).toBe('/api/recordings/rec-3.csv');
+  });
+  it('anything else gives no link', () => {
+    expect(safeCsvHref('https://evil.example/api/recordings/x.csv', ORIGIN)).toBeNull();
+    expect(safeCsvHref('//evil.example/api/recordings/x.csv', ORIGIN)).toBeNull();
+    expect(safeCsvHref('javascript:alert(1)', ORIGIN)).toBeNull();
+    expect(safeCsvHref('/api/robots', ORIGIN)).toBeNull();
+    expect(safeCsvHref('/api/recordings/../robots', ORIGIN)).toBeNull();
+    expect(safeCsvHref('data:text/csv,1', ORIGIN)).toBeNull();
   });
 });
