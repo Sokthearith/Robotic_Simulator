@@ -10,8 +10,10 @@
 > Wi-Fi build) and ports for an STM32 Nucleo-F446RE, a Raspberry Pi Pico and
 > an Arduino Mega 2560: they build in CI, nobody has flashed them yet. The
 > project owner's own bench is an **ESP32 → CAN → MKS ODrive Mini**
-> ([boards/esp32-can-odrive.md](boards/esp32-can-odrive.md)); its driver is
-> Phase 5. The step/dir stepper path stays as a generic option.
+> ([boards/esp32-can-odrive.md](boards/esp32-can-odrive.md)); its driver,
+> `ODriveChannel` over TWAI or an MCP2515 (Phase 5, P5-T11), builds and passes
+> the conformance suite against a simulated ODrive; the bench tests are
+> pending. The step/dir stepper path stays as a generic option.
 
 ## 1. The big picture
 
@@ -257,8 +259,10 @@ plain number is SI.
   the two-link arm on a simulated FakeDevice. No hardware needed.
 - [`profiles/placeholder_esp32.yaml`](../profiles/placeholder_esp32.yaml):
   one closed-loop stepper on a generic ESP32 board. Every invented value is
-  marked `PLACEHOLDER (NEEDS_HUMAN)`. (The owner's real bench, ESP32 → CAN →
-  ODrive, gets its own example profile in Phase 5.)
+  marked `PLACEHOLDER (NEEDS_HUMAN)`.
+- [`profiles/esp32_odrive_can.example.yaml`](../profiles/esp32_odrive_can.example.yaml):
+  the owner's bench, ESP32 → CAN → one MKS ODrive Mini (motor
+  `{type: odrive_can, node_id: 2}`, encoder `{type: odrive}`, gear ratio 100).
 
 **Editor support:** the JSON Schema is
 [`docs/schema/hardware-profile-0.1.json`](schema/hardware-profile-0.1.json).
@@ -377,9 +381,10 @@ command the motor. Call it at a fixed rate (1 kHz) from a timer task.
 | `IMotor` | `enable()`, `disable()`, `enabled()`, `setOutput(u)`, `capabilities()` → `MotorCapabilities {max_output, velocity_output, current_sense}`, `current()` | 🟡 `StepDirMotor` (ESP32: a hardware timer; STM32: 32-bit timer PWM), 🟡 `PioStepMotor` (RP2040 PIO), 🟡 `PwmHBridgeMotor` (DC, Arduino), ✅ `SimMotor`; 📋 `HobbyServo`, ODrive over CAN (Phase 5), 🔮 `BldcFocMotor` |
 | `IEncoder` | `begin()`, `update(dt)` (once per tick, before reading), `readCounts()`, `position()`, `velocity()`, `healthy()` | 🟡 `QuadratureEncoder` (ESP32 PCNT, overflow handled), 🟡 `TimerEncoder` (STM32 timer encoder mode, 16 bits extended in software), 🟡 `PioQuadratureEncoder` (RP2040 PIO), 🟡 `InterruptQuadratureEncoder` (Arduino pin interrupts), ✅ `SimEncoder`; 📋 `As5047Encoder` (SPI), `As5600Encoder` (I²C), `AbzEncoder` (+ index homing), `StepCountEncoder` (open-loop fallback) |
 | `IController` | `update(target, measured, dt)` → `u`, `reset()`, `setGains(PidGains)` (also while running, for `SET_GAINS`: the integral is kept, clamped to the new `i_max`), `setOutputLimit(limit)`, `shift(delta)` (after `SET_ZERO`) | ✅ `PidController` (anti-windup, derivative on measurement); 📋 `PassThrough` |
-| `IChannel` | What `RoboSimDevice` drives: `begin()`, `configure(limits, pid*, stop_mode)`, `enable()`, `setPosition(pos, vel_max)`, `setVelocity(vel)`, `stop(mode)`, `update(dt)`, `setZero(pos)`, `raiseFault(code)`, `clearFault()`, `takeNewFault(&code)`, `state()` → `{enabled, homed, fault}`, `telemetry(signal)`, `setGains(gains, count)` (by name, `SET_GAINS`) | ✅ `Channel` (the loop on this board); 📋 `ODriveChannel` (the loop in an ODrive, over CAN, P5-T11) |
+| `IChannel` | What `RoboSimDevice` drives: `begin()`, `configure(limits, pid*, stop_mode)`, `enable()`, `setPosition(pos, vel_max)`, `setVelocity(vel)`, `stop(mode)`, `update(dt)`, `setZero(pos)`, `raiseFault(code)`, `clearFault()`, `takeNewFault(&code)`, `state()` → `{enabled, homed, fault}`, `telemetry(signal)`, `setGains(gains, count)` (by name, `SET_GAINS`) | ✅ `Channel` (the loop on this board); 🟡 `ODriveChannel` (the loop in an ODrive, over CAN, P5-T11: tested against `SimODrive`, bench tests pending) |
 | `ChannelInfo` (a struct) | What a channel reports in `CAPABILITIES`: `motor`, `encoder` and `control` types, `telemetry` fields, `max_rate_hz`, an optional `settings`, and optional `gains` (the names `SET_GAINS` takes; with them the device lists `pid_tuning`) | ✅ `ChannelInfo::defaults()` (FakeDevice's channel), ✅ `ChannelInfo::pidDefaults()` (the same with `kp`, `ki`, `kd`, `i_max`), 🟡 `ClosedLoopStepperSettings::channelInfo()` |
-| `IDriverSettings` | `configure(motor, encoder)`: applies `CONFIGURE_JOINT`'s `motor` and `encoder` objects (steps per rev, microsteps, CPR…) to the drivers; `false` refuses with `NACK CONFIG` | 🟡 `ClosedLoopStepperSettings` (ESP32, STM32, RP2040: one copy each for now), 🟡 `DcQuadratureSettings` (Arduino) |
+| `IDriverSettings` | `configure(motor, encoder)`: applies `CONFIGURE_JOINT`'s `motor` and `encoder` objects (steps per rev, microsteps, CPR…) to the drivers; `false` refuses with `NACK CONFIG`, whose `msg` is `refusal()` when the settings give one | 🟡 `ClosedLoopStepperSettings` (ESP32, STM32, RP2040: one copy each for now), 🟡 `DcQuadratureSettings` (Arduino), 🟡 `ODriveChannel`'s node check (`motor.node_id` must be the firmware's) |
+| `ICanBus` | `begin()`, `send(frame)`, `receive(&frame)` (neither blocks), `healthy()`, `stats()`; classic CAN frames | 🟡 `TwaiCanBus` (ESP32's own controller + a transceiver), 🟡 `Mcp2515CanBus` (an MCP2515 SPI module, autowp-mcp2515), ✅ `SimCanBus` (tests, `native_device --odrive`) |
 
 `Channel` (or `PidChannel`, which brings its own `PidController`) ties one
 motor, one encoder and one controller together with the limits, a
@@ -387,6 +392,25 @@ trapezoidal trajectory and the latched faults. Every board whose loop runs on
 the board uses that same one. The device holds it as an `IChannel`, so a
 channel whose loop runs in a drive (an ODrive over CAN) can stand in its
 place without changing `Channel`.
+
+**A channel that delegates its loop: `ODriveChannel`** (P5-T11,
+[ADR-0014](adr/0014-odrive-can-channel.md)). The ODrive runs the current,
+velocity and position loops at 8 kHz; the channel keeps everything else that
+makes a channel a channel, on the ESP32: the limits (checked before anything
+is sent), the trapezoidal trajectory, the following-error and `LIMIT` checks,
+the latched faults, STOP and the watchdog. Each tick it reads the CAN bus,
+checks the drive (heartbeat, axis error, closed loop reached), and every
+10 ms sends one setpoint: while the trajectory moves, the setpoint's speed
+over the next 10 ms plus a small position correction (`Set_Input_Vel`, the
+ODrive in velocity mode); at rest, the position to hold (`Set_Input_Pos`,
+position mode). It asks for the encoder estimate every 10 ms and the current
+every 100 ms (RTR frames). STOP `disable` and every fault except `LIMIT` put
+the axis in IDLE in the same tick; the watchdog does the configured
+`stop_mode`, like every channel. Its gains are the ODrive's own (`pos_gain`,
+`vel_gain`, `vel_integrator_gain`): `SET_GAINS` sends `Set_Pos_Gain` and
+`Set_Vel_Gains` over CAN. Channels on one bus share an `ODriveBus`, which
+hands each received frame to the channel of its node id; a board just writes
+`ODriveChannel ch(can, node_id)`. About 300 B per channel, no heap.
 
 **Encoder settings are given once,** in `CONFIGURE_JOINT` or compiled in.
 After that every read is just `position()`; callers never pass the encoder
@@ -448,10 +472,10 @@ helpers in `compat.h` (`robosim::isfinite`, `fabs`, `sqrt`, `lround`…).
 
 | Board | Phase | Status | Notes |
 |---|---|---|---|
-| PC (`native_device`) | 3 | ✅ | Simulated channels on a pseudo-terminal; passes the device conformance suite |
+| PC (`native_device`) | 3 | ✅ | Simulated channels on a pseudo-terminal; passes the device conformance suite. `--odrive N`: the first N channels are ODrive channels on a simulated CAN bus (P5-T11) |
 | ESP32 (placeholder board, step/dir stepper) | 3 | 🟡 builds in CI, bench tests pending (RAM 20.0 %, flash 26.4 %) | Reference port: PCNT for quadrature, a hardware timer for steps, a FreeRTOS control task. Pins and parts are `PLACEHOLDER (NEEDS_HUMAN)` |
 | ESP32 over Wi-Fi (`esp32_placeholder_wifi`) | 4 | 🟡 builds in CI, HT-7 pending (RAM 22.8 %, flash 35.6 %) | The same app serving protocol v0 on TCP 5757; credentials from a git-ignored `wifi_secrets.h` |
-| ESP32 → CAN → MKS ODrive Mini (the owner's bench) | 5 | 📋 Phase 5 (P5-T10, P5-T11) | The ODrive runs its own loop; TWAI or MCP2515 ([ADR-0014](adr/0014-odrive-can-channel.md), [boards/esp32-can-odrive.md](boards/esp32-can-odrive.md)) |
+| ESP32 → CAN → MKS ODrive Mini (the owner's bench, `esp32_odrive`) | 5 | 🟡 builds in CI, passes the conformance suite against a simulated ODrive (`native_device --odrive 2`), HT-10…HT-15 pending (TWAI: RAM 19.9 %, flash 26.5 %; MCP2515: RAM 20.0 %, flash 26.4 %) | The ODrive runs its own loop; TWAI or MCP2515 ([ADR-0014](adr/0014-odrive-can-channel.md), [boards/esp32-can-odrive.md](boards/esp32-can-odrive.md)) |
 | STM32 (Nucleo-F446RE) | 4 | 🟡 builds in CI, bench tests pending (RAM 36.5 %, flash 12.7 %) | Example wiring ([page](boards/stm32-nucleo-f446re.md)): TIM2 PWM step pulses, TIM3 encoder mode, `controlTick` in a 1 kHz TIM7 interrupt; Arduino core stm32duino |
 | RP2040 (Raspberry Pi Pico) | 4 | 🟡 builds in CI, bench tests pending (RAM 17.7 %, flash 3.8 %) | Example wiring ([page](boards/rp2040-pico.md)): PIO for step pulses and encoders, control loop on core 1; arduino-pico, platform pinned to a commit |
 | Arduino Mega 2560 (AVR) | 4 | 🟡 builds in CI, bench tests pending (RAM 74.8 %, flash 19.8 %) | Example with reduced settings ([page](boards/arduino-mega2560.md)): queue 4, 2 channels, 5 telemetry fields, a DC motor on an H-bridge. **Uno: not with protocol v0**, which needs a 512-byte line plus the decoder in 2 KB of RAM; it needs the binary protocol v1 |

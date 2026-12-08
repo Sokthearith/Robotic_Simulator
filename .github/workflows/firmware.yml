@@ -44,9 +44,11 @@ jobs:
       - run: pip install -e "backend[dev]"
       - name: Build the firmware PC program (pio run -e native_device)
         run: pio run -e native_device -d firmware
-      - name: Conformance checks against native_device and FakeDevice (pty and TCP)
+      - name: Conformance checks against native_device (steppers and --odrive) and FakeDevice (pty and TCP)
         run: >-
           pytest backend/tests/test_firmware_native.py
+          backend/tests/test_firmware_odrive.py
+          backend/tests/test_firmware_gains.py
           backend/tests/test_fake_device_conformance.py
           backend/tests/test_conformance_tool.py -W error -rs
         env:

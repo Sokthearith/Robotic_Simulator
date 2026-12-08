@@ -157,7 +157,7 @@ bool runCommand(Hooks& h, const std::string& line, std::string* reply) {
     size_t ch = 0;
     if (!channelArg(h, args[0], &ch, reply)) return true;
     const bool on = n == 1 || lower(args[1]) == "on";
-    h.axes[ch].motor.setBlocked(on);
+    h.block(h.context, ch, on);
     *reply = "ok stall ch " + std::to_string(ch) + (on ? " on" : " off");
     return true;
   }

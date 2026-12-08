@@ -85,7 +85,7 @@ class SimODrive : public SimCanNode {
   uint32_t axisError() const { return axis_error_; }
   cansimple::ControlMode controlMode() const { return control_; }
   cansimple::InputMode inputMode() const { return input_; }
-  float position() const { return pos_; }  ///< turns
+  float position() const { return static_cast<float>(pos_); }  ///< turns
   float velocity() const { return vel_; }  ///< turns/s
   float inputPos() const { return input_pos_; }
   float inputVel() const { return input_vel_; }
@@ -122,7 +122,9 @@ class SimODrive : public SimCanNode {
   float vel_sp_ = 0.0f;
   float integrator_ = 0.0f;
   float torque_ = 0.0f;
-  float pos_ = 0.0f;
+  // A double: at 8 kHz a slow creep moves less than a float's resolution per
+  // step, and a float position would stall short of the setpoint.
+  double pos_ = 0.0;
   float vel_ = 0.0f;
   float loop_carry_ = 0.0f;  ///< time not yet run by the 8 kHz loop
   float heartbeat_due_ = 0.0f;
