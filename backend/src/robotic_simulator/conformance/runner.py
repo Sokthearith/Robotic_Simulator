@@ -167,6 +167,7 @@ async def _run_one(
             and c.id != "motion.set_zero"
             and "set_zero" in info.capabilities.features
         )
+        ctx.settle = fixed is not None and c.level == "motion"
         await asyncio.wait_for(c.fn(ctx), c.timeout_s)
         return done("pass", None, time.monotonic() - t0)
     except Unavailable as exc:

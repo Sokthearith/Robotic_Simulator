@@ -54,6 +54,13 @@ from robotic_simulator.hardware.protocol import messages as m
 from robotic_simulator.hardware.protocol.json0 import encode, frame
 from robotic_simulator.hardware.transports import Transport
 
+REST_VEL = max(1e-3, 0.005 * FAST.vel)
+"""rad/s: below this a joint is at rest (0.5 % of the test speed, at least 1e-3)."""
+REST_S = 0.1
+"""How long a joint must stay below ``REST_VEL`` to be at rest."""
+REST_TIMEOUT_S = 2.0
+"""A joint not at rest this long after STOP disable fails the check."""
+
 Level = Literal["protocol", "motion"]
 LEVELS: tuple[Level, ...] = ("protocol", "motion")
 
@@ -81,6 +88,11 @@ class Context:
         """After the clean-up, give every channel the test limits (``CONFIGURE_JOINT``
         with ``FAST``) and the reading 0 (``SET_ZERO``): a motion check on a board,
         which keeps its settings and positions from the last check."""
+        self.settle = False
+        """After the clean-up's STOP disable, wait until every channel is at rest
+        (``at_rest``): a motion check on a board, where the last check may have
+        left a joint moving, and a drive that coasts when disabled (an ODrive in
+        IDLE) keeps moving for a while."""
         self._started: list[Device] = []
 
     @property
@@ -100,6 +112,30 @@ class Context:
         """How far (rad) a channel that must not move may read off: exact on a simulated
         device, an encoder count or so on a board."""
         return 1e-6 if self.target.spawns else 1e-3
+
+    async def at_rest(self, read: Callable[[int], Awaitable[m.Feedback]], ch: int) -> float:
+        """Wait until channel ``ch`` is at rest: ``|vel|`` below ``REST_VEL`` for
+        ``REST_S``. Returns how far its reading wandered over that time (rad): the
+        read-back noise, 0 on a simulated device. Fails after ``REST_TIMEOUT_S``."""
+        deadline = time.monotonic() + REST_TIMEOUT_S
+        since: float | None = None
+        low = high = 0.0
+        while True:
+            fb = await read(ch)
+            now = time.monotonic()
+            if abs(fb.vel) >= REST_VEL:
+                since = None
+            elif since is None:
+                since, low, high = now, fb.pos, fb.pos
+            else:
+                low, high = min(low, fb.pos), max(high, fb.pos)
+                if now - since >= REST_S:
+                    return high - low
+            assert now < deadline, (
+                f"channel {ch} still moving at {fb.vel:.3g} rad/s {REST_TIMEOUT_S:g} s after "
+                f"STOP disable (at rest: below {REST_VEL:g} rad/s for {REST_S:g} s)"
+            )
+            await asyncio.sleep(0.01)
 
     async def open(self, device: Device | None = None) -> Transport:
         """A new, guarded link to the device (or to ``device``)."""
@@ -138,6 +174,9 @@ class Context:
             with contextlib.suppress(Nacked):
                 await client.request(m.ClearFault)
             await client.stop(mode="disable")
+            if self.settle:
+                for ch in range(self.hello.channels):
+                    await self.at_rest(lambda c: feedback(client, c), ch)
             if self.reset_channels:
                 for ch in range(self.hello.channels):
                     await self.configure(client, ch)
@@ -159,11 +198,22 @@ class Context:
             assert isinstance(reply, m.HelloAck), reply
             await host.request(m.ClearFault)
             await host.expect_ack(m.Stop, mode="disable")
+            if self.settle:
+                host.start_heartbeat()  # settling can outlast the watchdog
+
+                async def read(ch: int) -> m.Feedback:
+                    reply = await host.request(m.GetFeedback, ch=ch)
+                    assert isinstance(reply, m.Feedback), reply
+                    return reply
+
+                for ch in range(self.hello.channels):
+                    await self.at_rest(read, ch)
             if self.reset_channels:
                 for ch in range(self.hello.channels):
                     await host.expect_ack(m.ConfigureJoint, ch=ch, limits=FAST, **self._drivers(ch))
                     await host.expect_ack(m.SetZero, ch=ch, pos=0.0)
-            host.start_heartbeat()
+            if not self.settle:
+                host.start_heartbeat()
             yield host
         finally:
             with contextlib.suppress(Exception):
@@ -710,15 +760,22 @@ async def set_zero(ctx: Context) -> None:
     async with ctx.client() as (client, events):
         if ctx.target.spawns:  # a fresh device; a board may have been zeroed before
             assert not (await client.status()).channels[0].homed
+        # At rest first (a board's joint may still coast from the last check), so
+        # only the offset is under test. The reading may wander by its read-back
+        # noise: 0 on a simulated device, a count or so on an encoder, far below
+        # what a wrong offset gives.
+        noise = await ctx.at_rest(lambda ch: feedback(client, ch), 0)
+        tol = max(1e-6, 2.0 * noise)
         await client.request(m.SetZero, ch=0, pos=1.25)
-        assert approx((await feedback(client, 0)).pos, 1.25), "the reading didn't move"
+        pos = (await feedback(client, 0)).pos
+        assert abs(pos - 1.25) <= tol, f"the reading is {pos} after SET_ZERO 1.25 (±{tol:g})"
         assert (await client.status()).channels[0].homed
         start = len(events.telemetry)
         rate = min(50, ctx.caps.max_telemetry_hz)
         await client.request(m.SetTelemetry, rate_hz=rate, fields=["out", "pos"])
         await until(lambda: len(events.telemetry) > start, 1.0)
         row = events.telemetry[start][1].d[0]
-        assert row[1] == 1.25 and row[0] == 0.0, f"telemetry row {row} for out, pos"
+        assert abs(row[1] - 1.25) <= tol and row[0] == 0.0, f"telemetry row {row} for out, pos"
         await client.request(m.Enable, ch=0)
         await asyncio.sleep(0.05)
         vel = (await feedback(client, 0)).vel
