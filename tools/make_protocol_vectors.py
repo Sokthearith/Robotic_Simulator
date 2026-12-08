@@ -269,7 +269,19 @@ HOST_FACTORIES: dict[str, Callable[[random.Random, int], m.Message]] = {
     "CLEAR_FAULT": lambda r, s: m.ClearFault(s=s, ch=maybe(r, a_channel(r))),
     "SET_ZERO": lambda r, s: m.SetZero(s=s, ch=a_channel(r), pos=a_float(r)),
 }
-assert set(HOST_FACTORIES) == HOST_TYPES
+
+# Host types the Python codec knows but the firmware decoder doesn't yet. They
+# stay out of the vectors (the header is unchanged) until the firmware task
+# moves them into HOST_FACTORIES and regenerates: SET_GAINS with P5-T9.
+FIRMWARE_LATER: dict[str, Callable[[random.Random, int], m.Message]] = {
+    "SET_GAINS": lambda r, s: m.SetGains(
+        s=s,
+        ch=a_channel(r),
+        gains={k: r.uniform(0, 50) for k in r.sample(["kp", "ki", "kd", "i_max"], r.randint(1, 4))},
+    ),
+}
+assert set(HOST_FACTORIES) | set(FIRMWARE_LATER) == HOST_TYPES
+assert not set(HOST_FACTORIES) & set(FIRMWARE_LATER)
 
 
 def random_host_message(rng: random.Random) -> m.Message:

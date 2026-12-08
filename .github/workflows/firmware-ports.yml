@@ -38,6 +38,13 @@ jobs:
           - env: avr_check
             src: avr_check
             max_ram: 75
+          # Phase 5 (P5-T1 declares them; P5-T11 and P5-T12 fill them in)
+          - env: esp32_odrive
+            src: esp32_odrive
+          - env: esp32_odrive_mcp2515
+            src: esp32_odrive
+          - env: esp32_easy_example
+            src: esp32_easy_example
     env:
       # -Wall -Wextra for the whole build; only warnings in our own code (the
       # library and the env's application) fail the job, not the framework's.

@@ -39,9 +39,11 @@ FAULT_CODES = (
     "UNDERVOLTAGE",
     "ESTOP",
     "CONFIG",
+    "DRIVER",
 )
-"""Fault codes from §6. ``FAULT.code`` and ``NACK.code`` are plain strings, so a
-newer device can report a code this host doesn't know yet."""
+"""Fault codes from §6 (``DRIVER``: Phase 5, ADR-0014). ``FAULT.code`` and
+``NACK.code`` are plain strings, so a newer device can report a code this host
+doesn't know yet."""
 
 IDEMPOTENT_TYPES = frozenset(
     {
@@ -50,6 +52,7 @@ IDEMPOTENT_TYPES = frozenset(
         "SET_VELOCITY",
         "SET_TELEMETRY",
         "SET_ZERO",
+        "SET_GAINS",
         "GET_CAPABILITIES",
         "GET_STATUS",
         "GET_FEEDBACK",
@@ -183,6 +186,20 @@ class SetZero(Message):
     pos: float
 
 
+GainValue = Annotated[float, Field(ge=0)]
+
+
+class SetGains(Message):
+    """Change a channel's controller gains, enabled or not (§3, ADR-0011).
+
+    Only names from the channel's ``gains`` capability; values finite and
+    ≥ 0. Names not sent keep their value. Never moves the target."""
+
+    t: Literal["SET_GAINS"] = "SET_GAINS"
+    ch: Channel
+    gains: dict[str, GainValue] = Field(min_length=1)
+
+
 # ---- Device -> host ---------------------------------------------------------
 
 
@@ -206,6 +223,9 @@ class ChannelCapabilities(BaseModel):
     control: list[str]
     telemetry: list[TelemetryField]
     max_rate_hz: int = Field(gt=0)
+    gains: list[str] | None = None
+    """The gain names ``SET_GAINS`` takes for this channel (§4, ADR-0011), e.g.
+    ``["kp", "ki", "kd", "i_max"]``; absent when its gains can't be changed live."""
 
 
 class Capabilities(Reply):
@@ -285,6 +305,7 @@ HOST_MESSAGES: tuple[type[Message], ...] = (
     Stop,
     ClearFault,
     SetZero,
+    SetGains,
 )
 DEVICE_MESSAGES: tuple[type[Message], ...] = (
     HelloAck,

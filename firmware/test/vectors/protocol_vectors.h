@@ -4364,39 +4364,46 @@ void encode86(EncodeOut& out) {
 // FAULT
 template <typename EncodeOut>
 void encode87(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(65535);
   Fault x{};
   x.has_ch = true;
   x.ch = 0;
-  x.code = "ESTOP";
+  x.code = "DRIVER";
   x.msg = "tab\011newline\012return\015bell\007del\177";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode88(EncodeOut& out) {
-  Json0Encoder e(0);
+  Json0Encoder e(48448);
   Fault x{};
   x.has_ch = true;
-  x.ch = 0;
+  x.ch = 1;
   x.code = "WATCHDOG";
-  x.msg = "tab\011newline\012return\015bell\007del\177";
+  x.msg = "";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode89(EncodeOut& out) {
-  Json0Encoder e(0);
+  Json0Encoder e(1);
   Fault x{};
-  x.has_ch = true;
-  x.ch = 1;
-  x.code = "FOLLOWING_ERROR";
+  x.code = "UNDERVOLTAGE";
   x.msg = "tab\011newline\012return\015bell\007del\177";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode90(EncodeOut& out) {
+  Json0Encoder e(0);
+  Fault x{};
+  x.code = "FOLLOWING_ERROR";
+  x.msg = "tab\011newline\012return\015bell\007del\177";
+  out.add(e, e.fault(x));
+}
+// FAULT
+template <typename EncodeOut>
+void encode91(EncodeOut& out) {
   Json0Encoder e(65535);
   Fault x{};
   x.code = "ESTOP";
@@ -4405,7 +4412,7 @@ void encode90(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode91(EncodeOut& out) {
+void encode92(EncodeOut& out) {
   Json0Encoder e(1);
   Fault x{};
   x.code = "OVERCURRENT";
@@ -4414,7 +4421,7 @@ void encode91(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode92(EncodeOut& out) {
+void encode93(EncodeOut& out) {
   Json0Encoder e(0);
   Fault x{};
   x.code = "WATCHDOG";
@@ -4423,7 +4430,7 @@ void encode92(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode93(EncodeOut& out) {
+void encode94(EncodeOut& out) {
   Json0Encoder e(1);
   Fault x{};
   x.code = "ESTOP";
@@ -4432,7 +4439,7 @@ void encode93(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode94(EncodeOut& out) {
+void encode95(EncodeOut& out) {
   Json0Encoder e(54822);
   Fault x{};
   x.code = "CONFIG";
@@ -4441,49 +4448,58 @@ void encode94(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode95(EncodeOut& out) {
-  Json0Encoder e(0);
+void encode96(EncodeOut& out) {
+  Json0Encoder e(41689);
   Fault x{};
   x.has_ch = true;
   x.ch = 1;
-  x.code = "OVERCURRENT";
-  x.msg = "caf\303\251 \342\202\254 \344\270\255";
-  out.add(e, e.fault(x));
-}
-// FAULT
-template <typename EncodeOut>
-void encode96(EncodeOut& out) {
-  Json0Encoder e(0);
-  Fault x{};
-  x.has_ch = true;
-  x.ch = 255;
-  x.code = "ENCODER";
-  x.msg = "quote \" and back\\slash";
+  x.code = "DRIVER";
+  x.msg = "QvH ";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode97(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(27676);
   Fault x{};
   x.has_ch = true;
-  x.ch = 2;
-  x.code = "FOLLOWING_ERROR";
-  x.msg = "";
+  x.ch = 0;
+  x.code = "CONFIG";
+  x.msg = "lone \355\240\200 surrogate";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode98(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(37935);
   Fault x{};
-  x.code = "OVERTEMP";
+  x.has_ch = true;
+  x.ch = 0;
+  x.code = "ENCODER";
   x.msg = "caf\303\251 \342\202\254 \344\270\255";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode99(EncodeOut& out) {
+  Json0Encoder e(1);
+  Fault x{};
+  x.code = "OVERCURRENT";
+  x.msg = "";
+  out.add(e, e.fault(x));
+}
+// FAULT
+template <typename EncodeOut>
+void encode100(EncodeOut& out) {
+  Json0Encoder e(65535);
+  Fault x{};
+  x.code = "CONFIG";
+  x.msg = "caf\303\251 \342\202\254 \344\270\255";
+  out.add(e, e.fault(x));
+}
+// FAULT
+template <typename EncodeOut>
+void encode101(EncodeOut& out) {
   Json0Encoder e(0);
   Fault x{};
   x.code = "CONFIG";
@@ -4492,7 +4508,7 @@ void encode99(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode100(EncodeOut& out) {
+void encode102(EncodeOut& out) {
   Json0Encoder e(0);
   Fault x{};
   x.code = "CONFIG";
@@ -4501,27 +4517,27 @@ void encode100(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode101(EncodeOut& out) {
-  Json0Encoder e(42071);
+void encode103(EncodeOut& out) {
+  Json0Encoder e(0);
   Fault x{};
   x.has_ch = true;
   x.ch = 83;
-  x.code = "WATCHDOG";
-  x.msg = "";
+  x.code = "DRIVER";
+  x.msg = "tab\011newline\012return\015bell\007del\177";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
-void encode102(EncodeOut& out) {
+void encode104(EncodeOut& out) {
   Json0Encoder e(1);
   Fault x{};
-  x.code = "ESTOP";
-  x.msg = "emoji \360\237\230\200!";
+  x.code = "OVERTEMP";
+  x.msg = "quote \" and back\\slash";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
-void encode103(EncodeOut& out) {
+void encode105(EncodeOut& out) {
   Json0Encoder e(65535);
   Fault x{};
   x.has_ch = true;
@@ -4532,7 +4548,7 @@ void encode103(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode104(EncodeOut& out) {
+void encode106(EncodeOut& out) {
   Json0Encoder e(60928);
   Fault x{};
   x.code = "ESTOP";
@@ -4541,7 +4557,7 @@ void encode104(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode105(EncodeOut& out) {
+void encode107(EncodeOut& out) {
   Json0Encoder e(60562);
   Fault x{};
   x.has_ch = true;
@@ -4552,7 +4568,7 @@ void encode105(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode106(EncodeOut& out) {
+void encode108(EncodeOut& out) {
   Json0Encoder e(0);
   Fault x{};
   x.code = "UNDERVOLTAGE";
@@ -4561,7 +4577,7 @@ void encode106(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode107(EncodeOut& out) {
+void encode109(EncodeOut& out) {
   Json0Encoder e(0);
   Fault x{};
   x.has_ch = true;
@@ -4572,109 +4588,120 @@ void encode107(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode108(EncodeOut& out) {
+void encode110(EncodeOut& out) {
   Json0Encoder e(0);
   Fault x{};
   x.has_ch = true;
   x.ch = 7;
   x.code = "WATCHDOG";
   x.msg = "";
-  out.add(e, e.fault(x));
-}
-// FAULT
-template <typename EncodeOut>
-void encode109(EncodeOut& out) {
-  Json0Encoder e(65535);
-  Fault x{};
-  x.code = "OVERCURRENT";
-  x.msg = "IemGpb3EfK";
-  out.add(e, e.fault(x));
-}
-// FAULT
-template <typename EncodeOut>
-void encode110(EncodeOut& out) {
-  Json0Encoder e(65535);
-  Fault x{};
-  x.has_ch = true;
-  x.ch = 0;
-  x.code = "CONFIG";
-  x.msg = "k7s4";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode111(EncodeOut& out) {
-  Json0Encoder e(0);
+  Json0Encoder e(1791);
   Fault x{};
-  x.has_ch = true;
-  x.ch = 255;
-  x.code = "ENCODER";
-  x.msg = "";
+  x.code = "DRIVER";
+  x.msg = "IemG";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode112(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(1);
   Fault x{};
   x.has_ch = true;
-  x.ch = 2;
-  x.code = "CONFIG";
-  x.msg = "caf\303\251 \342\202\254 \344\270\255";
+  x.ch = 0;
+  x.code = "OVERCURRENT";
+  x.msg = "vph.I";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode113(EncodeOut& out) {
-  Json0Encoder e(8128);
+  Json0Encoder e(29047);
   Fault x{};
-  x.has_ch = true;
-  x.ch = 2;
-  x.code = "WATCHDOG";
-  x.msg = "caf\303\251 \342\202\254 \344\270\255";
-  out.add(e, e.fault(x));
-}
-// FAULT
-template <typename EncodeOut>
-void encode114(EncodeOut& out) {
-  Json0Encoder e(12458);
-  Fault x{};
-  x.code = "LIMIT";
-  x.msg = "";
-  out.add(e, e.fault(x));
-}
-// FAULT
-template <typename EncodeOut>
-void encode115(EncodeOut& out) {
-  Json0Encoder e(19612);
-  Fault x{};
-  x.code = "FOLLOWING_ERROR";
+  x.code = "OVERCURRENT";
   x.msg = "emoji \360\237\230\200!";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
-void encode116(EncodeOut& out) {
+void encode114(EncodeOut& out) {
+  Json0Encoder e(50223);
+  Fault x{};
+  x.code = "ESTOP";
+  x.msg = "quote \" and back\\slash";
+  out.add(e, e.fault(x));
+}
+// FAULT
+template <typename EncodeOut>
+void encode115(EncodeOut& out) {
   Json0Encoder e(0);
   Fault x{};
-  x.code = "UNDERVOLTAGE";
-  x.msg = "lone \355\240\200 surrogate";
+  x.has_ch = true;
+  x.ch = 2;
+  x.code = "ENCODER";
+  x.msg = "tab\011newline\012return\015bell\007del\177";
+  out.add(e, e.fault(x));
+}
+// FAULT
+template <typename EncodeOut>
+void encode116(EncodeOut& out) {
+  Json0Encoder e(65535);
+  Fault x{};
+  x.has_ch = true;
+  x.ch = 255;
+  x.code = "OVERTEMP";
+  x.msg = "caf\303\251 \342\202\254 \344\270\255";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode117(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(0);
   Fault x{};
   x.has_ch = true;
-  x.ch = 7;
-  x.code = "FOLLOWING_ERROR";
-  x.msg = "";
+  x.ch = 71;
+  x.code = "DRIVER";
+  x.msg = "caf\303\251 \342\202\254 \344\270\255";
   out.add(e, e.fault(x));
 }
 // FAULT
 template <typename EncodeOut>
 void encode118(EncodeOut& out) {
+  Json0Encoder e(65535);
+  Fault x{};
+  x.code = "ESTOP";
+  x.msg = "lone \355\240\200 surrogate";
+  out.add(e, e.fault(x));
+}
+// FAULT
+template <typename EncodeOut>
+void encode119(EncodeOut& out) {
+  Json0Encoder e(1);
+  Fault x{};
+  x.has_ch = true;
+  x.ch = 2;
+  x.code = "CONFIG";
+  x.msg = "emoji \360\237\230\200!";
+  out.add(e, e.fault(x));
+}
+// FAULT
+template <typename EncodeOut>
+void encode120(EncodeOut& out) {
+  Json0Encoder e(65535);
+  Fault x{};
+  x.has_ch = true;
+  x.ch = 255;
+  x.code = "ENCODER";
+  x.msg = "tab\011newline\012return\015bell\007del\177";
+  out.add(e, e.fault(x));
+}
+// FAULT
+template <typename EncodeOut>
+void encode121(EncodeOut& out) {
   Json0Encoder e(33626);
   Fault x{};
   x.code = "WATCHDOG";
@@ -4683,7 +4710,7 @@ void encode118(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode119(EncodeOut& out) {
+void encode122(EncodeOut& out) {
   Json0Encoder e(1);
   Fault x{};
   x.code = "CONFIG";
@@ -4692,7 +4719,7 @@ void encode119(EncodeOut& out) {
 }
 // FAULT
 template <typename EncodeOut>
-void encode120(EncodeOut& out) {
+void encode123(EncodeOut& out) {
   Json0Encoder e(0);
   Fault x{};
   x.has_ch = true;
@@ -4701,115 +4728,86 @@ void encode120(EncodeOut& out) {
   x.msg = "tab\011newline\012return\015bell\007del\177";
   out.add(e, e.fault(x));
 }
-// FAULT
-template <typename EncodeOut>
-void encode121(EncodeOut& out) {
-  Json0Encoder e(65535);
-  Fault x{};
-  x.has_ch = true;
-  x.ch = 255;
-  x.code = "OVERCURRENT";
-  x.msg = "R.1uL.A-y0x";
-  out.add(e, e.fault(x));
-}
-// FAULT
-template <typename EncodeOut>
-void encode122(EncodeOut& out) {
-  Json0Encoder e(0);
-  Fault x{};
-  x.has_ch = true;
-  x.ch = 21;
-  x.code = "WATCHDOG";
-  x.msg = "emoji \360\237\230\200!";
-  out.add(e, e.fault(x));
-}
-// FAULT
-template <typename EncodeOut>
-void encode123(EncodeOut& out) {
-  Json0Encoder e(0);
-  Fault x{};
-  x.has_ch = true;
-  x.ch = 1;
-  x.code = "CONFIG";
-  x.msg = "I.sz0psu.";
-  out.add(e, e.fault(x));
-}
 // FEEDBACK
 template <typename EncodeOut>
 void encode124(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(0);
   Feedback x{};
-  x.ch = 7;
-  x.pos = 0x1.42567dbe71260p-22;
-  x.vel = 0x1.1c37937e08000p+53;
+  x.has_re = true;
+  x.re = 1;
+  x.ch = 150;
+  x.pos = 0x1.89d6386289b36p+164;
+  x.vel = 0x1.4f8b588e368f1p-17;
   x.has_cur = true;
-  x.cur = -0x1.24b817f9be998p+1;
-  x.t_us = 18446744073709551615ULL;
+  x.cur = -0x1.1937ab5ec5c29p-242;
+  x.t_us = 0ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode125(EncodeOut& out) {
-  Json0Encoder e(32104);
+  Json0Encoder e(0);
   Feedback x{};
   x.has_re = true;
-  x.re = 807;
-  x.ch = 7;
-  x.pos = 0x1.a36e2eb1c432dp-14;
-  x.vel = 0.0;
+  x.re = 1;
+  x.ch = 136;
+  x.pos = 0x1.222102535ea0cp-381;
+  x.vel = 0x1.b69b4ba630f35p+56;
   x.has_cur = true;
-  x.cur = 0x1.4f8b588e368f1p-17;
-  x.t_us = 928242458924ULL;
+  x.cur = 0x1.2288bb57dd8dcp-21;
+  x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode126(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(52245);
   Feedback x{};
   x.has_re = true;
-  x.re = 25060;
-  x.ch = 7;
-  x.pos = 0x1.a51eb851eb852p+1;
-  x.vel = 0x1.cb6e1e2ccf650p-1;
-  x.t_us = 18446744073709551615ULL;
+  x.re = 1;
+  x.ch = 0;
+  x.pos = -0x1.1d0169ce656b4p+3;
+  x.vel = -0x0.0000002000000p-1022;
+  x.t_us = 907188998031ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode127(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(16750);
   Feedback x{};
-  x.ch = 1;
-  x.pos = 0x1.a36e2eb1c432dp-14;
-  x.vel = 0x1.4f8b588e368f1p-17;
-  x.has_cur = true;
-  x.cur = -0x1.147ae147ae148p+3;
-  x.t_us = 18446744073709551615ULL;
+  x.has_re = true;
+  x.re = 1;
+  x.ch = 2;
+  x.pos = 0x1.0000000000000p+412;
+  x.vel = -0x1.0000000000000p-71;
+  x.t_us = 429894578045ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode128(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(1966);
   Feedback x{};
-  x.ch = 237;
-  x.pos = 0x1.b69b4ba630f35p+56;
-  x.vel = 0x1.0000000000000p+820;
+  x.has_re = true;
+  x.re = 1;
+  x.ch = 1;
+  x.pos = -0x1.0000000000000p+993;
+  x.vel = 0x1.0000000000000p+729;
   x.has_cur = true;
-  x.cur = 0.0;
-  x.t_us = 354800933268ULL;
+  x.cur = 0x1.b69b4ba630f35p+56;
+  x.t_us = 320265751138ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode129(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(3311);
   Feedback x{};
-  x.ch = 159;
-  x.pos = 0x1.4f8b588e368f1p-17;
-  x.vel = 0x1.1c37937e08000p+53;
-  x.t_us = 18446744073709551615ULL;
+  x.ch = 2;
+  x.pos = -0x1.8ef520d5f5cf2p+2;
+  x.vel = -0x1.0000000000000p+82;
+  x.t_us = 771766768518ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
@@ -4818,97 +4816,99 @@ void encode130(EncodeOut& out) {
   Json0Encoder e(0);
   Feedback x{};
   x.has_re = true;
-  x.re = 0;
-  x.ch = 7;
-  x.pos = 0x1.a36e2eb1c432dp-14;
-  x.vel = 0.0;
-  x.t_us = 786700788963ULL;
+  x.re = 32561;
+  x.ch = 1;
+  x.pos = 0x1.0000000000000p+0;
+  x.vel = 0x1.0000000000000p+0;
+  x.has_cur = true;
+  x.cur = 0x1.1c37937e08000p+53;
+  x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode131(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(0);
   Feedback x{};
-  x.has_re = true;
-  x.re = 65535;
-  x.ch = 249;
-  x.pos = 0x1.0840bd4d3e5e0p-25;
-  x.vel = -0.0;
-  x.t_us = 27012510237ULL;
+  x.ch = 2;
+  x.pos = 0x1.1c37937e08000p+53;
+  x.vel = 0x1.a36e2eb1c432dp-14;
+  x.has_cur = true;
+  x.cur = 0x1.a36e2eb1c432dp-14;
+  x.t_us = 282515436275ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode132(EncodeOut& out) {
-  Json0Encoder e(0);
+  Json0Encoder e(1);
   Feedback x{};
-  x.ch = 1;
-  x.pos = -0x1.0000000000000p+2;
-  x.vel = -0x1.0e7b99dcc5d60p-24;
+  x.ch = 255;
+  x.pos = 0x1.299999999999ap+3;
+  x.vel = 0x1.a36e2eb1c432dp-14;
   x.has_cur = true;
-  x.cur = -0x1.c1ba730974c01p+139;
+  x.cur = -0x1.1970f1aad08c8p+0;
   x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode133(EncodeOut& out) {
-  Json0Encoder e(28369);
+  Json0Encoder e(64077);
   Feedback x{};
-  x.has_re = true;
-  x.re = 0;
   x.ch = 1;
-  x.pos = -0x1.924284dfce315p+2;
-  x.vel = 0x1.0000000000000p+0;
-  x.t_us = 0ULL;
+  x.pos = -0x1.0d70a3d70a3d7p+2;
+  x.vel = 0x1.1c37937e08000p+53;
+  x.has_cur = true;
+  x.cur = 0x1.a36e2eb1c432dp-14;
+  x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode134(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(65535);
   Feedback x{};
-  x.ch = 255;
-  x.pos = 0x1.0000000000000p-508;
-  x.vel = 0x1.1c37937e08000p+53;
-  x.t_us = 0ULL;
+  x.ch = 0;
+  x.pos = 0x1.a36e2eb1c432dp-14;
+  x.vel = -0x1.a947df6471babp-458;
+  x.t_us = 503886231545ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode135(EncodeOut& out) {
-  Json0Encoder e(48760);
+  Json0Encoder e(1);
   Feedback x{};
   x.has_re = true;
-  x.re = 65535;
+  x.re = 1;
   x.ch = 255;
-  x.pos = 0x1.1c37937e08000p+53;
-  x.vel = 0x1.0000000000000p+283;
+  x.pos = -0x1.0000000000000p-188;
+  x.vel = 0x1.0000000000000p+0;
   x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode136(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(65535);
   Feedback x{};
   x.ch = 2;
-  x.pos = -0x1.999999999999ap+2;
-  x.vel = 0x1.7f2a745e63828p+1;
-  x.has_cur = true;
-  x.cur = 0x1.b69b4ba630f35p+56;
+  x.pos = -0x1.0000000000000p+477;
+  x.vel = 0x1.0000000000000p-726;
   x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode137(EncodeOut& out) {
-  Json0Encoder e(0);
+  Json0Encoder e(1);
   Feedback x{};
-  x.ch = 2;
-  x.pos = 0x1.617d6483016e4p+2;
-  x.vel = 0x1.a36e2eb1c432dp-14;
+  x.has_re = true;
+  x.re = 1;
+  x.ch = 255;
+  x.pos = 0x1.1c37937e08000p+53;
+  x.vel = -0.0;
   x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
@@ -4917,71 +4917,91 @@ template <typename EncodeOut>
 void encode138(EncodeOut& out) {
   Json0Encoder e(0);
   Feedback x{};
-  x.ch = 0;
-  x.pos = 0x1.1c37937e08000p+53;
-  x.vel = 0x1.74bc6a7ef9db2p+2;
+  x.ch = 57;
+  x.pos = -0x1.cd31622607f88p+465;
+  x.vel = 0x1.0000000000000p-656;
   x.has_cur = true;
-  x.cur = 0.0;
-  x.t_us = 334983761783ULL;
+  x.cur = 0x1.1c37937e08000p+53;
+  x.t_us = 104096702205ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode139(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(65535);
   Feedback x{};
   x.has_re = true;
-  x.re = 0;
+  x.re = 27935;
   x.ch = 7;
-  x.pos = 0x1.2b38028ca9a58p+3;
-  x.vel = -0x1.e9fee226f79f6p-21;
-  x.has_cur = true;
-  x.cur = 0.0;
+  x.pos = 0x1.a36e2eb1c432dp-14;
+  x.vel = 0x1.de0023d42c2e5p+504;
   x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode140(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(0);
   Feedback x{};
-  x.has_re = true;
-  x.re = 35738;
-  x.ch = 2;
-  x.pos = 0x1.b69b4ba630f35p+56;
-  x.vel = 0x1.0000000000000p+0;
-  x.has_cur = true;
-  x.cur = 0x1.d036ebd70cbf0p+1;
-  x.t_us = 0ULL;
+  x.ch = 255;
+  x.pos = 0x1.74bc6a7ef9db2p+2;
+  x.vel = 0.0;
+  x.t_us = 987177238383ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode141(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(0);
   Feedback x{};
-  x.ch = 2;
-  x.pos = 0x1.b69b4ba630f35p+56;
-  x.vel = -0x1.7f1d4ba060e79p-729;
-  x.t_us = 0ULL;
+  x.ch = 1;
+  x.pos = 0x1.0000000000000p+841;
+  x.vel = -0x1.0000000000000p-146;
+  x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode142(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(59392);
   Feedback x{};
-  x.ch = 121;
-  x.pos = -0x1.332876de88ecap+3;
-  x.vel = 0x1.1c37937e08000p+53;
+  x.ch = 2;
+  x.pos = 0x1.b69b4ba630f35p+56;
+  x.vel = 0x1.a36e2eb1c432dp-14;
   x.has_cur = true;
-  x.cur = -0x1.96a12799ea58ep+1;
+  x.cur = -0x1.3e687b0b98320p-25;
   x.t_us = 18446744073709551615ULL;
   out.add(e, e.feedback(x));
 }
 // FEEDBACK
 template <typename EncodeOut>
 void encode143(EncodeOut& out) {
+  Json0Encoder e(1);
+  Feedback x{};
+  x.ch = 1;
+  x.pos = 0x1.1c37937e08000p+53;
+  x.vel = 0x1.a36e2eb1c432dp-14;
+  x.t_us = 18446744073709551615ULL;
+  out.add(e, e.feedback(x));
+}
+// FEEDBACK
+template <typename EncodeOut>
+void encode144(EncodeOut& out) {
+  Json0Encoder e(1);
+  Feedback x{};
+  x.has_re = true;
+  x.re = 1;
+  x.ch = 1;
+  x.pos = 0x1.0000000000000p+0;
+  x.vel = -0x1.0d3e1c9b41398p+3;
+  x.has_cur = true;
+  x.cur = 0x1.a36e2eb1c432dp-14;
+  x.t_us = 18446744073709551615ULL;
+  out.add(e, e.feedback(x));
+}
+// FEEDBACK
+template <typename EncodeOut>
+void encode145(EncodeOut& out) {
   Json0Encoder e(1);
   Feedback x{};
   x.ch = 44;
@@ -4992,7 +5012,7 @@ void encode143(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode144(EncodeOut& out) {
+void encode146(EncodeOut& out) {
   Json0Encoder e(1);
   Feedback x{};
   x.ch = 158;
@@ -5003,7 +5023,7 @@ void encode144(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode145(EncodeOut& out) {
+void encode147(EncodeOut& out) {
   Json0Encoder e(1);
   Feedback x{};
   x.ch = 179;
@@ -5016,7 +5036,7 @@ void encode145(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode146(EncodeOut& out) {
+void encode148(EncodeOut& out) {
   Json0Encoder e(0);
   Feedback x{};
   x.ch = 7;
@@ -5027,7 +5047,7 @@ void encode146(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode147(EncodeOut& out) {
+void encode149(EncodeOut& out) {
   Json0Encoder e(15789);
   Feedback x{};
   x.ch = 1;
@@ -5040,7 +5060,7 @@ void encode147(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode148(EncodeOut& out) {
+void encode150(EncodeOut& out) {
   Json0Encoder e(41715);
   Feedback x{};
   x.has_re = true;
@@ -5055,7 +5075,7 @@ void encode148(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode149(EncodeOut& out) {
+void encode151(EncodeOut& out) {
   Json0Encoder e(65535);
   Feedback x{};
   x.has_re = true;
@@ -5070,7 +5090,7 @@ void encode149(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode150(EncodeOut& out) {
+void encode152(EncodeOut& out) {
   Json0Encoder e(65535);
   Feedback x{};
   x.ch = 255;
@@ -5081,7 +5101,7 @@ void encode150(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode151(EncodeOut& out) {
+void encode153(EncodeOut& out) {
   Json0Encoder e(0);
   Feedback x{};
   x.ch = 0;
@@ -5094,7 +5114,7 @@ void encode151(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode152(EncodeOut& out) {
+void encode154(EncodeOut& out) {
   Json0Encoder e(1);
   Feedback x{};
   x.ch = 156;
@@ -5107,7 +5127,7 @@ void encode152(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode153(EncodeOut& out) {
+void encode155(EncodeOut& out) {
   Json0Encoder e(0);
   Feedback x{};
   x.ch = 0;
@@ -5118,7 +5138,7 @@ void encode153(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode154(EncodeOut& out) {
+void encode156(EncodeOut& out) {
   Json0Encoder e(65535);
   Feedback x{};
   x.has_re = true;
@@ -5131,7 +5151,7 @@ void encode154(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode155(EncodeOut& out) {
+void encode157(EncodeOut& out) {
   Json0Encoder e(59587);
   Feedback x{};
   x.ch = 255;
@@ -5144,7 +5164,7 @@ void encode155(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode156(EncodeOut& out) {
+void encode158(EncodeOut& out) {
   Json0Encoder e(33762);
   Feedback x{};
   x.ch = 1;
@@ -5155,7 +5175,7 @@ void encode156(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode157(EncodeOut& out) {
+void encode159(EncodeOut& out) {
   Json0Encoder e(0);
   Feedback x{};
   x.ch = 0;
@@ -5168,7 +5188,7 @@ void encode157(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode158(EncodeOut& out) {
+void encode160(EncodeOut& out) {
   Json0Encoder e(1);
   Feedback x{};
   x.has_re = true;
@@ -5183,7 +5203,7 @@ void encode158(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode159(EncodeOut& out) {
+void encode161(EncodeOut& out) {
   Json0Encoder e(0);
   Feedback x{};
   x.ch = 0;
@@ -5196,7 +5216,7 @@ void encode159(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode160(EncodeOut& out) {
+void encode162(EncodeOut& out) {
   Json0Encoder e(65535);
   Feedback x{};
   x.has_re = true;
@@ -5211,7 +5231,7 @@ void encode160(EncodeOut& out) {
 }
 // FEEDBACK
 template <typename EncodeOut>
-void encode161(EncodeOut& out) {
+void encode163(EncodeOut& out) {
   Json0Encoder e(1);
   Feedback x{};
   x.ch = 1;
@@ -5222,153 +5242,131 @@ void encode161(EncodeOut& out) {
   x.t_us = 0ULL;
   out.add(e, e.feedback(x));
 }
-// FEEDBACK
-template <typename EncodeOut>
-void encode162(EncodeOut& out) {
-  Json0Encoder e(1);
-  Feedback x{};
-  x.ch = 169;
-  x.pos = 0x1.98c4bad51f31ep-21;
-  x.vel = -0.0;
-  x.t_us = 18446744073709551615ULL;
-  out.add(e, e.feedback(x));
-}
-// FEEDBACK
-template <typename EncodeOut>
-void encode163(EncodeOut& out) {
-  Json0Encoder e(65535);
-  Feedback x{};
-  x.ch = 153;
-  x.pos = 0x1.1c37937e08000p+53;
-  x.vel = 0x1.0000000000000p-869;
-  x.t_us = 939894740284ULL;
-  out.add(e, e.feedback(x));
-}
 // HELLO_ACK
 template <typename EncodeOut>
 void encode164(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(0);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
-  x.re = 0;
-  x.device = "caf\303\251 \342\202\254 \344\270\255";
-  x.board = "tab\011newline\012return\015bell\007del\177";
+  x.re = 1;
+  x.device = "";
+  x.board = "";
   x.fw = "1.0.0-rc1";
   x.protocol = 0;
-  x.uid = "7eLQlI";
-  x.channels = 95;
+  x.uid = "0lSu__";
+  x.channels = 69;
   x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
 template <typename EncodeOut>
 void encode165(EncodeOut& out) {
-  Json0Encoder e(33205);
+  Json0Encoder e(65535);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
   x.re = 1;
-  x.device = "tab\011newline\012return\015bell\007del\177";
-  x.board = "YN_O-yuYb";
+  x.device = "";
+  x.board = "emoji \360\237\230\200!";
   x.fw = "0.3.1";
   x.protocol = 0;
-  x.uid = "nF6GTm";
-  x.channels = 192;
+  x.uid = "_gYYRW";
+  x.channels = 207;
   x.encodings = StringList{str1, 1};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
 template <typename EncodeOut>
 void encode166(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const char* const str1[] = {"json0"};
+  Json0Encoder e(65535);
+  static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
   x.re = 65535;
-  x.device = "caf\303\251 \342\202\254 \344\270\255";
-  x.board = "tab\011newline\012return\015bell\007del\177";
-  x.fw = "0.3.1";
+  x.device = "tab\011newline\012return\015bell\007del\177";
+  x.board = "quote \" and back\\slash";
+  x.fw = "1.0.0-rc1";
   x.protocol = 0;
-  x.uid = "6eP9ra";
-  x.channels = 138;
-  x.encodings = StringList{str1, 1};
+  x.uid = "BkTY7e";
+  x.channels = 149;
+  x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
 template <typename EncodeOut>
 void encode167(EncodeOut& out) {
-  Json0Encoder e(39011);
-  static const char* const str1[] = {"json0"};
+  Json0Encoder e(0);
+  static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
-  x.re = 1;
-  x.device = "tab\011newline\012return\015bell\007del\177";
-  x.board = "";
+  x.re = 24548;
+  x.device = "caf\303\251 \342\202\254 \344\270\255";
+  x.board = "quote \" and back\\slash";
   x.fw = "1.0.0-rc1";
   x.protocol = 0;
-  x.uid = "rzhuNv";
-  x.channels = 159;
-  x.encodings = StringList{str1, 1};
+  x.uid = "YN_O-y";
+  x.channels = 83;
+  x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
 template <typename EncodeOut>
 void encode168(EncodeOut& out) {
-  Json0Encoder e(1);
+  Json0Encoder e(65535);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
-  x.re = 1;
-  x.device = "caf\303\251 \342\202\254 \344\270\255";
-  x.board = "";
+  x.re = 0;
+  x.device = "lone \355\240\200 surrogate";
+  x.board = "lone \355\240\200 surrogate";
   x.fw = "1.0.0-rc1";
   x.protocol = 0;
-  x.uid = "IoA5-0";
-  x.channels = 81;
+  x.uid = "rG1j.Q";
+  x.channels = 227;
   x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
 template <typename EncodeOut>
 void encode169(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const char* const str1[] = {"json0"};
+  Json0Encoder e(65535);
+  static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
-  x.re = 36556;
-  x.device = "";
-  x.board = "";
+  x.re = 40020;
+  x.device = "caf\303\251 \342\202\254 \344\270\255";
+  x.board = "tab\011newline\012return\015bell\007del\177";
   x.fw = "1.0.0-rc1";
   x.protocol = 0;
-  x.uid = "TUHFim";
-  x.channels = 211;
-  x.encodings = StringList{str1, 1};
+  x.uid = "raIsy.";
+  x.channels = 23;
+  x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
 template <typename EncodeOut>
 void encode170(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const char* const str1[] = {"json0"};
+  Json0Encoder e(57448);
+  static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
-  x.re = 0;
-  x.device = "quote \" and back\\slash";
-  x.board = "Ri0";
-  x.fw = "0.3.1";
+  x.re = 65535;
+  x.device = "";
+  x.board = "SrzhuNvN";
+  x.fw = "1.0.0-rc1";
   x.protocol = 0;
-  x.uid = "E3ZBJq";
-  x.channels = 77;
-  x.encodings = StringList{str1, 1};
+  x.uid = "XUxIN8";
+  x.channels = 101;
+  x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
 template <typename EncodeOut>
 void encode171(EncodeOut& out) {
-  Json0Encoder e(0);
+  Json0Encoder e(65535);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
-  x.re = 0;
-  x.device = "WKqXJi.IBCN";
-  x.board = "";
-  x.fw = "1.0.0-rc1";
+  x.re = 65535;
+  x.device = "YOX8I";
+  x.board = "lone \355\240\200 surrogate";
+  x.fw = "0.3.1";
   x.protocol = 0;
-  x.uid = "Ba6r5J";
-  x.channels = 30;
+  x.uid = "OftJ80";
+  x.channels = 39;
   x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
@@ -5376,31 +5374,31 @@ void encode171(EncodeOut& out) {
 template <typename EncodeOut>
 void encode172(EncodeOut& out) {
   Json0Encoder e(1);
-  static const char* const str1[] = {"json0"};
+  static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
-  x.re = 0;
-  x.device = "tab\011newline\012return\015bell\007del\177";
+  x.re = 65535;
+  x.device = "pH5bfNTUHF";
   x.board = "caf\303\251 \342\202\254 \344\270\255";
   x.fw = "1.0.0-rc1";
   x.protocol = 0;
-  x.uid = ".0ChVQ";
-  x.channels = 128;
-  x.encodings = StringList{str1, 1};
+  x.uid = "ZY_RSx";
+  x.channels = 73;
+  x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
 template <typename EncodeOut>
 void encode173(EncodeOut& out) {
-  Json0Encoder e(65535);
+  Json0Encoder e(0);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
-  x.re = 56535;
-  x.device = "lone \355\240\200 surrogate";
-  x.board = "lone \355\240\200 surrogate";
-  x.fw = "0.3.1";
+  x.re = 65535;
+  x.device = "";
+  x.board = "quote \" and back\\slash";
+  x.fw = "1.0.0-rc1";
   x.protocol = 0;
-  x.uid = "iTA1bH";
-  x.channels = 181;
+  x.uid = "Ji.IBC";
+  x.channels = 158;
   x.encodings = StringList{str1, 1};
   out.add(e, e.helloAck(x));
 }
@@ -5408,16 +5406,16 @@ void encode173(EncodeOut& out) {
 template <typename EncodeOut>
 void encode174(EncodeOut& out) {
   Json0Encoder e(65535);
-  static const char* const str1[] = {"json0"};
+  static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
   x.re = 0;
-  x.device = "lone \355\240\200 surrogate";
-  x.board = "T1";
-  x.fw = "1.0.0-rc1";
+  x.device = "caf\303\251 \342\202\254 \344\270\255";
+  x.board = "emoji \360\237\230\200!";
+  x.fw = "0.3.1";
   x.protocol = 0;
-  x.uid = "nRntU8";
-  x.channels = 248;
-  x.encodings = StringList{str1, 1};
+  x.uid = "BAKdCw";
+  x.channels = 14;
+  x.encodings = StringList{str1, 2};
   out.add(e, e.helloAck(x));
 }
 // HELLO_ACK
@@ -5426,7 +5424,39 @@ void encode175(EncodeOut& out) {
   Json0Encoder e(0);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
-  x.re = 1;
+  x.re = 65535;
+  x.device = "loZX.0ChVQG";
+  x.board = "quote \" and back\\slash";
+  x.fw = "1.0.0-rc1";
+  x.protocol = 0;
+  x.uid = "yjc4zz";
+  x.channels = 135;
+  x.encodings = StringList{str1, 1};
+  out.add(e, e.helloAck(x));
+}
+// HELLO_ACK
+template <typename EncodeOut>
+void encode176(EncodeOut& out) {
+  Json0Encoder e(1);
+  static const char* const str1[] = {"json0", "cbor1"};
+  HelloAck x{};
+  x.re = 0;
+  x.device = "lone \355\240\200 surrogate";
+  x.board = "tab\011newline\012return\015bell\007del\177";
+  x.fw = "0.3.1";
+  x.protocol = 0;
+  x.uid = "fwT1d6";
+  x.channels = 52;
+  x.encodings = StringList{str1, 2};
+  out.add(e, e.helloAck(x));
+}
+// HELLO_ACK
+template <typename EncodeOut>
+void encode177(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const char* const str1[] = {"json0"};
+  HelloAck x{};
+  x.re = 47694;
   x.device = "emoji \360\237\230\200!";
   x.board = "";
   x.fw = "1.0.0-rc1";
@@ -5438,7 +5468,7 @@ void encode175(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode176(EncodeOut& out) {
+void encode178(EncodeOut& out) {
   Json0Encoder e(1);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5454,7 +5484,7 @@ void encode176(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode177(EncodeOut& out) {
+void encode179(EncodeOut& out) {
   Json0Encoder e(2388);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5470,7 +5500,7 @@ void encode177(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode178(EncodeOut& out) {
+void encode180(EncodeOut& out) {
   Json0Encoder e(1);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5486,7 +5516,7 @@ void encode178(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode179(EncodeOut& out) {
+void encode181(EncodeOut& out) {
   Json0Encoder e(59719);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5502,7 +5532,7 @@ void encode179(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode180(EncodeOut& out) {
+void encode182(EncodeOut& out) {
   Json0Encoder e(65535);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5518,7 +5548,7 @@ void encode180(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode181(EncodeOut& out) {
+void encode183(EncodeOut& out) {
   Json0Encoder e(65535);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5534,7 +5564,7 @@ void encode181(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode182(EncodeOut& out) {
+void encode184(EncodeOut& out) {
   Json0Encoder e(65535);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5550,7 +5580,7 @@ void encode182(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode183(EncodeOut& out) {
+void encode185(EncodeOut& out) {
   Json0Encoder e(0);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5566,7 +5596,7 @@ void encode183(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode184(EncodeOut& out) {
+void encode186(EncodeOut& out) {
   Json0Encoder e(18829);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5582,7 +5612,7 @@ void encode184(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode185(EncodeOut& out) {
+void encode187(EncodeOut& out) {
   Json0Encoder e(0);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5598,7 +5628,7 @@ void encode185(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode186(EncodeOut& out) {
+void encode188(EncodeOut& out) {
   Json0Encoder e(0);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5614,7 +5644,7 @@ void encode186(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode187(EncodeOut& out) {
+void encode189(EncodeOut& out) {
   Json0Encoder e(1);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5630,7 +5660,7 @@ void encode187(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode188(EncodeOut& out) {
+void encode190(EncodeOut& out) {
   Json0Encoder e(65535);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5646,7 +5676,7 @@ void encode188(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode189(EncodeOut& out) {
+void encode191(EncodeOut& out) {
   Json0Encoder e(1);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5662,7 +5692,7 @@ void encode189(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode190(EncodeOut& out) {
+void encode192(EncodeOut& out) {
   Json0Encoder e(65535);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5678,7 +5708,7 @@ void encode190(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode191(EncodeOut& out) {
+void encode193(EncodeOut& out) {
   Json0Encoder e(59299);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5694,7 +5724,7 @@ void encode191(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode192(EncodeOut& out) {
+void encode194(EncodeOut& out) {
   Json0Encoder e(65535);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5710,7 +5740,7 @@ void encode192(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode193(EncodeOut& out) {
+void encode195(EncodeOut& out) {
   Json0Encoder e(1);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5726,7 +5756,7 @@ void encode193(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode194(EncodeOut& out) {
+void encode196(EncodeOut& out) {
   Json0Encoder e(0);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5742,7 +5772,7 @@ void encode194(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode195(EncodeOut& out) {
+void encode197(EncodeOut& out) {
   Json0Encoder e(0);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5758,7 +5788,7 @@ void encode195(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode196(EncodeOut& out) {
+void encode198(EncodeOut& out) {
   Json0Encoder e(38242);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5774,7 +5804,7 @@ void encode196(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode197(EncodeOut& out) {
+void encode199(EncodeOut& out) {
   Json0Encoder e(20174);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5790,7 +5820,7 @@ void encode197(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode198(EncodeOut& out) {
+void encode200(EncodeOut& out) {
   Json0Encoder e(0);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5806,7 +5836,7 @@ void encode198(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode199(EncodeOut& out) {
+void encode201(EncodeOut& out) {
   Json0Encoder e(65535);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5822,7 +5852,7 @@ void encode199(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode200(EncodeOut& out) {
+void encode202(EncodeOut& out) {
   Json0Encoder e(65535);
   static const char* const str1[] = {"json0", "cbor1"};
   HelloAck x{};
@@ -5838,7 +5868,7 @@ void encode200(EncodeOut& out) {
 }
 // HELLO_ACK
 template <typename EncodeOut>
-void encode201(EncodeOut& out) {
+void encode203(EncodeOut& out) {
   Json0Encoder e(0);
   static const char* const str1[] = {"json0"};
   HelloAck x{};
@@ -5852,344 +5882,338 @@ void encode201(EncodeOut& out) {
   x.encodings = StringList{str1, 1};
   out.add(e, e.helloAck(x));
 }
-// HELLO_ACK
-template <typename EncodeOut>
-void encode202(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const char* const str1[] = {"json0", "cbor1"};
-  HelloAck x{};
-  x.re = 44669;
-  x.device = "emoji \360\237\230\200!";
-  x.board = "tab\011newline\012return\015bell\007del\177";
-  x.fw = "0.3.1";
-  x.protocol = 0;
-  x.uid = "0vEwX2";
-  x.channels = 173;
-  x.encodings = StringList{str1, 2};
-  out.add(e, e.helloAck(x));
-}
-// HELLO_ACK
-template <typename EncodeOut>
-void encode203(EncodeOut& out) {
-  Json0Encoder e(65535);
-  static const char* const str1[] = {"json0", "cbor1"};
-  HelloAck x{};
-  x.re = 0;
-  x.device = "lone \355\240\200 surrogate";
-  x.board = "X8CxK7Yzqy ";
-  x.fw = "1.0.0-rc1";
-  x.protocol = 0;
-  x.uid = "FdG.8t";
-  x.channels = 164;
-  x.encodings = StringList{str1, 2};
-  out.add(e, e.helloAck(x));
-}
 // NACK
 template <typename EncodeOut>
 void encode204(EncodeOut& out) {
-  Json0Encoder e(65535);
-  out.add(e, e.nack(24579, "CONFIG", ""));
+  Json0Encoder e(0);
+  out.add(e, e.nack(44669, "UNSUPPORTED_VERSION", "caf\303\251 \342\202\254 \344\270\255"));
 }
 // NACK
 template <typename EncodeOut>
 void encode205(EncodeOut& out) {
-  Json0Encoder e(1);
-  out.add(e, e.nack(65535, "UNSUPPORTED_VERSION", ""));
+  Json0Encoder e(65535);
+  out.add(e, e.nack(65535, "LIMIT", "caf\303\251 \342\202\254 \344\270\255"));
 }
 // NACK
 template <typename EncodeOut>
 void encode206(EncodeOut& out) {
-  Json0Encoder e(1);
-  out.add(e, e.nack(65535, "INVALID", "tab\011newline\012return\015bell\007del\177"));
+  Json0Encoder e(37841);
+  out.add(e, e.nack(0, "LIMIT", "emoji \360\237\230\200!"));
 }
 // NACK
 template <typename EncodeOut>
 void encode207(EncodeOut& out) {
-  Json0Encoder e(0);
-  out.add(e, e.nack(1650, "UNSUPPORTED_VERSION", "quote \" and back\\slash"));
+  Json0Encoder e(65535);
+  out.add(e, e.nack(1, "LIMIT", ""));
 }
 // NACK
 template <typename EncodeOut>
 void encode208(EncodeOut& out) {
-  Json0Encoder e(0);
-  out.add(e, e.nack(1, "INVALID", "rg6R87BRUFim"));
+  Json0Encoder e(65535);
+  out.add(e, e.nack(65535, "LIMIT", "quote \" and back\\slash"));
 }
 // NACK
 template <typename EncodeOut>
 void encode209(EncodeOut& out) {
   Json0Encoder e(1);
-  out.add(e, e.nack(1, "INVALID", "caf\303\251 \342\202\254 \344\270\255"));
+  out.add(e, e.nack(65535, "INVALID", ""));
 }
 // NACK
 template <typename EncodeOut>
 void encode210(EncodeOut& out) {
+  Json0Encoder e(65535);
+  out.add(e, e.nack(65535, "INVALID", "tab\011newline\012return\015bell\007del\177"));
+}
+// NACK
+template <typename EncodeOut>
+void encode211(EncodeOut& out) {
+  Json0Encoder e(0);
+  out.add(e, e.nack(0, "UNSUPPORTED_VERSION", "R87BRUF"));
+}
+// NACK
+template <typename EncodeOut>
+void encode212(EncodeOut& out) {
+  Json0Encoder e(1);
+  out.add(e, e.nack(0, "CONFIG", "caf\303\251 \342\202\254 \344\270\255"));
+}
+// NACK
+template <typename EncodeOut>
+void encode213(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(60564, "INVALID", "caf\303\251 \342\202\254 \344\270\255"));
 }
 // NACK
 template <typename EncodeOut>
-void encode211(EncodeOut& out) {
+void encode214(EncodeOut& out) {
   Json0Encoder e(65535);
   out.add(e, e.nack(1, "INVALID", "Upe73dq2"));
 }
 // NACK
 template <typename EncodeOut>
-void encode212(EncodeOut& out) {
+void encode215(EncodeOut& out) {
   Json0Encoder e(24486);
   out.add(e, e.nack(0, "LIMIT", "emoji \360\237\230\200!"));
 }
 // NACK
 template <typename EncodeOut>
-void encode213(EncodeOut& out) {
+void encode216(EncodeOut& out) {
   Json0Encoder e(0);
   out.add(e, e.nack(1, "UNSUPPORTED_VERSION", "vxcoUg"));
 }
 // NACK
 template <typename EncodeOut>
-void encode214(EncodeOut& out) {
+void encode217(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(28194, "LIMIT", "emoji \360\237\230\200!"));
 }
 // NACK
 template <typename EncodeOut>
-void encode215(EncodeOut& out) {
+void encode218(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(1, "UNSUPPORTED_VERSION", "quote \" and back\\slash"));
 }
 // NACK
 template <typename EncodeOut>
-void encode216(EncodeOut& out) {
+void encode219(EncodeOut& out) {
   Json0Encoder e(41934);
   out.add(e, e.nack(14392, "UNSUPPORTED_VERSION", "quote \" and back\\slash"));
 }
 // NACK
 template <typename EncodeOut>
-void encode217(EncodeOut& out) {
+void encode220(EncodeOut& out) {
   Json0Encoder e(65535);
   out.add(e, e.nack(1, "UNSUPPORTED_VERSION", ""));
 }
 // NACK
 template <typename EncodeOut>
-void encode218(EncodeOut& out) {
+void encode221(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(65535, "INVALID", "B5"));
 }
 // NACK
 template <typename EncodeOut>
-void encode219(EncodeOut& out) {
+void encode222(EncodeOut& out) {
   Json0Encoder e(63733);
   out.add(e, e.nack(0, "UNSUPPORTED_VERSION", ""));
 }
 // NACK
 template <typename EncodeOut>
-void encode220(EncodeOut& out) {
+void encode223(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(36318, "UNSUPPORTED_VERSION", "emoji \360\237\230\200!"));
 }
 // NACK
 template <typename EncodeOut>
-void encode221(EncodeOut& out) {
+void encode224(EncodeOut& out) {
   Json0Encoder e(46411);
   out.add(e, e.nack(65535, "STOPPED", "Z"));
 }
 // NACK
 template <typename EncodeOut>
-void encode222(EncodeOut& out) {
+void encode225(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(65535, "STOPPED", "quote \" and back\\slash"));
 }
 // NACK
 template <typename EncodeOut>
-void encode223(EncodeOut& out) {
+void encode226(EncodeOut& out) {
   Json0Encoder e(42364);
   out.add(e, e.nack(47952, "INVALID", "emoji \360\237\230\200!"));
 }
 // NACK
 template <typename EncodeOut>
-void encode224(EncodeOut& out) {
+void encode227(EncodeOut& out) {
   Json0Encoder e(33364);
   out.add(e, e.nack(57778, "INVALID", "tab\011newline\012return\015bell\007del\177"));
 }
 // NACK
 template <typename EncodeOut>
-void encode225(EncodeOut& out) {
+void encode228(EncodeOut& out) {
   Json0Encoder e(0);
   out.add(e, e.nack(0, "INVALID", "quote \" and back\\slash"));
 }
 // NACK
 template <typename EncodeOut>
-void encode226(EncodeOut& out) {
+void encode229(EncodeOut& out) {
   Json0Encoder e(0);
   out.add(e, e.nack(1, "INVALID", "tab\011newline\012return\015bell\007del\177"));
 }
 // NACK
 template <typename EncodeOut>
-void encode227(EncodeOut& out) {
+void encode230(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(0, "LIMIT", "lone \355\240\200 surrogate"));
 }
 // NACK
 template <typename EncodeOut>
-void encode228(EncodeOut& out) {
+void encode231(EncodeOut& out) {
   Json0Encoder e(0);
   out.add(e, e.nack(0, "CONFIG", "quote \" and back\\slash"));
 }
 // NACK
 template <typename EncodeOut>
-void encode229(EncodeOut& out) {
+void encode232(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(65535, "LIMIT", "quote \" and back\\slash"));
 }
 // NACK
 template <typename EncodeOut>
-void encode230(EncodeOut& out) {
+void encode233(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(65535, "LIMIT", "tab\011newline\012return\015bell\007del\177"));
 }
 // NACK
 template <typename EncodeOut>
-void encode231(EncodeOut& out) {
+void encode234(EncodeOut& out) {
   Json0Encoder e(0);
   out.add(e, e.nack(0, "LIMIT", ""));
 }
 // NACK
 template <typename EncodeOut>
-void encode232(EncodeOut& out) {
+void encode235(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(0, "STOPPED", ""));
 }
 // NACK
 template <typename EncodeOut>
-void encode233(EncodeOut& out) {
+void encode236(EncodeOut& out) {
   Json0Encoder e(65535);
   out.add(e, e.nack(1, "STOPPED", ""));
 }
 // NACK
 template <typename EncodeOut>
-void encode234(EncodeOut& out) {
+void encode237(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(1, "UNSUPPORTED_VERSION", "quote \" and back\\slash"));
 }
 // NACK
 template <typename EncodeOut>
-void encode235(EncodeOut& out) {
+void encode238(EncodeOut& out) {
   Json0Encoder e(10828);
   out.add(e, e.nack(65535, "INVALID", ""));
 }
 // NACK
 template <typename EncodeOut>
-void encode236(EncodeOut& out) {
+void encode239(EncodeOut& out) {
   Json0Encoder e(65535);
   out.add(e, e.nack(38546, "CONFIG", "r"));
 }
 // NACK
 template <typename EncodeOut>
-void encode237(EncodeOut& out) {
+void encode240(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(14901, "STOPPED", "tab\011newline\012return\015bell\007del\177"));
 }
 // NACK
 template <typename EncodeOut>
-void encode238(EncodeOut& out) {
+void encode241(EncodeOut& out) {
   Json0Encoder e(1);
   out.add(e, e.nack(65535, "STOPPED", "lone \355\240\200 surrogate"));
 }
 // NACK
 template <typename EncodeOut>
-void encode239(EncodeOut& out) {
+void encode242(EncodeOut& out) {
   Json0Encoder e(65535);
   out.add(e, e.nack(0, "STOPPED", "lone \355\240\200 surrogate"));
 }
 // NACK
 template <typename EncodeOut>
-void encode240(EncodeOut& out) {
+void encode243(EncodeOut& out) {
   Json0Encoder e(0);
   out.add(e, e.nack(1, "LIMIT", "tab\011newline\012return\015bell\007del\177"));
-}
-// NACK
-template <typename EncodeOut>
-void encode241(EncodeOut& out) {
-  Json0Encoder e(54568);
-  out.add(e, e.nack(1, "UNSUPPORTED_VERSION", "iX4B"));
-}
-// NACK
-template <typename EncodeOut>
-void encode242(EncodeOut& out) {
-  Json0Encoder e(0);
-  out.add(e, e.nack(0, "STOPPED", "tab\011newline\012return\015bell\007del\177"));
-}
-// NACK
-template <typename EncodeOut>
-void encode243(EncodeOut& out) {
-  Json0Encoder e(65535);
-  out.add(e, e.nack(41714, "LIMIT", "caf\303\251 \342\202\254 \344\270\255"));
 }
 // STATUS
 template <typename EncodeOut>
 void encode244(EncodeOut& out) {
   Json0Encoder e(65535);
-  static const ChannelStatus chans1[] = {{true, "LIMIT", false}, {false, "FOLLOWING_ERROR", true}};
-  Status x{};
-  x.re = 12964;
-  x.state = DeviceState::Fault;
-  x.channels = chans1;
-  x.channel_count = 2;
-  x.uptime_ms = 354611880ULL;
-  x.has_vbus = true;
-  x.vbus = -0x1.9be3eaf6837f8p+2;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode245(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{true, "ENCODER", false}, {true, "LIMIT", true}, {true, nullptr, true}, {false, nullptr, false}, {false, "WATCHDOG", false}};
+  static const ChannelStatus chans1[] = {{false, nullptr, false}};
   Status x{};
   x.re = 1;
-  x.state = DeviceState::Enabled;
-  x.channels = chans1;
-  x.channel_count = 5;
-  x.uptime_ms = 94007102ULL;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode246(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{false, "UNDERVOLTAGE", false}, {true, "UNDERVOLTAGE", false}, {true, "FOLLOWING_ERROR", false}, {true, nullptr, false}, {false, "UNDERVOLTAGE", false}, {false, nullptr, true}, {false, "FOLLOWING_ERROR", true}, {false, "LIMIT", false}};
-  Status x{};
-  x.re = 0;
   x.state = DeviceState::Fault;
   x.channels = chans1;
-  x.channel_count = 8;
+  x.channel_count = 1;
   x.uptime_ms = 0ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
-void encode247(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{false, "UNDERVOLTAGE", false}, {true, "WATCHDOG", false}, {false, "FOLLOWING_ERROR", true}, {false, "LIMIT", true}, {false, nullptr, false}, {true, "FOLLOWING_ERROR", true}, {false, nullptr, true}};
+void encode245(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{false, nullptr, true}, {false, "DRIVER", false}, {false, "DRIVER", true}, {true, nullptr, false}, {true, "DRIVER", true}, {false, "FOLLOWING_ERROR", true}};
+  Status x{};
+  x.re = 0;
+  x.state = DeviceState::Fault;
+  x.channels = chans1;
+  x.channel_count = 6;
+  x.uptime_ms = 219658630ULL;
+  x.has_vbus = true;
+  x.vbus = 0x1.4f8b588e368f1p-17;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode246(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{false, nullptr, false}, {true, nullptr, true}, {false, nullptr, true}, {true, nullptr, false}};
   Status x{};
   x.re = 1;
-  x.state = DeviceState::Idle;
+  x.state = DeviceState::Fault;
   x.channels = chans1;
-  x.channel_count = 7;
+  x.channel_count = 4;
   x.uptime_ms = 18446744073709551615ULL;
-  x.has_vbus = true;
-  x.vbus = 0.0;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode247(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{false, "ENCODER", false}, {true, nullptr, false}};
+  Status x{};
+  x.re = 0;
+  x.state = DeviceState::Enabled;
+  x.channels = chans1;
+  x.channel_count = 2;
+  x.uptime_ms = 412480846ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode248(EncodeOut& out) {
-  Json0Encoder e(65535);
-  static const ChannelStatus chans1[] = {{true, "ESTOP", false}, {true, nullptr, true}, {true, nullptr, false}};
+  Json0Encoder e(0);
+  static const ChannelStatus chans1[] = {{false, "UNDERVOLTAGE", false}, {false, nullptr, true}, {false, "FOLLOWING_ERROR", true}, {false, "LIMIT", false}, {false, "CONFIG", true}, {false, "WATCHDOG", true}};
+  Status x{};
+  x.re = 0;
+  x.state = DeviceState::Idle;
+  x.channels = chans1;
+  x.channel_count = 6;
+  x.uptime_ms = 0ULL;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode249(EncodeOut& out) {
+  Json0Encoder e(1);
+  static const ChannelStatus chans1[] = {{true, "OVERCURRENT", true}, {true, "LIMIT", true}};
   Status x{};
   x.re = 1;
-  x.state = DeviceState::Enabled;
+  x.state = DeviceState::Idle;
   x.channels = chans1;
-  x.channel_count = 3;
+  x.channel_count = 2;
+  x.uptime_ms = 549933605ULL;
+  x.has_vbus = true;
+  x.vbus = 0x1.1c37937e08000p+53;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode250(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{true, nullptr, false}, {false, "FOLLOWING_ERROR", true}, {true, "ESTOP", false}, {true, nullptr, true}, {true, nullptr, false}};
+  Status x{};
+  x.re = 65535;
+  x.state = DeviceState::Idle;
+  x.channels = chans1;
+  x.channel_count = 5;
   x.uptime_ms = 0ULL;
   x.has_vbus = true;
   x.vbus = -0.0;
@@ -6197,107 +6221,89 @@ void encode248(EncodeOut& out) {
 }
 // STATUS
 template <typename EncodeOut>
-void encode249(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{true, nullptr, true}, {true, "ESTOP", true}, {true, nullptr, false}, {false, nullptr, false}};
+void encode251(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{true, nullptr, true}, {true, nullptr, true}, {true, "ESTOP", false}, {true, nullptr, false}};
   Status x{};
   x.re = 13091;
   x.state = DeviceState::Estop;
   x.channels = chans1;
   x.channel_count = 4;
-  x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = 0x1.647bac9877ff8p-23;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode250(EncodeOut& out) {
-  Json0Encoder e(1);
-  Status x{};
-  x.re = 57380;
-  x.state = DeviceState::Enabled;
-  x.channels = nullptr;
-  x.channel_count = 0;
-  x.uptime_ms = 0ULL;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode251(EncodeOut& out) {
-  Json0Encoder e(49151);
-  static const ChannelStatus chans1[] = {{true, nullptr, true}, {false, nullptr, false}, {false, "CONFIG", false}, {true, "OVERTEMP", true}, {false, nullptr, false}};
-  Status x{};
-  x.re = 1;
-  x.state = DeviceState::Idle;
-  x.channels = chans1;
-  x.channel_count = 5;
   x.uptime_ms = 18446744073709551615ULL;
+  x.has_vbus = true;
+  x.vbus = 0x1.a36e2eb1c432dp-14;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode252(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{true, nullptr, true}, {false, nullptr, false}, {false, "ESTOP", false}, {false, nullptr, false}};
+  Json0Encoder e(54890);
+  static const ChannelStatus chans1[] = {{true, "WATCHDOG", false}, {true, nullptr, true}, {false, "LIMIT", true}, {false, "WATCHDOG", false}, {true, nullptr, true}, {false, nullptr, false}, {false, nullptr, true}};
   Status x{};
-  x.re = 32632;
-  x.state = DeviceState::Fault;
+  x.re = 65535;
+  x.state = DeviceState::Enabled;
   x.channels = chans1;
-  x.channel_count = 4;
-  x.uptime_ms = 18446744073709551615ULL;
-  x.has_vbus = true;
-  x.vbus = 0x1.0000000000000p+43;
+  x.channel_count = 7;
+  x.uptime_ms = 219225320ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode253(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{false, "FOLLOWING_ERROR", true}};
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{true, nullptr, false}, {true, nullptr, false}, {true, nullptr, true}, {false, nullptr, false}};
   Status x{};
-  x.re = 65535;
-  x.state = DeviceState::Estop;
+  x.re = 0;
+  x.state = DeviceState::Fault;
   x.channels = chans1;
-  x.channel_count = 1;
-  x.uptime_ms = 289758564ULL;
-  x.has_vbus = true;
-  x.vbus = 0x1.769087bfabd64p-21;
+  x.channel_count = 4;
+  x.uptime_ms = 761552466ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode254(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{true, nullptr, true}, {true, nullptr, true}, {true, "CONFIG", false}};
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{true, "WATCHDOG", false}, {false, nullptr, true}, {true, nullptr, false}, {true, "LIMIT", true}, {true, nullptr, false}};
   Status x{};
   x.re = 65535;
   x.state = DeviceState::Idle;
   x.channels = chans1;
-  x.channel_count = 3;
-  x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = -0x1.067ce25d75deap-20;
+  x.channel_count = 5;
+  x.uptime_ms = 931641982ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode255(EncodeOut& out) {
-  Json0Encoder e(65535);
-  static const ChannelStatus chans1[] = {{true, "ENCODER", false}, {false, "OVERTEMP", false}, {false, nullptr, true}, {true, nullptr, false}};
+  Json0Encoder e(0);
+  static const ChannelStatus chans1[] = {{true, nullptr, true}, {true, "OVERCURRENT", true}, {false, nullptr, true}, {true, nullptr, true}, {true, nullptr, false}, {true, nullptr, false}};
   Status x{};
-  x.re = 0;
-  x.state = DeviceState::Enabled;
+  x.re = 1;
+  x.state = DeviceState::Idle;
   x.channels = chans1;
-  x.channel_count = 4;
-  x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = -0x1.eb84094ae41d2p+2;
+  x.channel_count = 6;
+  x.uptime_ms = 248819066ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode256(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{true, "ESTOP", true}};
+  Status x{};
+  x.re = 0;
+  x.state = DeviceState::Estop;
+  x.channels = chans1;
+  x.channel_count = 1;
+  x.uptime_ms = 0ULL;
+  x.has_vbus = true;
+  x.vbus = 0x1.0179ac12426c0p+3;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode257(EncodeOut& out) {
   Json0Encoder e(65535);
   static const ChannelStatus chans1[] = {{false, nullptr, true}, {false, nullptr, false}, {false, "UNDERVOLTAGE", false}, {false, nullptr, false}, {true, nullptr, true}, {false, "FOLLOWING_ERROR", true}, {false, nullptr, true}};
   Status x{};
@@ -6312,7 +6318,7 @@ void encode256(EncodeOut& out) {
 }
 // STATUS
 template <typename EncodeOut>
-void encode257(EncodeOut& out) {
+void encode258(EncodeOut& out) {
   Json0Encoder e(65535);
   static const ChannelStatus chans1[] = {{true, nullptr, true}};
   Status x{};
@@ -6325,7 +6331,7 @@ void encode257(EncodeOut& out) {
 }
 // STATUS
 template <typename EncodeOut>
-void encode258(EncodeOut& out) {
+void encode259(EncodeOut& out) {
   Json0Encoder e(1);
   static const ChannelStatus chans1[] = {{false, "ESTOP", false}, {false, "WATCHDOG", true}};
   Status x{};
@@ -6338,120 +6344,156 @@ void encode258(EncodeOut& out) {
 }
 // STATUS
 template <typename EncodeOut>
-void encode259(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{false, nullptr, true}, {true, nullptr, false}, {false, nullptr, false}, {true, nullptr, true}, {true, nullptr, false}, {true, nullptr, false}, {false, "FOLLOWING_ERROR", false}, {true, "CONFIG", false}};
+void encode260(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const ChannelStatus chans1[] = {{false, nullptr, true}, {true, nullptr, false}, {false, nullptr, false}, {false, nullptr, false}, {true, nullptr, true}, {true, "LIMIT", false}, {false, nullptr, true}, {false, nullptr, false}};
   Status x{};
   x.re = 65535;
   x.state = DeviceState::Fault;
   x.channels = chans1;
   x.channel_count = 8;
-  x.uptime_ms = 246712713ULL;
+  x.uptime_ms = 0ULL;
   x.has_vbus = true;
-  x.vbus = 0x1.4f8b588e368f1p-17;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode260(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{true, "LIMIT", false}};
-  Status x{};
-  x.re = 65535;
-  x.state = DeviceState::Idle;
-  x.channels = chans1;
-  x.channel_count = 1;
-  x.uptime_ms = 721105079ULL;
+  x.vbus = 0x1.2f99191ce2920p+1;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode261(EncodeOut& out) {
-  Json0Encoder e(48262);
-  static const ChannelStatus chans1[] = {{true, "CONFIG", false}, {true, nullptr, true}};
+  Json0Encoder e(0);
+  static const ChannelStatus chans1[] = {{false, nullptr, true}};
   Status x{};
-  x.re = 0;
-  x.state = DeviceState::Estop;
+  x.re = 65535;
+  x.state = DeviceState::Fault;
   x.channels = chans1;
-  x.channel_count = 2;
+  x.channel_count = 1;
   x.uptime_ms = 18446744073709551615ULL;
-  x.has_vbus = true;
-  x.vbus = 0x1.2252fc027fb34p+3;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode262(EncodeOut& out) {
   Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{true, "FOLLOWING_ERROR", false}, {false, "UNDERVOLTAGE", false}, {true, "FOLLOWING_ERROR", false}, {false, nullptr, true}, {false, "LIMIT", true}};
+  static const ChannelStatus chans1[] = {{false, "CONFIG", false}};
   Status x{};
-  x.re = 45605;
-  x.state = DeviceState::Idle;
+  x.re = 1;
+  x.state = DeviceState::Fault;
   x.channels = chans1;
-  x.channel_count = 5;
-  x.uptime_ms = 130128062ULL;
+  x.channel_count = 1;
+  x.uptime_ms = 0ULL;
   x.has_vbus = true;
-  x.vbus = 0x1.dd87c6327ed85p+0;
+  x.vbus = -0x1.2e738ba037ef0p+1;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode263(EncodeOut& out) {
   Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{false, nullptr, false}, {true, "LIMIT", true}, {false, "OVERTEMP", false}, {true, "FOLLOWING_ERROR", false}, {false, "FOLLOWING_ERROR", false}, {true, "CONFIG", true}};
+  static const ChannelStatus chans1[] = {{true, nullptr, true}, {false, "CONFIG", false}, {false, "OVERTEMP", true}};
   Status x{};
-  x.re = 65535;
+  x.re = 40057;
   x.state = DeviceState::Idle;
   x.channels = chans1;
-  x.channel_count = 6;
-  x.uptime_ms = 0ULL;
+  x.channel_count = 3;
+  x.uptime_ms = 18446744073709551615ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode264(EncodeOut& out) {
-  Json0Encoder e(40956);
-  static const ChannelStatus chans1[] = {{false, nullptr, true}, {false, "LIMIT", false}, {false, "ENCODER", true}, {true, "LIMIT", true}, {true, "ESTOP", true}, {false, "UNDERVOLTAGE", true}, {true, nullptr, true}};
+  Json0Encoder e(1);
+  static const ChannelStatus chans1[] = {{true, "LIMIT", true}, {false, "ENCODER", false}, {false, "OVERCURRENT", false}, {false, nullptr, false}};
   Status x{};
   x.re = 65535;
   x.state = DeviceState::Idle;
   x.channels = chans1;
-  x.channel_count = 7;
+  x.channel_count = 4;
   x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = -0x1.b5e35a6c0ab00p+742;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode265(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{false, "ESTOP", false}, {false, "UNDERVOLTAGE", true}, {true, nullptr, false}, {true, nullptr, true}, {true, nullptr, false}, {false, nullptr, false}, {true, "ENCODER", true}, {true, "OVERCURRENT", true}};
+  Json0Encoder e(26114);
+  static const ChannelStatus chans1[] = {{false, "FOLLOWING_ERROR", false}, {true, "OVERCURRENT", true}};
   Status x{};
-  x.re = 9527;
+  x.re = 1;
   x.state = DeviceState::Estop;
   x.channels = chans1;
-  x.channel_count = 8;
-  x.uptime_ms = 18446744073709551615ULL;
-  x.has_vbus = true;
-  x.vbus = -0x1.a666666666666p+1;
+  x.channel_count = 2;
+  x.uptime_ms = 0ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode266(EncodeOut& out) {
-  Json0Encoder e(39335);
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{false, nullptr, false}, {false, nullptr, true}, {true, nullptr, true}};
   Status x{};
   x.re = 0;
-  x.state = DeviceState::Fault;
-  x.channels = nullptr;
-  x.channel_count = 0;
-  x.uptime_ms = 18446744073709551615ULL;
+  x.state = DeviceState::Estop;
+  x.channels = chans1;
+  x.channel_count = 3;
+  x.uptime_ms = 0ULL;
+  x.has_vbus = true;
+  x.vbus = -0.0;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode267(EncodeOut& out) {
+  Json0Encoder e(0);
+  Status x{};
+  x.re = 1;
+  x.state = DeviceState::Fault;
+  x.channels = nullptr;
+  x.channel_count = 0;
+  x.uptime_ms = 322254192ULL;
+  x.has_vbus = true;
+  x.vbus = 0x1.a36e2eb1c432dp-14;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode268(EncodeOut& out) {
+  Json0Encoder e(57762);
+  Status x{};
+  x.re = 1;
+  x.state = DeviceState::Fault;
+  x.channels = nullptr;
+  x.channel_count = 0;
+  x.uptime_ms = 336512530ULL;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode269(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const ChannelStatus chans1[] = {{false, "UNDERVOLTAGE", true}, {true, nullptr, false}, {false, "LIMIT", true}, {false, "WATCHDOG", false}, {false, "ENCODER", true}, {true, "ENCODER", true}};
+  Status x{};
+  x.re = 65535;
+  x.state = DeviceState::Enabled;
+  x.channels = chans1;
+  x.channel_count = 6;
+  x.uptime_ms = 18446744073709551615ULL;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode270(EncodeOut& out) {
+  Json0Encoder e(39335);
+  static const ChannelStatus chans1[] = {{true, nullptr, true}};
+  Status x{};
+  x.re = 65535;
+  x.state = DeviceState::Enabled;
+  x.channels = chans1;
+  x.channel_count = 1;
+  x.uptime_ms = 18446744073709551615ULL;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
+void encode271(EncodeOut& out) {
   Json0Encoder e(14310);
   static const ChannelStatus chans1[] = {{false, nullptr, true}, {false, "UNDERVOLTAGE", false}, {true, nullptr, false}, {true, "ENCODER", true}, {false, "OVERTEMP", false}, {true, nullptr, true}};
   Status x{};
@@ -6466,384 +6508,177 @@ void encode267(EncodeOut& out) {
 }
 // STATUS
 template <typename EncodeOut>
-void encode268(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{true, "ESTOP", true}, {false, nullptr, false}, {false, "LIMIT", false}, {true, nullptr, true}, {false, nullptr, false}};
+void encode272(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const ChannelStatus chans1[] = {{true, "ESTOP", true}, {false, nullptr, false}, {false, "LIMIT", false}, {true, nullptr, true}, {false, nullptr, true}};
   Status x{};
   x.re = 0;
   x.state = DeviceState::Estop;
   x.channels = chans1;
   x.channel_count = 5;
-  x.uptime_ms = 18446744073709551615ULL;
-  x.has_vbus = true;
-  x.vbus = -0x1.f0d4fdf3b645ap+2;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode269(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{false, "CONFIG", false}, {true, "ENCODER", true}, {false, nullptr, true}, {true, "CONFIG", false}};
-  Status x{};
-  x.re = 36914;
-  x.state = DeviceState::Fault;
-  x.channels = chans1;
-  x.channel_count = 4;
-  x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = 0x1.4f8b588e368f1p-17;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode270(EncodeOut& out) {
-  Json0Encoder e(44255);
-  static const ChannelStatus chans1[] = {{false, "ENCODER", true}, {false, nullptr, true}, {true, nullptr, true}, {true, "UNDERVOLTAGE", true}};
-  Status x{};
-  x.re = 1;
-  x.state = DeviceState::Fault;
-  x.channels = chans1;
-  x.channel_count = 4;
-  x.uptime_ms = 18446744073709551615ULL;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode271(EncodeOut& out) {
-  Json0Encoder e(27789);
-  static const ChannelStatus chans1[] = {{false, nullptr, false}};
-  Status x{};
-  x.re = 0;
-  x.state = DeviceState::Enabled;
-  x.channels = chans1;
-  x.channel_count = 1;
-  x.uptime_ms = 287403023ULL;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode272(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{false, nullptr, false}, {false, "OVERCURRENT", true}};
-  Status x{};
-  x.re = 0;
-  x.state = DeviceState::Enabled;
-  x.channels = chans1;
-  x.channel_count = 2;
-  x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = 0x1.1f76a7f2d7e80p+3;
+  x.uptime_ms = 704734710ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode273(EncodeOut& out) {
-  Json0Encoder e(58913);
-  static const ChannelStatus chans1[] = {{true, "ESTOP", false}, {true, nullptr, true}, {false, nullptr, false}, {false, nullptr, false}, {true, "CONFIG", true}, {true, nullptr, false}, {false, nullptr, false}, {false, "OVERTEMP", false}};
+  Json0Encoder e(1);
+  static const ChannelStatus chans1[] = {{true, "OVERTEMP", true}, {false, "LIMIT", false}, {true, "OVERTEMP", false}, {false, "OVERCURRENT", true}};
   Status x{};
-  x.re = 13047;
-  x.state = DeviceState::Estop;
+  x.re = 24464;
+  x.state = DeviceState::Idle;
   x.channels = chans1;
-  x.channel_count = 8;
-  x.uptime_ms = 0ULL;
+  x.channel_count = 4;
+  x.uptime_ms = 18446744073709551615ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode274(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{false, nullptr, false}, {false, "ENCODER", true}};
+  Json0Encoder e(37456);
+  static const ChannelStatus chans1[] = {{true, nullptr, true}, {true, "LIMIT", false}};
   Status x{};
-  x.re = 65535;
-  x.state = DeviceState::Idle;
+  x.re = 0;
+  x.state = DeviceState::Fault;
   x.channels = chans1;
   x.channel_count = 2;
-  x.uptime_ms = 0ULL;
+  x.uptime_ms = 198044680ULL;
   x.has_vbus = true;
-  x.vbus = 0.0;
+  x.vbus = 0x1.0000000000000p-292;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode275(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{false, nullptr, true}, {false, nullptr, true}, {true, "ESTOP", true}, {false, "WATCHDOG", false}, {false, "ENCODER", false}, {true, nullptr, false}, {true, nullptr, false}};
+  Json0Encoder e(1);
+  static const ChannelStatus chans1[] = {{false, nullptr, false}, {true, "LIMIT", false}, {false, nullptr, false}, {true, "ESTOP", true}, {true, nullptr, false}, {true, nullptr, false}};
   Status x{};
-  x.re = 0;
-  x.state = DeviceState::Idle;
+  x.re = 52405;
+  x.state = DeviceState::Enabled;
   x.channels = chans1;
-  x.channel_count = 7;
-  x.uptime_ms = 629072940ULL;
+  x.channel_count = 6;
+  x.uptime_ms = 513690628ULL;
   x.has_vbus = true;
-  x.vbus = -0x1.41ac57febaf07p-850;
+  x.vbus = 0x1.0000000000000p-1;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode276(EncodeOut& out) {
   Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{false, "WATCHDOG", false}, {false, "OVERCURRENT", false}, {false, nullptr, true}, {true, "ENCODER", true}, {true, "WATCHDOG", false}, {false, nullptr, false}};
+  static const ChannelStatus chans1[] = {{true, "WATCHDOG", false}, {false, nullptr, true}, {true, nullptr, true}};
   Status x{};
   x.re = 0;
   x.state = DeviceState::Estop;
   x.channels = chans1;
-  x.channel_count = 6;
-  x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = -0x1.e79914dcfd1ddp-474;
+  x.channel_count = 3;
+  x.uptime_ms = 18446744073709551615ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode277(EncodeOut& out) {
   Json0Encoder e(65535);
-  static const ChannelStatus chans1[] = {{true, nullptr, true}, {true, nullptr, false}, {false, nullptr, true}};
+  static const ChannelStatus chans1[] = {{false, "ESTOP", true}, {true, nullptr, false}};
   Status x{};
-  x.re = 65535;
-  x.state = DeviceState::Idle;
+  x.re = 1;
+  x.state = DeviceState::Estop;
   x.channels = chans1;
-  x.channel_count = 3;
-  x.uptime_ms = 0ULL;
+  x.channel_count = 2;
+  x.uptime_ms = 18446744073709551615ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode278(EncodeOut& out) {
-  Json0Encoder e(0);
+  Json0Encoder e(1);
+  static const ChannelStatus chans1[] = {{false, "ESTOP", true}, {false, nullptr, true}, {true, "FOLLOWING_ERROR", true}, {false, nullptr, false}, {true, nullptr, true}, {false, "FOLLOWING_ERROR", true}};
   Status x{};
   x.re = 65535;
-  x.state = DeviceState::Estop;
-  x.channels = nullptr;
-  x.channel_count = 0;
-  x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = 0x1.0000000000000p+0;
-  out.add(e, e.status(x));
-}
-// STATUS
-template <typename EncodeOut>
-void encode279(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{false, "LIMIT", false}, {false, nullptr, true}, {false, "OVERCURRENT", false}, {false, nullptr, false}, {true, nullptr, true}, {false, nullptr, false}, {true, nullptr, true}};
-  Status x{};
-  x.re = 15964;
-  x.state = DeviceState::Enabled;
+  x.state = DeviceState::Fault;
   x.channels = chans1;
-  x.channel_count = 7;
-  x.uptime_ms = 659978678ULL;
+  x.channel_count = 6;
+  x.uptime_ms = 0ULL;
   x.has_vbus = true;
   x.vbus = 0x1.b69b4ba630f35p+56;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
+void encode279(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const ChannelStatus chans1[] = {{true, "CONFIG", true}, {false, "UNDERVOLTAGE", true}, {true, nullptr, false}, {false, nullptr, false}, {false, "DRIVER", true}, {false, "OVERCURRENT", false}};
+  Status x{};
+  x.re = 65535;
+  x.state = DeviceState::Estop;
+  x.channels = chans1;
+  x.channel_count = 6;
+  x.uptime_ms = 18446744073709551615ULL;
+  out.add(e, e.status(x));
+}
+// STATUS
+template <typename EncodeOut>
 void encode280(EncodeOut& out) {
   Json0Encoder e(0);
-  static const ChannelStatus chans1[] = {{true, "OVERTEMP", true}, {true, "WATCHDOG", false}, {true, "ENCODER", true}, {false, "ESTOP", true}, {true, nullptr, false}, {false, nullptr, true}, {true, nullptr, true}};
+  static const ChannelStatus chans1[] = {{false, nullptr, true}, {true, "ENCODER", true}, {true, nullptr, true}, {false, "DRIVER", false}, {false, "WATCHDOG", false}, {false, nullptr, false}};
   Status x{};
-  x.re = 36939;
-  x.state = DeviceState::Enabled;
+  x.re = 65535;
+  x.state = DeviceState::Idle;
   x.channels = chans1;
-  x.channel_count = 7;
-  x.uptime_ms = 349340650ULL;
+  x.channel_count = 6;
+  x.uptime_ms = 513260687ULL;
+  x.has_vbus = true;
+  x.vbus = 0x1.a36e2eb1c432dp-14;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode281(EncodeOut& out) {
-  Json0Encoder e(28002);
-  static const ChannelStatus chans1[] = {{true, "LIMIT", false}, {false, "CONFIG", false}, {true, nullptr, false}, {true, nullptr, false}, {true, nullptr, true}, {false, "OVERCURRENT", false}, {true, nullptr, false}};
+  Json0Encoder e(0);
+  static const ChannelStatus chans1[] = {{false, nullptr, false}, {false, nullptr, false}, {false, "ENCODER", false}, {false, nullptr, true}, {false, nullptr, true}, {true, "ESTOP", true}};
   Status x{};
-  x.re = 58197;
-  x.state = DeviceState::Fault;
+  x.re = 65535;
+  x.state = DeviceState::Enabled;
   x.channels = chans1;
-  x.channel_count = 7;
-  x.uptime_ms = 186055212ULL;
-  x.has_vbus = true;
-  x.vbus = -0x1.0000000000000p+50;
+  x.channel_count = 6;
+  x.uptime_ms = 0ULL;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode282(EncodeOut& out) {
-  Json0Encoder e(65535);
-  static const ChannelStatus chans1[] = {{false, "LIMIT", false}, {true, "UNDERVOLTAGE", true}, {false, nullptr, true}};
+  Json0Encoder e(1);
+  static const ChannelStatus chans1[] = {{true, nullptr, true}};
   Status x{};
-  x.re = 2645;
+  x.re = 1;
   x.state = DeviceState::Estop;
   x.channels = chans1;
-  x.channel_count = 3;
+  x.channel_count = 1;
   x.uptime_ms = 0ULL;
-  x.has_vbus = true;
-  x.vbus = 0x1.4f8b588e368f1p-17;
   out.add(e, e.status(x));
 }
 // STATUS
 template <typename EncodeOut>
 void encode283(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const ChannelStatus chans1[] = {{false, nullptr, false}, {true, nullptr, true}, {true, nullptr, true}, {false, nullptr, true}, {true, "LIMIT", true}, {true, nullptr, false}, {true, "LIMIT", true}};
+  Json0Encoder e(36939);
+  static const ChannelStatus chans1[] = {{false, "DRIVER", false}, {false, "FOLLOWING_ERROR", false}};
   Status x{};
-  x.re = 32772;
-  x.state = DeviceState::Fault;
+  x.re = 65535;
+  x.state = DeviceState::Estop;
   x.channels = chans1;
-  x.channel_count = 7;
+  x.channel_count = 2;
   x.uptime_ms = 0ULL;
   x.has_vbus = true;
-  x.vbus = -0x1.e0dddd78fc10cp+2;
+  x.vbus = 0x1.f8eaf251c193bp+1;
   out.add(e, e.status(x));
 }
 // TELEMETRY
 template <typename EncodeOut>
 void encode284(EncodeOut& out) {
-  Json0Encoder e(44294);
-  static const double vals1[] = {0x1.4ebd11f324582p-21, 0x1.4bdc66e0e52c8p-21, 0x1.1c37937e08000p+53, 0x1.0000000000000p+882, 0x1.4f8b588e368f1p-17, -0x1.0000000000000p+930, 0x1.b69b4ba630f35p+56, 0x1.1c37937e08000p+53, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+0, -0x1.f74f50a02b841p+1, -0x1.4fd9dc7109f44p-22, 0x1.84849482c4adcp-968, 0x1.0000000000000p+0, 0x1.1c37937e08000p+53, 0x1.1c37937e08000p+53, 0x1.e5bfea1f8fc14p+1, -0x1.d8a65cea4d946p+2, 0.0, 0x1.0000000000000p+0, -0x1.0000000000000p+852};
-  Telemetry x{};
-  x.t_us = 999707787217ULL;
-  x.values = vals1;
-  x.rows = 7;
-  x.cols = 3;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode285(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const double vals1[] = {0x1.a36e2eb1c432dp-14, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p-897, 0x1.0000000000000p+0};
-  Telemetry x{};
-  x.t_us = 759235710932ULL;
-  x.values = vals1;
-  x.rows = 4;
-  x.cols = 1;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode286(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const double vals1[] = {0.0, 0x1.0000000000000p-38, 0x1.0ef651ad3f6a2p+3, 0x1.61efbee8c94c0p-22, 0x1.1c37937e08000p+53, 0x1.0000000000000p+0, -0.0, 0x1.0000000000000p+0, 0.0, 0x1.a36e2eb1c432dp-14, 0x1.5ec6b0add253cp+386, 0x1.a36e2eb1c432dp-14, 0x1.1c37937e08000p+53, 0x1.0000000000000p-546, -0x1.28f90189cf58cp-22, 0x1.0000000000000p+0, -0x1.599999999999ap+1, 0x1.a36e2eb1c432dp-14, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p+807};
-  Telemetry x{};
-  x.t_us = 759604563802ULL;
-  x.values = vals1;
-  x.rows = 4;
-  x.cols = 5;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode287(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const double vals1[] = {-0x1.0000000000000p-576, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+0, -0x1.8000000000000p+1, 0x1.0000000000000p+0, -0x1.08ba3a96147e8p+2, 0x1.0000000000000p+0, -0x1.5b25bfa5251f4p+682, -0x1.0000000000000p+398, 0x1.a36e2eb1c432dp-14};
-  Telemetry x{};
-  x.t_us = 1041873034034ULL;
-  x.values = vals1;
-  x.rows = 2;
-  x.cols = 5;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode288(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const double vals1[] = {0x1.4f8b588e368f1p-17, 0x1.1c37937e08000p+53};
-  Telemetry x{};
-  x.t_us = 198684708586ULL;
-  x.values = vals1;
-  x.rows = 1;
-  x.cols = 2;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode289(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const double vals1[] = {0x1.b69b4ba630f35p+56, 0x1.b69b4ba630f35p+56, -0.0, 0x1.e2b8e5857f2c0p-23, -0.0, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+0, 0x1.0000000000000p+0};
-  Telemetry x{};
-  x.t_us = 422752322793ULL;
-  x.values = vals1;
-  x.rows = 4;
-  x.cols = 2;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode290(EncodeOut& out) {
   Json0Encoder e(65535);
-  static const double vals1[] = {0x1.5e5ef8d29990dp+304, -0.0, 0x1.0000000000000p+0, 0x1.b69b4ba630f35p+56};
+  static const double vals1[] = {0x1.4f8b588e368f1p-17, 0x1.0000000000000p+602, 0x1.a36e2eb1c432dp-14, 0x1.c0c9ac545aeecp+2};
   Telemetry x{};
-  x.t_us = 701347667627ULL;
-  x.values = vals1;
-  x.rows = 2;
-  x.cols = 2;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode291(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const double vals1[] = {0x1.b69b4ba630f35p+56, 0x1.a36e2eb1c432dp-14, -0.0, -0x1.b80770a4d4712p+246, -0.0, 0.0, 0x1.b69b4ba630f35p+56, -0x1.053f7ced91687p+1, -0x1.0000000000000p-557, -0x1.0f1e18d491b25p+410, 0.0, -0x1.2000000000000p+3};
-  Telemetry x{};
-  x.t_us = 121621951562ULL;
-  x.values = vals1;
-  x.rows = 6;
-  x.cols = 2;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode292(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const double vals1[] = {-0.0, 0x1.8d6792e956980p-3, 0x1.b69b4ba630f35p+56, 0x1.f333333333333p+0, -0x1.0000000000000p-961, 0x1.fe48a0f120b90p-22, -0x1.a043f148651d6p-21, 0x1.a36e2eb1c432dp-14, 0x1.bb7b6ffae06bep+652, -0x1.ad4b412a8c10cp-706, 0x1.1e027525460aap+3, -0x1.d9d0548c677e8p-21, -0x1.123cf49568de1p+3, 0x1.10e48e8a71de7p+3, 0x1.1c37937e08000p+53};
-  Telemetry x{};
-  x.t_us = 978959494227ULL;
-  x.values = vals1;
-  x.rows = 3;
-  x.cols = 5;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode293(EncodeOut& out) {
-  Json0Encoder e(0);
-  static const double vals1[] = {-0x1.4aa43d3013779p-150, 0.0, -0.0, -0.0, -0x1.0000000000000p-410, -0x1.0000000000000p-678};
-  Telemetry x{};
-  x.t_us = 965624299775ULL;
-  x.values = vals1;
-  x.rows = 2;
-  x.cols = 3;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode294(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const double vals1[] = {0x1.1c37937e08000p+53, 0x1.d3148223bb438p+2, 0x1.0000000000000p+529, 0x1.7333333333333p+2, 0x1.1c37937e08000p+53, 0x1.03f6baafa4b2fp-20, 0.0, 0x1.23b4b72c5197ap+3, -0x1.fe85f2a5e7de9p-21, 0x1.0000000000000p+0, -0x1.31bbeb5aef2c8p-24, -0.0, -0.0, -0.0, 0x1.b69b4ba630f35p+56, -0x1.c0ba57d2fc399p-21, -0x1.0000000000000p+975, -0x1.0000000000000p+619, 0x1.0000000000000p+313, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p-562};
-  Telemetry x{};
-  x.t_us = 531486050747ULL;
-  x.values = vals1;
-  x.rows = 7;
-  x.cols = 3;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode295(EncodeOut& out) {
-  Json0Encoder e(1);
-  static const double vals1[] = {0x1.4cccccccccccdp+1, -0x1.1cb9fbbda926ep+945, 0x1.0000000000000p+0, 0x1.4f8b588e368f1p-17, 0x1.749e1259d85a5p-945, -0x1.0000000000000p-746, -0.0, -0x1.3caaf0c6739aap+3, -0.0, 0x1.ccc3ac929aa1dp+2, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p+0};
-  Telemetry x{};
-  x.t_us = 757069480297ULL;
-  x.values = vals1;
-  x.rows = 6;
-  x.cols = 2;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode296(EncodeOut& out) {
-  Json0Encoder e(21554);
-  static const double vals1[] = {-0x1.15bf710525c95p-648, -0x1.3497d75ddea05p+3, 0x1.a36e2eb1c432dp-14, 0x1.38167fecfb120p+3};
-  Telemetry x{};
-  x.t_us = 322916534161ULL;
+  x.t_us = 350213282689ULL;
   x.values = vals1;
   x.rows = 1;
   x.cols = 4;
@@ -6851,7 +6686,175 @@ void encode296(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
+void encode285(EncodeOut& out) {
+  Json0Encoder e(12111);
+  static const double vals1[] = {0x1.1c37937e08000p+53, 0x1.b69b4ba630f35p+56, 0x1.0769331a7207bp-20, -0x1.e1e74299d883cp+2, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p-34, 0x1.0bf0007e8aedep+2, -0x1.757b729e64c78p+0, -0.0, 0x1.1c37937e08000p+53, 0x1.86bbdcf4147b0p-23, 0x1.0000000000000p+0, -0x1.0000000000000p+967, 0x1.a36e2eb1c432dp-14};
+  Telemetry x{};
+  x.t_us = 620383714802ULL;
+  x.values = vals1;
+  x.rows = 7;
+  x.cols = 2;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode286(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const double vals1[] = {0.0, -0x1.0000000000000p-120, 0x1.4f8b588e368f1p-17};
+  Telemetry x{};
+  x.t_us = 664634409453ULL;
+  x.values = vals1;
+  x.rows = 1;
+  x.cols = 3;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode287(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const double vals1[] = {-0x1.ad530f41ea463p-21, 0x1.1c37937e08000p+53, 0x1.0000000000000p+882, 0x1.4f8b588e368f1p-17, -0x1.0000000000000p+930, 0x1.b69b4ba630f35p+56, 0x1.1c37937e08000p+53, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+0, -0x1.f74f50a02b841p+1, -0x1.4fd9dc7109f44p-22, 0x1.84849482c4adcp-968, 0x1.0000000000000p+0, 0x1.1c37937e08000p+53, 0x1.1c37937e08000p+53, 0x1.e5bfea1f8fc14p+1, -0x1.d8a65cea4d946p+2, 0.0};
+  Telemetry x{};
+  x.t_us = 666538729990ULL;
+  x.values = vals1;
+  x.rows = 6;
+  x.cols = 3;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode288(EncodeOut& out) {
+  Json0Encoder e(63992);
+  static const double vals1[] = {0x1.0cc3b1484f200p-2, 0x1.b69b4ba630f35p+56, -0x1.0000000000000p-594, 0x1.b69b4ba630f35p+56, 0.0, 0x1.40eb91b3f20a7p+1, 0x1.4f8b588e368f1p-17, 0.0};
+  Telemetry x{};
+  x.t_us = 259198136766ULL;
+  x.values = vals1;
+  x.rows = 2;
+  x.cols = 4;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode289(EncodeOut& out) {
+  Json0Encoder e(19031);
+  static const double vals1[] = {0x1.0ef651ad3f6a2p+3, 0x1.61efbee8c94c0p-22, 0x1.1c37937e08000p+53, 0x1.0000000000000p+0};
+  Telemetry x{};
+  x.t_us = 602382592919ULL;
+  x.values = vals1;
+  x.rows = 4;
+  x.cols = 1;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode290(EncodeOut& out) {
+  Json0Encoder e(1);
+  static const double vals1[] = {0x1.0000000000000p+0, 0.0, 0x1.a36e2eb1c432dp-14};
+  Telemetry x{};
+  x.t_us = 611689010948ULL;
+  x.values = vals1;
+  x.rows = 1;
+  x.cols = 3;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode291(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const double vals1[] = {-0.0, 0x1.1c37937e08000p+53, 0x1.0000000000000p-546, -0x1.28f90189cf58cp-22, 0x1.0000000000000p+0, -0x1.599999999999ap+1, 0x1.a36e2eb1c432dp-14, 0x1.b69b4ba630f35p+56};
+  Telemetry x{};
+  x.t_us = 1020464188665ULL;
+  x.values = vals1;
+  x.rows = 2;
+  x.cols = 4;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode292(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const double vals1[] = {0x1.1c37937e08000p+53, -0x1.3af9022e532afp+3};
+  Telemetry x{};
+  x.t_us = 1012690908220ULL;
+  x.values = vals1;
+  x.rows = 1;
+  x.cols = 2;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode293(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const double vals1[] = {0.0, -0x1.75b08e6960f2cp+944, -0x1.0000000000000p+126, 0x1.0000000000000p+0, 0.0, 0x1.0dc28f5c28f5cp+3, 0x1.4f8b588e368f1p-17, 0x1.d0aa64c2f837bp+1, -0x1.f47ae147ae148p+2, 0x1.1c37937e08000p+53, 0x1.1b22d3dfd013fp+979, 0x1.b69b4ba630f35p+56, 0x1.b69b4ba630f35p+56, -0.0, 0x1.e2b8e5857f2c0p-23, -0.0, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+0, 0x1.0000000000000p+0, -0x1.0000000000000p+233, 0x1.0000000000000p-519};
+  Telemetry x{};
+  x.t_us = 145821819523ULL;
+  x.values = vals1;
+  x.rows = 7;
+  x.cols = 3;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode294(EncodeOut& out) {
+  Json0Encoder e(1);
+  static const double vals1[] = {0x1.0000000000000p+0, 0x1.b69b4ba630f35p+56, -0x1.884ee59ce1e54p-22, 0x1.a36e2eb1c432dp-14, -0x1.cf670c294e153p-803, 0x1.4f8b588e368f1p-17, -0x1.ce42369069798p+670, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p+0, 0.0, 0x1.0000000000000p+0, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+309, 0x1.1c37937e08000p+53, -0x1.f142be8ad96b8p-864, 0x1.a36e2eb1c432dp-14, 0x1.4f8b588e368f1p-17, 0x1.2666666666666p+3, 0x1.1c37937e08000p+53, -0x1.0000000000000p+569};
+  Telemetry x{};
+  x.t_us = 723827780195ULL;
+  x.values = vals1;
+  x.rows = 4;
+  x.cols = 5;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode295(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const double vals1[] = {0x0.0000002000000p-1022, 0x1.0000000000000p+0, 0x1.a36e2eb1c432dp-14, 0x1.bb7b6ffae06bep+652};
+  Telemetry x{};
+  x.t_us = 1077748828222ULL;
+  x.values = vals1;
+  x.rows = 2;
+  x.cols = 2;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode296(EncodeOut& out) {
+  Json0Encoder e(65535);
+  static const double vals1[] = {0x1.b69b4ba630f35p+56, -0x1.343bc5944bddbp+3, 0x1.29fbe76c8b439p-1, 0x1.0000000000000p+0, 0x1.4cccccccccccdp-1, 0x1.1c37937e08000p+53, 0x1.1c37937e08000p+53, 0x1.b69b4ba630f35p+56, -0x1.5d81841f6ddf2p-21, -0.0, -0x1.2979cd73e4dbcp-21, -0x1.0000000000000p+253, -0x1.9402de6a5a952p+2, 0x1.0000000000000p+614, 0x1.1c37937e08000p+53};
+  Telemetry x{};
+  x.t_us = 163318484731ULL;
+  x.values = vals1;
+  x.rows = 3;
+  x.cols = 5;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
 void encode297(EncodeOut& out) {
+  Json0Encoder e(0);
+  static const double vals1[] = {0x1.0000000000000p+529, 0x1.7333333333333p+2, 0x1.1c37937e08000p+53, 0x1.03f6baafa4b2fp-20, 0.0, 0x1.23b4b72c5197ap+3, -0x1.fe85f2a5e7de9p-21, 0x1.0000000000000p+0, -0x1.31bbeb5aef2c8p-24, -0.0, -0.0, -0.0, 0x1.b69b4ba630f35p+56, -0x1.c0ba57d2fc399p-21, -0x1.0000000000000p+975, -0x1.0000000000000p+619, 0x1.0000000000000p+313, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p-562, 0x1.0000000000000p+0, -0x1.0000000000000p-182, -0x1.1cb9fbbda926ep+945, 0x1.0000000000000p+0, 0x1.4f8b588e368f1p-17, 0x1.749e1259d85a5p-945, -0x1.0000000000000p-746, -0.0, -0x1.3caaf0c6739aap+3, -0.0, 0x1.ccc3ac929aa1dp+2};
+  Telemetry x{};
+  x.t_us = 491225982236ULL;
+  x.values = vals1;
+  x.rows = 6;
+  x.cols = 5;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode298(EncodeOut& out) {
+  Json0Encoder e(21554);
+  static const double vals1[] = {0x1.0000000000000p+0, 0x1.0000000000000p+0, -0.0, -0x1.02dddebbc69acp-20, 0x1.5e29c90b3fe67p+710, 0x1.9c03e0fcc2650p-1};
+  Telemetry x{};
+  x.t_us = 917720078057ULL;
+  x.values = vals1;
+  x.rows = 3;
+  x.cols = 2;
+  out.add(e, e.telemetry(x));
+}
+// TELEMETRY
+template <typename EncodeOut>
+void encode299(EncodeOut& out) {
   Json0Encoder e(48988);
   static const double vals1[] = {0x1.0000000000000p+25, 0x1.1fe827f5c6a2bp+441, -0.0, 0x1.f903846290df2p-21, 0x1.0e91df860f11cp-22, 0x1.651dc0531b4a6p+2, 0x1.1c37937e08000p+53, -0x1.5224dd2f1a9fcp+2};
   Telemetry x{};
@@ -6863,7 +6866,7 @@ void encode297(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode298(EncodeOut& out) {
+void encode300(EncodeOut& out) {
   Json0Encoder e(1);
   static const double vals1[] = {0x1.0000000000000p+0, 0x1.1ff7ffd959c7dp+674, 0x1.6a510bce67318p+2, 0x1.0000000000000p+0, -0x1.0000000000000p-155, -0x1.06238da3c2118p+1, 0x1.4f8b588e368f1p-17, -0x1.d09bd65d6988dp+2, -0.0, -0x1.5923cea1d327ap+2, 0x1.0000000000000p+0, -0.0};
   Telemetry x{};
@@ -6875,7 +6878,7 @@ void encode298(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode299(EncodeOut& out) {
+void encode301(EncodeOut& out) {
   Json0Encoder e(1);
   static const double vals1[] = {0.0, -0x1.afa689cd9dd00p-21, -0x1.66bee984b35ecp-464, -0.0};
   Telemetry x{};
@@ -6887,7 +6890,7 @@ void encode299(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode300(EncodeOut& out) {
+void encode302(EncodeOut& out) {
   Json0Encoder e(60766);
   static const double vals1[] = {0x1.575e74299d884p+2, 0x1.1c37937e08000p+53, 0x1.a4c75ce0f13c0p+2, -0x1.a627672655594p-21, 0x1.0000000000000p+774};
   Telemetry x{};
@@ -6899,7 +6902,7 @@ void encode300(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode301(EncodeOut& out) {
+void encode303(EncodeOut& out) {
   Json0Encoder e(1);
   static const double vals1[] = {-0x1.c978d4fdf3b64p+1, 0x1.0000000000000p+0};
   Telemetry x{};
@@ -6911,7 +6914,7 @@ void encode301(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode302(EncodeOut& out) {
+void encode304(EncodeOut& out) {
   Json0Encoder e(0);
   static const double vals1[] = {0x1.1c37937e08000p+53, -0x1.30292817763e5p+3, -0.0, 0x1.0000000000000p+928, -0x1.f6df4e05e010cp-21, 0x1.b69b4ba630f35p+56};
   Telemetry x{};
@@ -6923,7 +6926,7 @@ void encode302(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode303(EncodeOut& out) {
+void encode305(EncodeOut& out) {
   Json0Encoder e(0);
   static const double vals1[] = {0.0, 0x1.4f8b588e368f1p-17, 0x1.0000000000000p+0, -0x1.99859b779a0ffp-21, 0x1.b69b4ba630f35p+56, 0x1.70bd4e9395b60p-24, -0x1.a247c30d306a3p+2, 0x1.9f6a0d1fbb6d0p+1, 0.0, 0x1.b69b4ba630f35p+56, -0x1.0000000000000p-325, 0x1.0000000000000p+1019, -0.0, 0x1.1c37937e08000p+53, 0x1.66e3a73b44252p-21, -0x1.0000000000000p+709, -0x1.1352e53bc3bd6p+3, 0x1.83a0626b3d260p+2};
   Telemetry x{};
@@ -6935,7 +6938,7 @@ void encode303(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode304(EncodeOut& out) {
+void encode306(EncodeOut& out) {
   Json0Encoder e(65535);
   static const double vals1[] = {0x1.1c37937e08000p+53, 0x1.39d44beaf844cp-22, 0x1.1387fdefe2440p-1, 0x1.fe3d1cd339d38p+2, 0x1.b69b4ba630f35p+56};
   Telemetry x{};
@@ -6947,7 +6950,7 @@ void encode304(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode305(EncodeOut& out) {
+void encode307(EncodeOut& out) {
   Json0Encoder e(0);
   static const double vals1[] = {-0x1.0000000000000p+311, -0x1.3f897a74c4720p-25, 0x1.587dcdadb1ef1p-740, -0x1.7266a33b20516p+2, 0x1.0000000000000p+0, 0x1.b69b4ba630f35p+56, -0x1.7ab50dd2f5ae0p-1, -0x1.493f3970e0e08p-21, -0x1.0000000000000p+76, 0x1.0a3d70a3d70a4p+2, -0x1.f056a3f2ebefcp+2, 0x1.4f8b588e368f1p-17, -0x1.0000000000000p-699, -0x1.c930fcec3141ap-21, -0x1.1e559afe0eca6p+549, 0x1.0000000000000p+0, 0x1.1c37937e08000p+53, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p+0, -0x1.8000000000000p+1};
   Telemetry x{};
@@ -6959,7 +6962,7 @@ void encode305(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode306(EncodeOut& out) {
+void encode308(EncodeOut& out) {
   Json0Encoder e(0);
   static const double vals1[] = {0x1.0000000000000p-613, 0x1.1c37937e08000p+53};
   Telemetry x{};
@@ -6971,7 +6974,7 @@ void encode306(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode307(EncodeOut& out) {
+void encode309(EncodeOut& out) {
   Json0Encoder e(0);
   static const double vals1[] = {0x1.0000000000000p+0, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p+875, -0x1.0000000000000p-363, -0x1.db11a5e7d7587p+590, 0x1.0000000000000p+0, 0x1.0000000000000p+787, -0.0, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p+400, 0x1.c6dafc22b8f1cp-22, 0x1.b69b4ba630f35p+56, -0x1.c6b851eb851ecp+2, -0x1.0000000000000p+904, -0x1.b1a2249bee052p+152, -0.0, 0x1.612fb56f86ae0p-2, 0.0, -0.0, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p+63, 0x1.0000000000000p+0, 0x1.0000000000000p+0, -0.0, -0x1.0000000000000p+743, -0x1.9692b90a2bbe9p-343, -0x1.2c87eeb6b7d7ap-21, 0x1.4f8b588e368f1p-17, 0x1.b69b4ba630f35p+56, 0x1.aefdc01a77612p+930};
   Telemetry x{};
@@ -6983,7 +6986,7 @@ void encode307(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode308(EncodeOut& out) {
+void encode310(EncodeOut& out) {
   Json0Encoder e(38603);
   static const double vals1[] = {-0x1.799999999999ap+2, 0x1.b69b4ba630f35p+56, 0x1.06432ca57a787p+3, 0x1.b69b4ba630f35p+56, 0x1.4f8b588e368f1p-17, 0x1.0000000000000p+0, 0x1.f95421c044285p+1, 0x1.0000000000000p+0, 0x1.0000000000000p-552, 0x1.a36e2eb1c432dp-14, -0.0, 0x1.5b631bdb74978p-23, 0x1.1259f147f61f5p-964, 0x1.b69b4ba630f35p+56, 0x1.429930be0ded3p+2, 0x1.a36e2eb1c432dp-14, -0.0, 0x1.0533d74b3a4e7p-485, 0x1.e0716a2f1a4c2p-563, 0x1.0cccccccccccdp+3, 0x1.1c37937e08000p+53, -0.0, 0x1.f2d77318fc505p+2, 0x1.b69b4ba630f35p+56, 0x1.454eadb076e6cp+2, 0x1.1c37937e08000p+53, 0x1.b69b4ba630f35p+56, 0x1.a36e2eb1c432dp-14, 0x1.b69b4ba630f35p+56, -0x1.0000000000000p+98};
   Telemetry x{};
@@ -6995,7 +6998,7 @@ void encode308(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode309(EncodeOut& out) {
+void encode311(EncodeOut& out) {
   Json0Encoder e(65535);
   static const double vals1[] = {-0.0, -0x1.0000000000000p+722, 0x1.0000000000000p+0, 0x1.4f8b588e368f1p-17, 0x1.94a011c389618p+1, 0x1.4f8b588e368f1p-17, 0x1.4f8b588e368f1p-17, -0.0, 0x1.b69b4ba630f35p+56};
   Telemetry x{};
@@ -7007,7 +7010,7 @@ void encode309(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode310(EncodeOut& out) {
+void encode312(EncodeOut& out) {
   Json0Encoder e(0);
   static const double vals1[] = {0x1.72f72fe0c66f6p-21, 0x1.a36e2eb1c432dp-14};
   Telemetry x{};
@@ -7019,7 +7022,7 @@ void encode310(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode311(EncodeOut& out) {
+void encode313(EncodeOut& out) {
   Json0Encoder e(0);
   static const double vals1[] = {-0x1.0000000000000p-266, 0x1.4f8b588e368f1p-17, 0x1.f1d9be5140812p-21, -0x1.8ce9e3976394cp+392, 0x1.a36e2eb1c432dp-14};
   Telemetry x{};
@@ -7031,7 +7034,7 @@ void encode311(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode312(EncodeOut& out) {
+void encode314(EncodeOut& out) {
   Json0Encoder e(3232);
   static const double vals1[] = {0x1.1c37937e08000p+53, 0x1.147ae147ae148p+3, -0x1.b0fc38667ca86p-22, 0x1.1c37937e08000p+53, 0x1.0000000000000p+0, 0x1.4f8b588e368f1p-17, -0x1.0000000000000p+3, 0x1.0000000000000p-622, 0x1.1c37937e08000p+53, 0x1.26bdf2a9d627cp+3};
   Telemetry x{};
@@ -7043,7 +7046,7 @@ void encode312(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode313(EncodeOut& out) {
+void encode315(EncodeOut& out) {
   Json0Encoder e(0);
   static const double vals1[] = {-0x1.f879b662e913bp+280, 0x1.82b1bce247e58p+0, 0x1.a36e2eb1c432dp-14, -0x1.0000000000000p-799, -0.0, -0x1.0916872b020c5p+1, 0x1.1c37937e08000p+53, -0x1.0000000000000p+409, 0x1.fd681ecd4aa11p+2, -0x1.ab4b76b8c4dbdp-59, 0x1.b69b4ba630f35p+56, 0x1.0000000000000p+0, -0x1.56e8e9bd5a16cp-21, 0.0, -0x1.c0e6e62d9e080p-26, 0x1.b69b4ba630f35p+56, 0x1.4f8b588e368f1p-17, 0x1.a36e2eb1c432dp-14, -0x1.0000000000000p+711, -0x1.f564c764c0264p-22, 0x1.1c37937e08000p+53, -0.0, -0.0, 0x1.22e68a0d349bfp+3, 0x1.4f8b588e368f1p-17};
   Telemetry x{};
@@ -7055,7 +7058,7 @@ void encode313(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode314(EncodeOut& out) {
+void encode316(EncodeOut& out) {
   Json0Encoder e(1);
   static const double vals1[] = {0x1.1c37937e08000p+53, 0x1.a36e2eb1c432dp-14};
   Telemetry x{};
@@ -7067,7 +7070,7 @@ void encode314(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode315(EncodeOut& out) {
+void encode317(EncodeOut& out) {
   Json0Encoder e(65535);
   static const double vals1[] = {-0.0, 0x1.0000000000000p+714, 0x1.0000000000000p+0, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+0, -0x1.0000000000000p+550, -0x1.f3be93a416d19p+895, -0x1.cddf8a7e0ba4fp-803, -0.0, 0x1.b69b4ba630f35p+56, 0x1.4f8b588e368f1p-17, -0x1.3666666666666p+3, 0x1.d46cdfa7dcb6ap-80, 0x1.1c37937e08000p+53, -0x1.0000000000000p-468};
   Telemetry x{};
@@ -7079,7 +7082,7 @@ void encode315(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode316(EncodeOut& out) {
+void encode318(EncodeOut& out) {
   Json0Encoder e(1);
   static const double vals1[] = {0x1.4f8b588e368f1p-17, -0.0, 0x1.1c37937e08000p+53, -0x1.15ec45d40fd96p+2, 0x1.0000000000000p-782, 0x1.4f8b588e368f1p-17, 0x1.0000000000000p+0, 0x1.f92c9d16fc9bcp+1, -0x1.bdc6ff3f73082p-22, 0x1.0000000000000p-169, 0x1.0000000000000p+847, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+0, 0x1.4f8b588e368f1p-17, -0x1.0000000000000p-418, -0x1.dd01b2e7d2102p+1, 0x1.0000000000000p-636, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p+0, 0x1.0000000000000p+417, 0x1.0000000000000p-348, 0x1.b69b4ba630f35p+56, 0.0, 0x1.0000000000000p+506};
   Telemetry x{};
@@ -7091,7 +7094,7 @@ void encode316(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode317(EncodeOut& out) {
+void encode319(EncodeOut& out) {
   Json0Encoder e(65535);
   static const double vals1[] = {-0x1.7a1b328b6d86fp+2, -0.0, 0x1.a36e2eb1c432dp-14, 0x1.81219633d2b00p+0, -0x1.973f6af7afceap+76, 0x1.0000000000000p+594, -0x1.39d97f62b6ae8p+3, 0x1.4f8b588e368f1p-17, -0x1.bae0dc9848046p-328};
   Telemetry x{};
@@ -7103,7 +7106,7 @@ void encode317(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode318(EncodeOut& out) {
+void encode320(EncodeOut& out) {
   Json0Encoder e(1);
   static const double vals1[] = {0x1.0000000000000p+0, 0.0, -0x1.0000000000000p+1018, 0x1.0000000000000p+588, -0.0, 0x1.4f8b588e368f1p-17, -0x1.0000000000000p+70, 0x1.b69b4ba630f35p+56, 0x1.a36e2eb1c432dp-14, -0x1.0b77d4fd8c760p-21, -0x1.0000000000000p+850, 0x1.a36e2eb1c432dp-14, -0x1.0000000000000p-132, 0x1.1c37937e08000p+53, -0.0, 0x1.13676819e4fffp-973, -0x1.0000000000000p+567, -0.0, 0x1.0000000000000p-471, -0x1.2ac747e70f4f4p+3};
   Telemetry x{};
@@ -7115,7 +7118,7 @@ void encode318(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode319(EncodeOut& out) {
+void encode321(EncodeOut& out) {
   Json0Encoder e(6955);
   static const double vals1[] = {0x1.0000000000000p+0, 0x1.0000000000000p+0, -0.0, 0x1.0000000000000p+761, 0x1.0000000000000p+179, 0x1.1c37937e08000p+53, 0x1.4f8b588e368f1p-17, 0x1.a36e2eb1c432dp-14, 0x1.1c37937e08000p+53, 0x1.a36e2eb1c432dp-14, 0x1.0000000000000p-895, 0x1.a36e2eb1c432dp-14, 0x1.a36e2eb1c432dp-14, 0x1.4f8b588e368f1p-17, 0x1.0000000000000p+669, 0x1.5052e9c0f80a8p-22, -0x1.d047fc331df79p-503, 0x1.0000000000000p+549};
   Telemetry x{};
@@ -7127,7 +7130,7 @@ void encode319(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode320(EncodeOut& out) {
+void encode322(EncodeOut& out) {
   Json0Encoder e(65535);
   static const double vals1[] = {-0.0};
   Telemetry x{};
@@ -7139,7 +7142,7 @@ void encode320(EncodeOut& out) {
 }
 // TELEMETRY
 template <typename EncodeOut>
-void encode321(EncodeOut& out) {
+void encode323(EncodeOut& out) {
   Json0Encoder e(65535);
   static const double vals1[] = {0x1.1c37937e08000p+53, 0.0, -0x1.90c8fd3b3c940p-23};
   Telemetry x{};
@@ -7147,30 +7150,6 @@ void encode321(EncodeOut& out) {
   x.values = vals1;
   x.rows = 3;
   x.cols = 1;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode322(EncodeOut& out) {
-  Json0Encoder e(13029);
-  static const double vals1[] = {-0x1.0000000000000p+432, 0x1.1c37937e08000p+53, 0x1.a36e2eb1c432dp-14, 0x1.4f8b588e368f1p-17, 0x1.0000000000000p+0, 0x1.b69b4ba630f35p+56, 0.0, -0x1.0000000000000p+472, 0x1.b69b4ba630f35p+56, 0x1.1c37937e08000p+53, 0x1.a36e2eb1c432dp-14, -0.0, 0x1.1c37937e08000p+53, 0x1.1c37937e08000p+53, 0x1.a36e2eb1c432dp-14, -0x1.0000000000000p-125, 0x1.30e04a96fba50p+0, -0x1.4836bd7ab11dap-21, 0x1.1c37937e08000p+53, -0x1.0000000000000p+837, 0x1.0000000000000p-785, -0x1.5ca7a4d9881c0p-25, 0x1.8b17e13c28e30p+2, 0x1.1c37937e08000p+53, 0x1.a36e2eb1c432dp-14, -0.0, 0x1.1c37937e08000p+53, 0x1.b69b4ba630f35p+56};
-  Telemetry x{};
-  x.t_us = 395540765611ULL;
-  x.values = vals1;
-  x.rows = 7;
-  x.cols = 4;
-  out.add(e, e.telemetry(x));
-}
-// TELEMETRY
-template <typename EncodeOut>
-void encode323(EncodeOut& out) {
-  Json0Encoder e(65535);
-  static const double vals1[] = {0x1.0000000000000p+0, 0x1.698333d5dcd7cp-22, -0x1.0000000000000p+741, 0x1.d3ae685db76b4p-2, -0.0, 0x1.4f8b588e368f1p-17};
-  Telemetry x{};
-  x.t_us = 151470598191ULL;
-  x.values = vals1;
-  x.rows = 3;
-  x.cols = 2;
   out.add(e, e.telemetry(x));
 }
 // too long
@@ -7372,243 +7351,243 @@ const EncodeVector<EncodeOut>* encodeVectors() {
       {encode84<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"LIMIT\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*3C40\012", 78, false},
       {encode85<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":1,\"code\":\"OVERCURRENT\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*A84E\012", 91, false},
       {encode86<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":190,\"code\":\"LIMIT\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*3BB4\012", 105, false},
-      {encode87<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"ch\":0,\"code\":\"ESTOP\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*0CB8\012", 103, false},
-      {encode88<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":0,\"code\":\"WATCHDOG\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*A922\012", 106, false},
-      {encode89<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":1,\"code\":\"FOLLOWING_ERROR\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*AEB1\012", 113, false},
-      {encode90<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"\"}*86C1\012", 59, false},
-      {encode91<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"OVERCURRENT\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*9AF7\012", 84, false},
-      {encode92<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"WATCHDOG\",\"msg\":\"\"}*57AA\012", 58, false},
-      {encode93<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"quote \\\" and back\\\\slash\"}*92BB\012", 79, false},
-      {encode94<EncodeOut>, "{\"v\":0,\"s\":54822,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*7D71\012", 101, false},
-      {encode95<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":1,\"code\":\"OVERCURRENT\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*A84E\012", 91, false},
-      {encode96<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":255,\"code\":\"ENCODER\",\"msg\":\"quote \\\" and back\\\\slash\"}*1653\012", 90, false},
-      {encode97<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"ch\":2,\"code\":\"FOLLOWING_ERROR\",\"msg\":\"\"}*D365\012", 72, false},
-      {encode98<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"code\":\"OVERTEMP\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*7D75\012", 85, false},
-      {encode99<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"quote \\\" and back\\\\slash\"}*9714\012", 80, false},
-      {encode100<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"emoji \\ud83d\\ude00!\"}*1BF7\012", 75, false},
-      {encode101<EncodeOut>, "{\"v\":0,\"s\":42071,\"t\":\"FAULT\",\"ch\":83,\"code\":\"WATCHDOG\",\"msg\":\"\"}*0DBA\012", 70, false},
-      {encode102<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"emoji \\ud83d\\ude00!\"}*4152\012", 74, false},
-      {encode103<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":2,\"code\":\"WATCHDOG\",\"msg\":\"\"}*3324\012", 69, false},
-      {encode104<EncodeOut>, "{\"v\":0,\"s\":60928,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"E4nSmwfI\"}*24C4\012", 67, false},
-      {encode105<EncodeOut>, "{\"v\":0,\"s\":60562,\"t\":\"FAULT\",\"ch\":0,\"code\":\"UNDERVOLTAGE\",\"msg\":\"quote \\\" and back\\\\slash\"}*D08A\012", 97, false},
-      {encode106<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"UNDERVOLTAGE\",\"msg\":\"\"}*8DD0\012", 62, false},
-      {encode107<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":255,\"code\":\"OVERTEMP\",\"msg\":\"2bU\"}*E9AF\012", 70, false},
-      {encode108<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":7,\"code\":\"WATCHDOG\",\"msg\":\"\"}*2482\012", 65, false},
-      {encode109<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"code\":\"OVERCURRENT\",\"msg\":\"IemGpb3EfK\"}*BCA8\012", 75, false},
-      {encode110<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":0,\"code\":\"CONFIG\",\"msg\":\"k7s4\"}*F4B8\012", 71, false},
-      {encode111<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":255,\"code\":\"ENCODER\",\"msg\":\"\"}*D535\012", 66, false},
-      {encode112<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":2,\"code\":\"CONFIG\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*A277\012", 90, false},
-      {encode113<EncodeOut>, "{\"v\":0,\"s\":8128,\"t\":\"FAULT\",\"ch\":2,\"code\":\"WATCHDOG\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*F0C2\012", 91, false},
-      {encode114<EncodeOut>, "{\"v\":0,\"s\":12458,\"t\":\"FAULT\",\"code\":\"LIMIT\",\"msg\":\"\"}*8E7F\012", 59, false},
-      {encode115<EncodeOut>, "{\"v\":0,\"s\":19612,\"t\":\"FAULT\",\"code\":\"FOLLOWING_ERROR\",\"msg\":\"emoji \\ud83d\\ude00!\"}*4FF2\012", 88, false},
-      {encode116<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"UNDERVOLTAGE\",\"msg\":\"lone \\ud800 surrogate\"}*FC62\012", 83, false},
-      {encode117<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":7,\"code\":\"FOLLOWING_ERROR\",\"msg\":\"\"}*B4A6\012", 76, false},
-      {encode118<EncodeOut>, "{\"v\":0,\"s\":33626,\"t\":\"FAULT\",\"code\":\"WATCHDOG\",\"msg\":\"\"}*593F\012", 62, false},
-      {encode119<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"lone \\ud800 surrogate\"}*AFB4\012", 77, false},
-      {encode120<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":7,\"code\":\"UNDERVOLTAGE\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*661A\012", 110, false},
-      {encode121<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":255,\"code\":\"OVERCURRENT\",\"msg\":\"R.1uL.A-y0x\"}*A2B4\012", 85, false},
-      {encode122<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":21,\"code\":\"WATCHDOG\",\"msg\":\"emoji \\ud83d\\ude00!\"}*8D7A\012", 85, false},
-      {encode123<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":1,\"code\":\"CONFIG\",\"msg\":\"I.sz0psu.\"}*B0E6\012", 72, false},
-      {encode124<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":7,\"pos\":3.0020052213208726e-07,\"vel\":1e+16,\"cur\":-2.286868092485019,\"t_us\":18446744073709551615}*DFF8\012", 139, false},
-      {encode125<EncodeOut>, "{\"v\":0,\"s\":32104,\"t\":\"FEEDBACK\",\"re\":807,\"ch\":7,\"pos\":0.0001,\"vel\":0.0,\"cur\":1e-05,\"t_us\":928242458924}*58E5\012", 109, false},
-      {encode126<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":25060,\"ch\":7,\"pos\":3.29,\"vel\":0.8973245076846954,\"t_us\":18446744073709551615}*F7AA\012", 120, false},
-      {encode127<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":0.0001,\"vel\":1e-05,\"cur\":-8.64,\"t_us\":18446744073709551615}*9B45\012", 110, false},
-      {encode128<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":237,\"pos\":1.2345678901234568e+17,\"vel\":6.991919901971426e+246,\"cur\":0.0,\"t_us\":354800933268}*2D65\012", 135, false},
-      {encode129<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":159,\"pos\":1e-05,\"vel\":1e+16,\"t_us\":18446744073709551615}*F0E7\012", 95, false},
-      {encode130<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"re\":0,\"ch\":7,\"pos\":0.0001,\"vel\":0.0,\"t_us\":786700788963}*3866\012", 91, false},
-      {encode131<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"re\":65535,\"ch\":249,\"pos\":3.076308506019547e-08,\"vel\":-0.0,\"t_us\":27012510237}*5F16\012", 112, false},
-      {encode132<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":-4.0,\"vel\":-6.297668826389375e-08,\"cur\":-1.2242769316851815e+42,\"t_us\":18446744073709551615}*338D\012", 139, false},
-      {encode133<EncodeOut>, "{\"v\":0,\"s\":28369,\"t\":\"FEEDBACK\",\"re\":0,\"ch\":1,\"pos\":-6.28531,\"vel\":1.0,\"t_us\":0}*06E7\012", 86, false},
-      {encode134<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":255,\"pos\":1.1933345169920331e-153,\"vel\":1e+16,\"t_us\":0}*7B4C\012", 94, false},
-      {encode135<EncodeOut>, "{\"v\":0,\"s\":48760,\"t\":\"FEEDBACK\",\"re\":65535,\"ch\":255,\"pos\":1e+16,\"vel\":1.5541351137805833e+85,\"t_us\":18446744073709551615}*4845\012", 127, false},
-      {encode136<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":2,\"pos\":-6.4,\"vel\":2.993483110512006,\"cur\":1.2345678901234568e+17,\"t_us\":18446744073709551615}*F9F6\012", 133, false},
-      {encode137<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":2,\"pos\":5.523278358397622,\"vel\":0.0001,\"t_us\":18446744073709551615}*ECE4\012", 106, false},
-      {encode138<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":1e+16,\"vel\":5.824,\"cur\":0.0,\"t_us\":334983761783}*DF90\012", 95, false},
-      {encode139<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"re\":0,\"ch\":7,\"pos\":9.350587153178978,\"vel\":-9.126879988405085e-07,\"cur\":0.0,\"t_us\":18446744073709551615}*1574\012", 139, false},
-      {encode140<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":35738,\"ch\":2,\"pos\":1.2345678901234568e+17,\"vel\":1.0,\"cur\":3.626676063542156,\"t_us\":0}*4CB8\012", 128, false},
-      {encode141<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":2,\"pos\":1.2345678901234568e+17,\"vel\":-5.299339112533166e-220,\"t_us\":0}*45BD\012", 113, false},
-      {encode142<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":121,\"pos\":-9.598689493788147,\"vel\":1e+16,\"cur\":-3.1767930509128695,\"t_us\":18446744073709551615}*2057\012", 134, false},
-      {encode143<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":44,\"pos\":-2.008852473345792e-07,\"vel\":1.0,\"t_us\":18446744073709551615}*097A\012", 109, false},
-      {encode144<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":158,\"pos\":0.0,\"vel\":1.162641715372141,\"t_us\":18446744073709551615}*619D\012", 105, false},
-      {encode145<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":179,\"pos\":-5.737293416839007e-07,\"vel\":4.667712899362516e-07,\"cur\":0.0,\"t_us\":0}*D42D\012", 119, false},
-      {encode146<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":7,\"pos\":1.4,\"vel\":1e+16,\"t_us\":0}*BCF0\012", 72, false},
-      {encode147<EncodeOut>, "{\"v\":0,\"s\":15789,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":-0.0,\"vel\":-1.7159687966794124,\"cur\":0.0001,\"t_us\":0}*4E37\012", 104, false},
-      {encode148<EncodeOut>, "{\"v\":0,\"s\":41715,\"t\":\"FEEDBACK\",\"re\":17800,\"ch\":114,\"pos\":-0.0,\"vel\":-5.7,\"cur\":0.0001,\"t_us\":877326917061}*B7BE\012", 113, false},
-      {encode149<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":7,\"pos\":0.0001,\"vel\":0.0,\"cur\":0.0,\"t_us\":18446744073709551615}*EACA\012", 113, false},
-      {encode150<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":255,\"pos\":-2048.0,\"vel\":1.2345678901234568e+17,\"t_us\":18446744073709551615}*364B\012", 118, false},
-      {encode151<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":-0.0,\"vel\":1.0,\"cur\":1.7281888984150243e+149,\"t_us\":0}*4AAD\012", 101, false},
-      {encode152<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":156,\"pos\":-1.90109156629516e-211,\"vel\":0.0001,\"cur\":1.2345678901234568e+17,\"t_us\":18446744073709551615}*9F4A\012", 142, false},
-      {encode153<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":1e+16,\"vel\":-5.450188595210433e-107,\"t_us\":0}*0A5B\012", 92, false},
-      {encode154<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":0,\"ch\":255,\"pos\":0.0001,\"vel\":4.4771022324545304e-74,\"t_us\":18446744073709551615}*ABCA\012", 124, false},
-      {encode155<EncodeOut>, "{\"v\":0,\"s\":59587,\"t\":\"FEEDBACK\",\"ch\":255,\"pos\":0.0001,\"vel\":0.0,\"cur\":-70368744177664.0,\"t_us\":18446744073709551615}*848E\012", 122, false},
-      {encode156<EncodeOut>, "{\"v\":0,\"s\":33762,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":0.0001,\"vel\":1.0,\"t_us\":18446744073709551615}*507E\012", 96, false},
-      {encode157<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":-1.073751,\"vel\":8.911132037546036e-07,\"cur\":0.0001,\"t_us\":0}*D745\012", 107, false},
-      {encode158<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"re\":0,\"ch\":0,\"pos\":-3.375307465448519e-205,\"vel\":1e+16,\"cur\":8.88802009108883e-07,\"t_us\":18446744073709551615}*2268\012", 145, false},
-      {encode159<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":8.12324855018217e-260,\"vel\":1e-05,\"cur\":-5.180654e-318,\"t_us\":0}*DFB0\012", 111, false},
-      {encode160<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":20063,\"ch\":2,\"pos\":-6.7195,\"vel\":0.0,\"cur\":1.0,\"t_us\":932140703817}*3D28\012", 110, false},
-      {encode161<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":4.215801629296614e-07,\"vel\":1.2345678901234568e+17,\"cur\":1.2345678901234568e+17,\"t_us\":0}*FA7D\012", 136, false},
-      {encode162<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":169,\"pos\":7.613906186778435e-07,\"vel\":-0.0,\"t_us\":18446744073709551615}*10EF\012", 110, false},
-      {encode163<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":153,\"pos\":1e+16,\"vel\":2.5405852245238005e-262,\"t_us\":939894740284}*76AE\012", 109, false},
-      {encode164<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"7eLQlI\",\"channels\":95,\"encodings\":[\"json0\",\"cbor1\"]}*6BAA\012", 218, false},
-      {encode165<EncodeOut>, "{\"v\":0,\"s\":33205,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"board\":\"YN_O-yuYb\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"nF6GTm\",\"channels\":192,\"encodings\":[\"json0\"]}*5842\012", 197, false},
-      {encode166<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"6eP9ra\",\"channels\":138,\"encodings\":[\"json0\"]}*77F8\012", 211, false},
-      {encode167<EncodeOut>, "{\"v\":0,\"s\":39011,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"rzhuNv\",\"channels\":159,\"encodings\":[\"json0\"]}*CB54\012", 192, false},
-      {encode168<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"IoA5-0\",\"channels\":81,\"encodings\":[\"json0\",\"cbor1\"]}*7B18\012", 177, false},
-      {encode169<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":36556,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"TUHFim\",\"channels\":211,\"encodings\":[\"json0\"]}*8772\012", 151, false},
-      {encode170<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"quote \\\" and back\\\\slash\",\"board\":\"Ri0\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"E3ZBJq\",\"channels\":77,\"encodings\":[\"json0\"]}*4935\012", 169, false},
-      {encode171<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"WKqXJi.IBCN\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"Ba6r5J\",\"channels\":30,\"encodings\":[\"json0\",\"cbor1\"]}*121A\012", 165, false},
-      {encode172<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"board\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\".0ChVQ\",\"channels\":128,\"encodings\":[\"json0\"]}*15C8\012", 211, false},
-      {encode173<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":56535,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"iTA1bH\",\"channels\":181,\"encodings\":[\"json0\"]}*5D29\012", 193, false},
-      {encode174<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"T1\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"nRntU8\",\"channels\":248,\"encodings\":[\"json0\"]}*42F5\012", 174, false},
-      {encode175<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"emoji \\ud83d\\ude00!\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"Xu3rrb\",\"channels\":56,\"encodings\":[\"json0\"]}*1262\012", 165, false},
-      {encode176<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"4ig8vZ\",\"channels\":122,\"encodings\":[\"json0\",\"cbor1\"]}*B563\012", 178, false},
-      {encode177<EncodeOut>, "{\"v\":0,\"s\":2388,\"re\":15517,\"t\":\"HELLO_ACK\",\"device\":\"WiEDaYCeF\",\"board\":\"ae7\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"ECf0Hf\",\"channels\":78,\"encodings\":[\"json0\",\"cbor1\"]}*1063\012", 173, false},
-      {encode178<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"emoji \\ud83d\\ude00!\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"gL6YaA\",\"channels\":12,\"encodings\":[\"json0\"]}*04E6\012", 180, false},
-      {encode179<EncodeOut>, "{\"v\":0,\"s\":59719,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"yakjfo\",\"channels\":109,\"encodings\":[\"json0\",\"cbor1\"]}*0F81\012", 219, false},
-      {encode180<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"r3hxL4\",\"channels\":130,\"encodings\":[\"json0\"]}*B516\012", 168, false},
-      {encode181<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"aERkun\",\"channels\":18,\"encodings\":[\"json0\",\"cbor1\"]}*6FB1\012", 179, false},
-      {encode182<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"3pw4vK\",\"channels\":200,\"encodings\":[\"json0\"]}*0B8E\012", 193, false},
-      {encode183<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"AHsiiYMjiib\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"5wmGMY\",\"channels\":209,\"encodings\":[\"json0\"]}*0F08\012", 179, false},
-      {encode184<EncodeOut>, "{\"v\":0,\"s\":18829,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"yjluNH\",\"channels\":92,\"encodings\":[\"json0\"]}*A421\012", 169, false},
-      {encode185<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"GlChiL\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"GVUvoF\",\"channels\":84,\"encodings\":[\"json0\",\"cbor1\"]}*FD59\012", 184, false},
-      {encode186<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"84 oo6\",\"channels\":251,\"encodings\":[\"json0\"]}*D740\012", 205, false},
-      {encode187<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":63564,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"iIU48E\",\"channels\":173,\"encodings\":[\"json0\"]}*FD36\012", 170, false},
-      {encode188<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"quote \\\" and back\\\\slash\",\"board\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"76qj5O\",\"channels\":50,\"encodings\":[\"json0\"]}*D560\012", 197, false},
-      {encode189<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"Dc6k5B\",\"channels\":18,\"encodings\":[\"json0\",\"cbor1\"]}*ED94\012", 171, false},
-      {encode190<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"zN6ICP\",\"channels\":16,\"encodings\":[\"json0\",\"cbor1\"]}*6B95\012", 185, false},
-      {encode191<EncodeOut>, "{\"v\":0,\"s\":59299,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"quote \\\" and back\\\\slash\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"rPhvD2\",\"channels\":85,\"encodings\":[\"json0\"]}*00FB\012", 194, false},
-      {encode192<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"I0\",\"board\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"cLjKwr\",\"channels\":215,\"encodings\":[\"json0\"]}*61E9\012", 172, false},
-      {encode193<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":15282,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"xGE0UG\",\"channels\":37,\"encodings\":[\"json0\"]}*A863\012", 192, false},
-      {encode194<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"8Rx7PD3\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"VUW_Uq\",\"channels\":113,\"encodings\":[\"json0\"]}*325B\012", 171, false},
-      {encode195<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"zVMGui\",\"channels\":232,\"encodings\":[\"json0\"]}*7B21\012", 205, false},
-      {encode196<EncodeOut>, "{\"v\":0,\"s\":38242,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"awkFawDwHEcd\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"lzt8Qj\",\"channels\":178,\"encodings\":[\"json0\",\"cbor1\"]}*C0F2\012", 171, false},
-      {encode197<EncodeOut>, "{\"v\":0,\"s\":20174,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"hkHuH\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"qQR- s\",\"channels\":96,\"encodings\":[\"json0\"]}*B691\012", 180, false},
-      {encode198<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"yBn6EH\",\"channels\":216,\"encodings\":[\"json0\",\"cbor1\"]}*9011\012", 179, false},
-      {encode199<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"NYONhO\",\"channels\":45,\"encodings\":[\"json0\",\"cbor1\"]}*878E\012", 179, false},
-      {encode200<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"F7\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"8NjniX\",\"channels\":223,\"encodings\":[\"json0\",\"cbor1\"]}*DFFB\012", 182, false},
-      {encode201<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":29082,\"t\":\"HELLO_ACK\",\"device\":\"emoji \\ud83d\\ude00!\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"lJreqi\",\"channels\":238,\"encodings\":[\"json0\"]}*B79D\012", 170, false},
-      {encode202<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":44669,\"t\":\"HELLO_ACK\",\"device\":\"emoji \\ud83d\\ude00!\",\"board\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"0vEwX2\",\"channels\":173,\"encodings\":[\"json0\",\"cbor1\"]}*3EE2\012", 215, false},
-      {encode203<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"X8CxK7Yzqy \",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"FdG.8t\",\"channels\":164,\"encodings\":[\"json0\",\"cbor1\"]}*D357\012", 191, false},
-      {encode204<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":24579,\"t\":\"NACK\",\"code\":\"CONFIG\",\"msg\":\"\"}*8C3F\012", 70, false},
-      {encode205<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"\"}*D953\012", 79, false},
-      {encode206<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*F8BE\012", 108, false},
-      {encode207<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1650,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"quote \\\" and back\\\\slash\"}*53F8\012", 102, false},
-      {encode208<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"rg6R87BRUFim\"}*D186\012", 75, false},
-      {encode209<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*257F\012", 86, false},
-      {encode210<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":60564,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*F68D\012", 90, false},
-      {encode211<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"Upe73dq2\"}*6318\012", 75, false},
-      {encode212<EncodeOut>, "{\"v\":0,\"s\":24486,\"re\":0,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"emoji \\ud83d\\ude00!\"}*B6F4\012", 84, false},
-      {encode213<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"vxcoUg\"}*D751\012", 81, false},
-      {encode214<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":28194,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"emoji \\ud83d\\ude00!\"}*B1A8\012", 84, false},
-      {encode215<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"quote \\\" and back\\\\slash\"}*FAB8\012", 99, false},
-      {encode216<EncodeOut>, "{\"v\":0,\"s\":41934,\"re\":14392,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"quote \\\" and back\\\\slash\"}*97A2\012", 107, false},
-      {encode217<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"\"}*5C10\012", 79, false},
-      {encode218<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"B5\"}*9752\012", 69, false},
-      {encode219<EncodeOut>, "{\"v\":0,\"s\":63733,\"re\":0,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"\"}*F8CA\012", 79, false},
-      {encode220<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":36318,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"emoji \\ud83d\\ude00!\"}*BAE8\012", 98, false},
-      {encode221<EncodeOut>, "{\"v\":0,\"s\":46411,\"re\":65535,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"Z\"}*331C\012", 72, false},
-      {encode222<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"quote \\\" and back\\\\slash\"}*EF29\012", 91, false},
-      {encode223<EncodeOut>, "{\"v\":0,\"s\":42364,\"re\":47952,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"emoji \\ud83d\\ude00!\"}*E102\012", 90, false},
-      {encode224<EncodeOut>, "{\"v\":0,\"s\":33364,\"re\":57778,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*AB06\012", 112, false},
-      {encode225<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"quote \\\" and back\\\\slash\"}*257B\012", 87, false},
-      {encode226<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*ECA6\012", 104, false},
-      {encode227<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"lone \\ud800 surrogate\"}*5A13\012", 82, false},
-      {encode228<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"NACK\",\"code\":\"CONFIG\",\"msg\":\"quote \\\" and back\\\\slash\"}*E109\012", 86, false},
-      {encode229<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"quote \\\" and back\\\\slash\"}*A2B2\012", 89, false},
-      {encode230<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*0CCF\012", 106, false},
-      {encode231<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"\"}*8A58\012", 61, false},
-      {encode232<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"\"}*F54D\012", 63, false},
-      {encode233<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"\"}*2133\012", 67, false},
-      {encode234<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"quote \\\" and back\\\\slash\"}*FAB8\012", 99, false},
-      {encode235<EncodeOut>, "{\"v\":0,\"s\":10828,\"re\":65535,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"\"}*AADC\012", 71, false},
-      {encode236<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":38546,\"t\":\"NACK\",\"code\":\"CONFIG\",\"msg\":\"r\"}*6060\012", 71, false},
-      {encode237<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":14901,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*50F0\012", 108, false},
-      {encode238<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"lone \\ud800 surrogate\"}*C6C6\012", 88, false},
-      {encode239<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"lone \\ud800 surrogate\"}*8B52\012", 88, false},
-      {encode240<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*7CA8\012", 102, false},
-      {encode241<EncodeOut>, "{\"v\":0,\"s\":54568,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"iX4B\"}*3A40\012", 83, false},
-      {encode242<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*392D\012", 104, false},
-      {encode243<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":41714,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*7CAE\012", 92, false},
-      {encode244<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":12964,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true}],\"uptime_ms\":354611880,\"vbus\":-6.435786}*E9F6\012", 219, false},
-      {encode245<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":false},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":false}],\"uptime_ms\":94007102}*6AA9\012", 299, false},
-      {encode246<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":true,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":true,\"fault\":\"FOLLOWING_ERROR\",\"homed\":false},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":false}],\"uptime_ms\":0}*B011\012", 470, false},
-      {encode247<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":true,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true},{\"enabled\":false,\"homed\":true}],\"uptime_ms\":18446744073709551615,\"vbus\":0.0}*C1F2\012", 439, false},
-      {encode248<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":0,\"vbus\":-0.0}*00E7\012", 208, false},
-      {encode249<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":13091,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":0,\"vbus\":1.6600038034355453e-07}*9A5E\012", 255, false},
-      {encode250<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":57380,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[],\"uptime_ms\":0}*AFF8\012", 89, false},
-      {encode251<EncodeOut>, "{\"v\":0,\"s\":49151,\"re\":1,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"CONFIG\",\"homed\":false},{\"enabled\":true,\"fault\":\"OVERTEMP\",\"homed\":true},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":18446744073709551615}*FF1F\012", 296, false},
-      {encode252<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":32632,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"ESTOP\",\"homed\":false},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":18446744073709551615,\"vbus\":8796093022208.0}*642F\012", 270, false},
-      {encode253<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true}],\"uptime_ms\":289758564,\"vbus\":6.976808819193756e-07}*CB81\012", 180, false},
-      {encode254<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"fault\":\"CONFIG\",\"homed\":false}],\"uptime_ms\":0,\"vbus\":-9.778433630503854e-07}*3D4A\012", 223, false},
-      {encode255<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":false},{\"enabled\":false,\"fault\":\"OVERTEMP\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":0,\"vbus\":-7.6799338561399555}*ADBB\012", 277, false},
-      {encode256<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":35282,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true},{\"enabled\":false,\"homed\":true}],\"uptime_ms\":18446744073709551615,\"vbus\":2.076918743413931e+34}*0317\012", 406, false},
-      {encode257<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":true,\"homed\":true}],\"uptime_ms\":0}*A449\012", 116, false},
-      {encode258<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"fault\":\"ESTOP\",\"homed\":false},{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":true}],\"uptime_ms\":18446744073709551615}*6E47\012", 205, false},
-      {encode259<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":false},{\"enabled\":true,\"fault\":\"CONFIG\",\"homed\":false}],\"uptime_ms\":246712713,\"vbus\":1e-05}*C96C\012", 399, false},
-      {encode260<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":false}],\"uptime_ms\":721105079}*630E\012", 140, false},
-      {encode261<EncodeOut>, "{\"v\":0,\"s\":48262,\"re\":0,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"fault\":\"CONFIG\",\"homed\":false},{\"enabled\":true,\"homed\":true}],\"uptime_ms\":18446744073709551615,\"vbus\":9.072629933243299}*C43A\012", 208, false},
-      {encode262<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":45605,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"fault\":\"FOLLOWING_ERROR\",\"homed\":false},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":true,\"fault\":\"FOLLOWING_ERROR\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":true}],\"uptime_ms\":130128062,\"vbus\":1.865353}*9103\012", 356, false},
-      {encode263<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":false,\"fault\":\"OVERTEMP\",\"homed\":false},{\"enabled\":true,\"fault\":\"FOLLOWING_ERROR\",\"homed\":false},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":false},{\"enabled\":true,\"fault\":\"CONFIG\",\"homed\":true}],\"uptime_ms\":0}*6E6E\012", 376, false},
-      {encode264<EncodeOut>, "{\"v\":0,\"s\":40956,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":false,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":true},{\"enabled\":true,\"homed\":true}],\"uptime_ms\":0,\"vbus\":-3.95712672787838e+223}*9A5B\012", 423, false},
-      {encode265<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":9527,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"fault\":\"ESTOP\",\"homed\":false},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":true,\"fault\":\"OVERCURRENT\",\"homed\":true}],\"uptime_ms\":18446744073709551615,\"vbus\":-3.3}*77A9\012", 442, false},
-      {encode266<EncodeOut>, "{\"v\":0,\"s\":39335,\"re\":0,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[],\"uptime_ms\":18446744073709551615}*C7ED\012", 106, false},
-      {encode267<EncodeOut>, "{\"v\":0,\"s\":14310,\"re\":58186,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":false,\"fault\":\"OVERTEMP\",\"homed\":false},{\"enabled\":true,\"homed\":true}],\"uptime_ms\":0,\"vbus\":-0.0}*2114\012", 347, false},
-      {encode268<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":18446744073709551615,\"vbus\":-7.763}*A3E5\012", 303, false},
-      {encode269<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":36914,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"fault\":\"CONFIG\",\"homed\":false},{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"fault\":\"CONFIG\",\"homed\":false}],\"uptime_ms\":0,\"vbus\":1e-05}*7C11\012", 275, false},
-      {encode270<EncodeOut>, "{\"v\":0,\"s\":44255,\"re\":1,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"fault\":\"UNDERVOLTAGE\",\"homed\":true}],\"uptime_ms\":18446744073709551615}*57AA\012", 268, false},
-      {encode271<EncodeOut>, "{\"v\":0,\"s\":27789,\"re\":0,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"homed\":false}],\"uptime_ms\":287403023}*F308\012", 128, false},
-      {encode272<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"OVERCURRENT\",\"homed\":true}],\"uptime_ms\":0,\"vbus\":8.98323438101147}*1C68\012", 193, false},
-      {encode273<EncodeOut>, "{\"v\":0,\"s\":58913,\"re\":13047,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"fault\":\"CONFIG\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"OVERTEMP\",\"homed\":false}],\"uptime_ms\":0}*6AC4\012", 392, false},
-      {encode274<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"ENCODER\",\"homed\":true}],\"uptime_ms\":0,\"vbus\":0.0}*5584\012", 177, false},
-      {encode275<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":false,\"fault\":\"ENCODER\",\"homed\":false},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":629072940,\"vbus\":-1.6737038827682614e-256}*A5E0\012", 392, false},
-      {encode276<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":false,\"fault\":\"OVERCURRENT\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":true,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":0,\"vbus\":-3.904846648750588e-143}*51CC\012", 379, false},
-      {encode277<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"homed\":true}],\"uptime_ms\":0}*7BFB\012", 181, false},
-      {encode278<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[],\"uptime_ms\":0,\"vbus\":1.0}*3123\012", 98, false},
-      {encode279<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":15964,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"fault\":\"OVERCURRENT\",\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true}],\"uptime_ms\":659978678,\"vbus\":1.2345678901234568e+17}*4464\012", 383, false},
-      {encode280<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":36939,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":true,\"fault\":\"OVERTEMP\",\"homed\":true},{\"enabled\":true,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":false,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":true}],\"uptime_ms\":349340650}*5A02\012", 382, false},
-      {encode281<EncodeOut>, "{\"v\":0,\"s\":28002,\"re\":58197,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":false,\"fault\":\"CONFIG\",\"homed\":false},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"fault\":\"OVERCURRENT\",\"homed\":false},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":186055212,\"vbus\":-1125899906842624.0}*BD0C\012", 398, false},
-      {encode282<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":2645,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":true,\"fault\":\"UNDERVOLTAGE\",\"homed\":true},{\"enabled\":false,\"homed\":true}],\"uptime_ms\":0,\"vbus\":1e-05}*DD5D\012", 234, false},
-      {encode283<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":32772,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":true}],\"uptime_ms\":0,\"vbus\":-7.513541572712949}*6785\012", 358, false},
-      {encode284<EncodeOut>, "{\"v\":0,\"s\":44294,\"t\":\"TELEMETRY\",\"t_us\":999707787217,\"d\":[[6.234991459954619e-07,6.181391790533131e-07,1e+16],[3.224453925388582e+265,1e-05,-9.076030935533344e+279],[1.2345678901234568e+17,1e+16,0.0001],[1.0,-3.932108,-3.127856365602801e-07],[6.083244254924745e-292,1.0,1e+16],[1e+16,3.7949192670926184,-7.385153988658493],[0.0,1.0,-3.00300673152188e+256]]}*6751\012", 363, false},
-      {encode285<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":759235710932,\"d\":[[0.0001],[0.0001],[9.464417489334198e-271],[1.0]]}*8197\012", 110, false},
-      {encode286<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":759604563802,\"d\":[[0.0,3.637978807091713e-12,8.467568243383827,3.296290587587911e-07,1e+16],[1.0,-0.0,1.0,0.0,0.0001],[2.1595755284480637e+116,0.0001,1e+16,4.341325682588042e-165,-2.7657736066999106e-07],[1.0,-2.7,0.0001,1.2345678901234568e+17,8.535058474086213e+242]]}*25BA\012", 311, false},
-      {encode287<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":1041873034034,\"d\":[[-4.043174611952195e-174,0.0001,1.0,-3.0,1.0],[-4.136366507113031,1.0,-2.721015801911165e+205,-6.455624695217272e+119,0.0001]]}*60B8\012", 188, false},
-      {encode288<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":198684708586,\"d\":[[1e-05,1e+16]]}*538F\012", 75, false},
-      {encode289<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":422752322793,\"d\":[[1.2345678901234568e+17,1.2345678901234568e+17],[-0.0,2.247850653807272e-07],[-0.0,0.0001],[1.0,1.0]]}*475F\012", 162, false},
-      {encode290<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":701347667627,\"d\":[[4.460739374657236e+91,-0.0],[1.0,1.2345678901234568e+17]]}*BDDD\012", 123, false},
-      {encode291<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":121621951562,\"d\":[[1.2345678901234568e+17,0.0001],[-0.0,-1.9436601439988818e+74],[-0.0,0.0],[1.2345678901234568e+17,-2.041],[-2.1197879309511924e-168,-2.800373210938689e+123],[0.0,-9.0]]}*07E5\012", 229, false},
-      {encode292<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":978959494227,\"d\":[[-0.0,0.1940452077349839,1.2345678901234568e+17,1.95,-5.1306710016229703e-290],[4.752387346500421e-07,-7.753547289096585e-07,0.0001,3.2373777591897593e+196,-4.9812447065716875e-213],[8.9378,-8.825469577815908e-07,-8.56994084531374,8.5279,1e+16]]}*21CA\012", 306, false},
-      {encode293<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":965624299775,\"d\":[[-9.0493653980581e-46,0.0,-0.0],[-0.0,-3.7818280418450374e-124,-7.973755960878054e-205]]}*5D01\012", 149, false},
-      {encode294<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":531486050747,\"d\":[[1e+16,7.298126730817835,1.757388200993436e+159],[5.8,1e+16,9.684405703243815e-07],[0.0,9.11581,-9.509236249433939e-07],[1.0,-7.118425797334283e-08,-0.0],[-0.0,-0.0,1.2345678901234568e+17],[-8.358208510844959e-07,-3.193344495255552e+293,-2.175541218577478e+186],[1.668739871813211e+94,0.0001,6.624337284222476e-170]]}*8E3B\012", 377, false},
-      {encode295<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":757069480297,\"d\":[[2.6,-3.307758719453848e+284],[1.0,1e-05],[4.8941507462889974e-285,-2.7016136048916335e-225],[-0.0,-9.895866763687838],[-0.0,7.199443],[1.2345678901234568e+17,1.0]]}*63EE\012", 225, false},
-      {encode296<EncodeOut>, "{\"v\":0,\"s\":21554,\"t\":\"TELEMETRY\",\"t_us\":322916534161,\"d\":[[-9.289097058358682e-196,-9.643535312022331,0.0001,9.752746546605124]]}*E726\012", 135, false},
-      {encode297<EncodeOut>, "{\"v\":0,\"s\":48988,\"t\":\"TELEMETRY\",\"t_us\":945885961054,\"d\":[[33554432.0,6.386164997892629e+132,-0.0,9.406613908431343e-07],[2.519877785355709e-07,5.5799408732974936,1e+16,-5.2835]]}*659D\012", 185, false},
-      {encode298<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":1076503413574,\"d\":[[1.0,8.817033075502559e+202,5.661196662488486],[1.0,-2.1895288505075267e-47,-2.04796],[1e-05,-7.259511557791609,-0.0],[-5.392810495407156,1.0,-0.0]]}*106D\012", 210, false},
-      {encode299<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":231401975625,\"d\":[[0.0,-8.040117848847012e-07],[-2.9419061369246172e-140,-0.0]]}*CC46\012", 122, false},
-      {encode300<EncodeOut>, "{\"v\":0,\"s\":60766,\"t\":\"TELEMETRY\",\"t_us\":286441445764,\"d\":[[5.36514],[1e+16],[6.57466814009689],[-7.863229470143499e-07],[9.936115790724537e+232]]}*9F5E\012", 152, false},
-      {encode301<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":930455501815,\"d\":[[-3.574,1.0]]}*16A5\012", 74, false},
-      {encode302<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":1098709738246,\"d\":[[1e+16,-9.505024],[-0.0,2.269007733883336e+279],[-9.366726210075233e-07,1.2345678901234568e+17]]}*7821\012", 158, false},
-      {encode303<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":66105387517,\"d\":[[0.0,1e-05,1.0],[-7.627939870415774e-07,1.2345678901234568e+17,8.585385052307671e-08],[-6.53563,3.2454239277784396,0.0],[1.2345678901234568e+17,-1.463023860841312e-98,5.617791046444737e+306],[-0.0,1e+16,6.684833588084462e-07],[-2.6931895815927672e+213,-8.603869072654486,6.056664089894724]]}*4389\012", 350, false},
-      {encode304<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":637198178323,\"d\":[[1e+16],[2.922762962192959e-07],[0.5381469111754384],[7.9724800169708985],[1.2345678901234568e+17]]}*2EB1\012", 164, false},
-      {encode305<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":415395060542,\"d\":[[-4.1718496795330275e+93,-3.719900557563441e-08,2.326706765269533e-223,-5.787514503231497,1.0],[1.2345678901234568e+17,-0.7396625823992871,-6.132702719961387e-07,-7.555786372591432e+22,4.16],[-7.755288111904289,1e-05,-3.80218313259032e-211,-8.515852676574295e-07,-2.0611100242012037e+165],[1.0,1e+16,1.2345678901234568e+17,1.0,-3.0]]}*42F5\012", 394, false},
-      {encode306<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":477738487108,\"d\":[[2.941796710330669e-185,1e+16]]}*025A\012", 92, false},
-      {encode307<EncodeOut>, "", 0, false},
-      {encode308<EncodeOut>, "{\"v\":0,\"s\":38603,\"t\":\"TELEMETRY\",\"t_us\":567603244639,\"d\":[[-5.9,1.2345678901234568e+17,8.1957,1.2345678901234568e+17,1e-05],[1.0,3.94788,1.0,6.783321379043816e-167,0.0001],[-0.0,1.6176474458438719e-07,6.873078387001734e-291,1.2345678901234568e+17,5.0406],[0.0001,-0.0,1.0213849949702687e-146,6.216048151009714e-170,8.4],[1e+16,-0.0,7.7944,1.2345678901234568e+17,5.082927152947018],[1e+16,1.2345678901234568e+17,0.0001,1.2345678901234568e+17,-3.1691265005705735e+29]]}*0391\012", 473, false},
-      {encode309<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":541156596782,\"d\":[[-0.0,-2.206260905240795e+217,1.0],[1e-05,3.1611349301117677,1e-05],[1e-05,-0.0,1.2345678901234568e+17]]}*306F\012", 169, false},
-      {encode310<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":348180245805,\"d\":[[6.909772275215539e-07,0.0001]]}*A747\012", 92, false},
-      {encode311<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":275543032776,\"d\":[[-8.433758354584419e-81],[1e-05],[9.27318931115636e-07],[-1.5639193270024457e+118],[0.0001]]}*0A9C\012", 153, false},
-      {encode312<EncodeOut>, "{\"v\":0,\"s\":3232,\"t\":\"TELEMETRY\",\"t_us\":64910225408,\"d\":[[1e+16,8.64,-4.0324892439030614e-07,1e+16,1.0],[1e-05,-8.0,5.745696699864588e-188,1e+16,9.210687]]}*3F35\012", 161, false},
-      {encode313<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":659005400290,\"d\":[[-3.828237276224331e+84,1.5105245640223952,0.0001,-2.999393627791262e-241,-0.0],[-2.071,1e+16,-1.3221119375804972e+123,7.95948,-2.8954620568324487e-18],[1.2345678901234568e+17,1.0,-6.387193064840601e-07,0.0,-2.612953247388871e-08],[1.2345678901234568e+17,1e-05,0.0001,-1.077275832637107e+214,-4.669592413159331e-07],[1e+16,-0.0,-0.0,9.090642,1e-05]]}*928E\012", 410, false},
-      {encode314<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":1068948381613,\"d\":[[1e+16],[0.0001]]}*A238\012", 79, false},
-      {encode315<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":132052362858,\"d\":[[-0.0,8.618206661096855e+214,1.0,0.0001,1.0],[-3.6855101804897865e+165,-5.1564893513244734e+269,-3.3821766451432866e-242,-0.0,1.2345678901234568e+17],[1e-05,-9.7,1.5135637360456685e-24,1e+16,-1.312085177259197e-141]]}*0F24\012", 281, false},
-      {encode316<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":183265096517,\"d\":[[1e-05,-0.0,1e+16,-4.342545945255003],[3.931365215818563e-236,1e-05,1.0,3.946674],[-4.1516249279779053e-07,1.3363823550460978e-51,9.384396036005875e+254,0.0001],[1.0,1e-05,-1.4772765788457177e-126,-3.7266143447815248],[3.506894958413445e-192,0.0001,1.0,3.384606560206073e+125],[1.7440603504673385e-105,1.2345678901234568e+17,0.0,2.094969989053531e+152]]}*F50C\012", 414, false},
-      {encode317<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":633163457693,\"d\":[[-5.90791,-0.0,0.0001],[1.5044187428017608,-1.2019831320169866e+23,6.483618076376552e+178],[-9.8078,1e-05,-3.1637774263839516e-99]]}*6D59\012", 196, false},
-      {encode318<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":932196019102,\"d\":[[1.0,0.0,-2.8088955232223686e+306,1.0130653244338362e+177,-0.0],[1e-05,-1.1805916207174113e+21,1.2345678901234568e+17,0.0001,-4.981981473527103e-07],[-7.5075168288047e+255,0.0001,-1.8367099231598242e-40,1e+16,-0.0],[1.3475484549617215e-293,-4.830671903771573e+170,-0.0,1.6401064715739963e-142,-9.336826278008154]]}*BB51\012", 374, false},
-      {encode319<EncodeOut>, "{\"v\":0,\"s\":6955,\"t\":\"TELEMETRY\",\"t_us\":460889039082,\"d\":[[1.0,1.0,-0.0],[1.2129047596099289e+229,7.662477704329444e+53,1e+16],[1e-05,0.0001,1e+16],[0.0001,3.785766995733679e-270,0.0001],[0.0001,1e-05,2.4494416553286712e+201],[3.132260211740573e-07,-6.925534650221464e-152,1.8427550902448932e+165]]}*C8BD\012", 304, false},
-      {encode320<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":948767676584,\"d\":[[-0.0]]}*0F76\012", 72, false},
-      {encode321<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":310601303242,\"d\":[[1e+16],[0.0],[-1.866301121210732e-07]]}*7859\012", 104, false},
-      {encode322<EncodeOut>, "{\"v\":0,\"s\":13029,\"t\":\"TELEMETRY\",\"t_us\":395540765611,\"d\":[[-1.109067877648326e+130,1e+16,0.0001,1e-05],[1.0,1.2345678901234568e+17,0.0,-1.2194330274671845e+142],[1.2345678901234568e+17,1e+16,0.0001,-0.0],[1e+16,1e+16,0.0001,-2.350988701644575e-38],[1.1909224146471793,-6.113458959835348e-07,1e+16,-9.164449253911988e+251],[4.914206519773204e-237,-4.0588767635322246e-08,6.173332508802147,1e+16],[0.0001,-0.0,1e+16,1.2345678901234568e+17]]}*10A5\012", 445, false},
-      {encode323<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":151470598191,\"d\":[[1.0,3.366847612852701e-07],[-1.156716117486886e+223,0.45672],[-0.0,1e-05]]}*8E82\012", 140, false},
+      {encode87<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":0,\"code\":\"DRIVER\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*F084\012", 108, false},
+      {encode88<EncodeOut>, "{\"v\":0,\"s\":48448,\"t\":\"FAULT\",\"ch\":1,\"code\":\"WATCHDOG\",\"msg\":\"\"}*C42B\012", 69, false},
+      {encode89<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"UNDERVOLTAGE\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*7DE9\012", 103, false},
+      {encode90<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"FOLLOWING_ERROR\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*1847\012", 106, false},
+      {encode91<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"\"}*86C1\012", 59, false},
+      {encode92<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"OVERCURRENT\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*9AF7\012", 84, false},
+      {encode93<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"WATCHDOG\",\"msg\":\"\"}*57AA\012", 58, false},
+      {encode94<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"quote \\\" and back\\\\slash\"}*92BB\012", 79, false},
+      {encode95<EncodeOut>, "{\"v\":0,\"s\":54822,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*7D71\012", 101, false},
+      {encode96<EncodeOut>, "{\"v\":0,\"s\":41689,\"t\":\"FAULT\",\"ch\":1,\"code\":\"DRIVER\",\"msg\":\"QvH \"}*5158\012", 71, false},
+      {encode97<EncodeOut>, "{\"v\":0,\"s\":27676,\"t\":\"FAULT\",\"ch\":0,\"code\":\"CONFIG\",\"msg\":\"lone \\ud800 surrogate\"}*B4B4\012", 88, false},
+      {encode98<EncodeOut>, "{\"v\":0,\"s\":37935,\"t\":\"FAULT\",\"ch\":0,\"code\":\"ENCODER\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*9F3F\012", 91, false},
+      {encode99<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"OVERCURRENT\",\"msg\":\"\"}*2F8C\012", 61, false},
+      {encode100<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*C838\012", 83, false},
+      {encode101<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"quote \\\" and back\\\\slash\"}*9714\012", 80, false},
+      {encode102<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"emoji \\ud83d\\ude00!\"}*1BF7\012", 75, false},
+      {encode103<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":83,\"code\":\"DRIVER\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*CB99\012", 105, false},
+      {encode104<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"OVERTEMP\",\"msg\":\"quote \\\" and back\\\\slash\"}*2341\012", 82, false},
+      {encode105<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":2,\"code\":\"WATCHDOG\",\"msg\":\"\"}*3324\012", 69, false},
+      {encode106<EncodeOut>, "{\"v\":0,\"s\":60928,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"E4nSmwfI\"}*24C4\012", 67, false},
+      {encode107<EncodeOut>, "{\"v\":0,\"s\":60562,\"t\":\"FAULT\",\"ch\":0,\"code\":\"UNDERVOLTAGE\",\"msg\":\"quote \\\" and back\\\\slash\"}*D08A\012", 97, false},
+      {encode108<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"code\":\"UNDERVOLTAGE\",\"msg\":\"\"}*8DD0\012", 62, false},
+      {encode109<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":255,\"code\":\"OVERTEMP\",\"msg\":\"2bU\"}*E9AF\012", 70, false},
+      {encode110<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":7,\"code\":\"WATCHDOG\",\"msg\":\"\"}*2482\012", 65, false},
+      {encode111<EncodeOut>, "{\"v\":0,\"s\":1791,\"t\":\"FAULT\",\"code\":\"DRIVER\",\"msg\":\"IemG\"}*E9C2\012", 63, false},
+      {encode112<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"ch\":0,\"code\":\"OVERCURRENT\",\"msg\":\"vph.I\"}*CC00\012", 73, false},
+      {encode113<EncodeOut>, "{\"v\":0,\"s\":29047,\"t\":\"FAULT\",\"code\":\"OVERCURRENT\",\"msg\":\"emoji \\ud83d\\ude00!\"}*CFB7\012", 84, false},
+      {encode114<EncodeOut>, "{\"v\":0,\"s\":50223,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"quote \\\" and back\\\\slash\"}*E7A0\012", 83, false},
+      {encode115<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":2,\"code\":\"ENCODER\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*AB9B\012", 105, false},
+      {encode116<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":255,\"code\":\"OVERTEMP\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*6720\012", 94, false},
+      {encode117<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":71,\"code\":\"DRIVER\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*B025\012", 87, false},
+      {encode118<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"code\":\"ESTOP\",\"msg\":\"lone \\ud800 surrogate\"}*03CF\012", 80, false},
+      {encode119<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"ch\":2,\"code\":\"CONFIG\",\"msg\":\"emoji \\ud83d\\ude00!\"}*74AB\012", 82, false},
+      {encode120<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FAULT\",\"ch\":255,\"code\":\"ENCODER\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*94D6\012", 111, false},
+      {encode121<EncodeOut>, "{\"v\":0,\"s\":33626,\"t\":\"FAULT\",\"code\":\"WATCHDOG\",\"msg\":\"\"}*593F\012", 62, false},
+      {encode122<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FAULT\",\"code\":\"CONFIG\",\"msg\":\"lone \\ud800 surrogate\"}*AFB4\012", 77, false},
+      {encode123<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FAULT\",\"ch\":7,\"code\":\"UNDERVOLTAGE\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*661A\012", 110, false},
+      {encode124<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":150,\"pos\":3.597457030759959e+49,\"vel\":1e-05,\"cur\":-1.5543304790734985e-73,\"t_us\":0}*8180\012", 129, false},
+      {encode125<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":136,\"pos\":2.3010324357810275e-115,\"vel\":1.2345678901234568e+17,\"cur\":5.411619481271939e-07,\"t_us\":18446744073709551615}*E5C9\012", 165, false},
+      {encode126<EncodeOut>, "{\"v\":0,\"s\":52245,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":0,\"pos\":-8.906422522656932,\"vel\":-1.6578092e-316,\"t_us\":907188998031}*B15D\012", 119, false},
+      {encode127<EncodeOut>, "{\"v\":0,\"s\":16750,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":2,\"pos\":1.0576895500643978e+124,\"vel\":-4.235164736271502e-22,\"t_us\":429894578045}*D411\012", 131, false},
+      {encode128<EncodeOut>, "{\"v\":0,\"s\":1966,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":1,\"pos\":-8.371160993642713e+298,\"vel\":2.8240139587082175e+219,\"cur\":1.2345678901234568e+17,\"t_us\":320265751138}*07B6\012", 160, false},
+      {encode129<EncodeOut>, "{\"v\":0,\"s\":3311,\"t\":\"FEEDBACK\",\"ch\":2,\"pos\":-6.233711441941738,\"vel\":-4.835703278458517e+24,\"t_us\":771766768518}*4BFC\012", 118, false},
+      {encode130<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"re\":32561,\"ch\":1,\"pos\":1.0,\"vel\":1.0,\"cur\":1e+16,\"t_us\":18446744073709551615}*6D9A\012", 112, false},
+      {encode131<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":2,\"pos\":1e+16,\"vel\":0.0001,\"cur\":0.0001,\"t_us\":282515436275}*8D1E\012", 99, false},
+      {encode132<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":255,\"pos\":9.3,\"vel\":0.0001,\"cur\":-1.0993796388652743,\"t_us\":18446744073709551615}*D0FC\012", 120, false},
+      {encode133<EncodeOut>, "{\"v\":0,\"s\":64077,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":-4.21,\"vel\":1e+16,\"cur\":0.0001,\"t_us\":18446744073709551615}*6368\012", 110, false},
+      {encode134<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":0.0001,\"vel\":-2.2320182858368885e-138,\"t_us\":503886231545}*4420\012", 109, false},
+      {encode135<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":255,\"pos\":-2.5489470578119236e-57,\"vel\":1.0,\"t_us\":18446744073709551615}*914E\012", 118, false},
+      {encode136<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":2,\"pos\":-3.9021856878949903e+143,\"vel\":2.8328471873628494e-219,\"t_us\":18446744073709551615}*62AD\012", 134, false},
+      {encode137<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":255,\"pos\":1e+16,\"vel\":-0.0,\"t_us\":18446744073709551615}*1FE7\012", 101, false},
+      {encode138<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":57,\"pos\":-1.7162898529740216e+140,\"vel\":3.3444356521734666e-198,\"cur\":1e+16,\"t_us\":104096702205}*39D7\012", 135, false},
+      {encode139<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":27935,\"ch\":7,\"pos\":0.0001,\"vel\":9.779265625939904e+151,\"t_us\":18446744073709551615}*E9DE\012", 126, false},
+      {encode140<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":255,\"pos\":5.824,\"vel\":0.0,\"t_us\":987177238383}*E934\012", 85, false},
+      {encode141<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":1.466311880625918e+253,\"vel\":-1.1210387714598537e-44,\"t_us\":18446744073709551615}*89ED\012", 128, false},
+      {encode142<EncodeOut>, "{\"v\":0,\"s\":59392,\"t\":\"FEEDBACK\",\"ch\":2,\"pos\":1.2345678901234568e+17,\"vel\":0.0001,\"cur\":-3.7067584637801805e-08,\"t_us\":18446744073709551615}*CCCA\012", 145, false},
+      {encode143<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":1e+16,\"vel\":0.0001,\"t_us\":18446744073709551615}*A7CD\012", 94, false},
+      {encode144<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":1,\"pos\":1.0,\"vel\":-8.413832,\"cur\":0.0001,\"t_us\":18446744073709551615}*7A31\012", 115, false},
+      {encode145<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":44,\"pos\":-2.008852473345792e-07,\"vel\":1.0,\"t_us\":18446744073709551615}*097A\012", 109, false},
+      {encode146<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":158,\"pos\":0.0,\"vel\":1.162641715372141,\"t_us\":18446744073709551615}*619D\012", 105, false},
+      {encode147<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":179,\"pos\":-5.737293416839007e-07,\"vel\":4.667712899362516e-07,\"cur\":0.0,\"t_us\":0}*D42D\012", 119, false},
+      {encode148<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":7,\"pos\":1.4,\"vel\":1e+16,\"t_us\":0}*BCF0\012", 72, false},
+      {encode149<EncodeOut>, "{\"v\":0,\"s\":15789,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":-0.0,\"vel\":-1.7159687966794124,\"cur\":0.0001,\"t_us\":0}*4E37\012", 104, false},
+      {encode150<EncodeOut>, "{\"v\":0,\"s\":41715,\"t\":\"FEEDBACK\",\"re\":17800,\"ch\":114,\"pos\":-0.0,\"vel\":-5.7,\"cur\":0.0001,\"t_us\":877326917061}*B7BE\012", 113, false},
+      {encode151<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":1,\"ch\":7,\"pos\":0.0001,\"vel\":0.0,\"cur\":0.0,\"t_us\":18446744073709551615}*EACA\012", 113, false},
+      {encode152<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"ch\":255,\"pos\":-2048.0,\"vel\":1.2345678901234568e+17,\"t_us\":18446744073709551615}*364B\012", 118, false},
+      {encode153<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":-0.0,\"vel\":1.0,\"cur\":1.7281888984150243e+149,\"t_us\":0}*4AAD\012", 101, false},
+      {encode154<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":156,\"pos\":-1.90109156629516e-211,\"vel\":0.0001,\"cur\":1.2345678901234568e+17,\"t_us\":18446744073709551615}*9F4A\012", 142, false},
+      {encode155<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":1e+16,\"vel\":-5.450188595210433e-107,\"t_us\":0}*0A5B\012", 92, false},
+      {encode156<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":0,\"ch\":255,\"pos\":0.0001,\"vel\":4.4771022324545304e-74,\"t_us\":18446744073709551615}*ABCA\012", 124, false},
+      {encode157<EncodeOut>, "{\"v\":0,\"s\":59587,\"t\":\"FEEDBACK\",\"ch\":255,\"pos\":0.0001,\"vel\":0.0,\"cur\":-70368744177664.0,\"t_us\":18446744073709551615}*848E\012", 122, false},
+      {encode158<EncodeOut>, "{\"v\":0,\"s\":33762,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":0.0001,\"vel\":1.0,\"t_us\":18446744073709551615}*507E\012", 96, false},
+      {encode159<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":-1.073751,\"vel\":8.911132037546036e-07,\"cur\":0.0001,\"t_us\":0}*D745\012", 107, false},
+      {encode160<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"re\":0,\"ch\":0,\"pos\":-3.375307465448519e-205,\"vel\":1e+16,\"cur\":8.88802009108883e-07,\"t_us\":18446744073709551615}*2268\012", 145, false},
+      {encode161<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"FEEDBACK\",\"ch\":0,\"pos\":8.12324855018217e-260,\"vel\":1e-05,\"cur\":-5.180654e-318,\"t_us\":0}*DFB0\012", 111, false},
+      {encode162<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"FEEDBACK\",\"re\":20063,\"ch\":2,\"pos\":-6.7195,\"vel\":0.0,\"cur\":1.0,\"t_us\":932140703817}*3D28\012", 110, false},
+      {encode163<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"FEEDBACK\",\"ch\":1,\"pos\":4.215801629296614e-07,\"vel\":1.2345678901234568e+17,\"cur\":1.2345678901234568e+17,\"t_us\":0}*FA7D\012", 136, false},
+      {encode164<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"0lSu__\",\"channels\":69,\"encodings\":[\"json0\",\"cbor1\"]}*F1C7\012", 154, false},
+      {encode165<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"_gYYRW\",\"channels\":207,\"encodings\":[\"json0\"]}*DDE7\012", 166, false},
+      {encode166<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"BkTY7e\",\"channels\":149,\"encodings\":[\"json0\",\"cbor1\"]}*52A8\012", 228, false},
+      {encode167<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":24548,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"YN_O-y\",\"channels\":83,\"encodings\":[\"json0\",\"cbor1\"]}*64CD\012", 205, false},
+      {encode168<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"rG1j.Q\",\"channels\":227,\"encodings\":[\"json0\",\"cbor1\"]}*F9F4\012", 201, false},
+      {encode169<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":40020,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"raIsy.\",\"channels\":23,\"encodings\":[\"json0\",\"cbor1\"]}*8192\012", 226, false},
+      {encode170<EncodeOut>, "{\"v\":0,\"s\":57448,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"SrzhuNvN\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"XUxIN8\",\"channels\":101,\"encodings\":[\"json0\",\"cbor1\"]}*0E8E\012", 171, false},
+      {encode171<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"YOX8I\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"OftJ80\",\"channels\":39,\"encodings\":[\"json0\",\"cbor1\"]}*FB9B\012", 184, false},
+      {encode172<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"pH5bfNTUHF\",\"board\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"ZY_RSx\",\"channels\":73,\"encodings\":[\"json0\",\"cbor1\"]}*F746\012", 191, false},
+      {encode173<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"Ji.IBC\",\"channels\":158,\"encodings\":[\"json0\"]}*A6E2\012", 175, false},
+      {encode174<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"BAKdCw\",\"channels\":14,\"encodings\":[\"json0\",\"cbor1\"]}*1DF5\012", 196, false},
+      {encode175<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"loZX.0ChVQG\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"yjc4zz\",\"channels\":135,\"encodings\":[\"json0\"]}*5E23\012", 186, false},
+      {encode176<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"fwT1d6\",\"channels\":52,\"encodings\":[\"json0\",\"cbor1\"]}*1738\012", 212, false},
+      {encode177<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":47694,\"t\":\"HELLO_ACK\",\"device\":\"emoji \\ud83d\\ude00!\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"Xu3rrb\",\"channels\":56,\"encodings\":[\"json0\"]}*68BE\012", 169, false},
+      {encode178<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"4ig8vZ\",\"channels\":122,\"encodings\":[\"json0\",\"cbor1\"]}*B563\012", 178, false},
+      {encode179<EncodeOut>, "{\"v\":0,\"s\":2388,\"re\":15517,\"t\":\"HELLO_ACK\",\"device\":\"WiEDaYCeF\",\"board\":\"ae7\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"ECf0Hf\",\"channels\":78,\"encodings\":[\"json0\",\"cbor1\"]}*1063\012", 173, false},
+      {encode180<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"emoji \\ud83d\\ude00!\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"gL6YaA\",\"channels\":12,\"encodings\":[\"json0\"]}*04E6\012", 180, false},
+      {encode181<EncodeOut>, "{\"v\":0,\"s\":59719,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"yakjfo\",\"channels\":109,\"encodings\":[\"json0\",\"cbor1\"]}*0F81\012", 219, false},
+      {encode182<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"r3hxL4\",\"channels\":130,\"encodings\":[\"json0\"]}*B516\012", 168, false},
+      {encode183<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"aERkun\",\"channels\":18,\"encodings\":[\"json0\",\"cbor1\"]}*6FB1\012", 179, false},
+      {encode184<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"3pw4vK\",\"channels\":200,\"encodings\":[\"json0\"]}*0B8E\012", 193, false},
+      {encode185<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"AHsiiYMjiib\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"5wmGMY\",\"channels\":209,\"encodings\":[\"json0\"]}*0F08\012", 179, false},
+      {encode186<EncodeOut>, "{\"v\":0,\"s\":18829,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"yjluNH\",\"channels\":92,\"encodings\":[\"json0\"]}*A421\012", 169, false},
+      {encode187<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"GlChiL\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"GVUvoF\",\"channels\":84,\"encodings\":[\"json0\",\"cbor1\"]}*FD59\012", 184, false},
+      {encode188<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"84 oo6\",\"channels\":251,\"encodings\":[\"json0\"]}*D740\012", 205, false},
+      {encode189<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":63564,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"iIU48E\",\"channels\":173,\"encodings\":[\"json0\"]}*FD36\012", 170, false},
+      {encode190<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"quote \\\" and back\\\\slash\",\"board\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"76qj5O\",\"channels\":50,\"encodings\":[\"json0\"]}*D560\012", 197, false},
+      {encode191<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"Dc6k5B\",\"channels\":18,\"encodings\":[\"json0\",\"cbor1\"]}*ED94\012", 171, false},
+      {encode192<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"zN6ICP\",\"channels\":16,\"encodings\":[\"json0\",\"cbor1\"]}*6B95\012", 185, false},
+      {encode193<EncodeOut>, "{\"v\":0,\"s\":59299,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"quote \\\" and back\\\\slash\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"rPhvD2\",\"channels\":85,\"encodings\":[\"json0\"]}*00FB\012", 194, false},
+      {encode194<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"I0\",\"board\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"cLjKwr\",\"channels\":215,\"encodings\":[\"json0\"]}*61E9\012", 172, false},
+      {encode195<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":15282,\"t\":\"HELLO_ACK\",\"device\":\"caf\\u00e9 \\u20ac \\u4e2d\",\"board\":\"emoji \\ud83d\\ude00!\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"xGE0UG\",\"channels\":37,\"encodings\":[\"json0\"]}*A863\012", 192, false},
+      {encode196<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"8Rx7PD3\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"VUW_Uq\",\"channels\":113,\"encodings\":[\"json0\"]}*325B\012", 171, false},
+      {encode197<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"zVMGui\",\"channels\":232,\"encodings\":[\"json0\"]}*7B21\012", 205, false},
+      {encode198<EncodeOut>, "{\"v\":0,\"s\":38242,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"awkFawDwHEcd\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"lzt8Qj\",\"channels\":178,\"encodings\":[\"json0\",\"cbor1\"]}*C0F2\012", 171, false},
+      {encode199<EncodeOut>, "{\"v\":0,\"s\":20174,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"hkHuH\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"qQR- s\",\"channels\":96,\"encodings\":[\"json0\"]}*B691\012", 180, false},
+      {encode200<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"HELLO_ACK\",\"device\":\"\",\"board\":\"quote \\\" and back\\\\slash\",\"fw\":\"0.3.1\",\"protocol\":0,\"uid\":\"yBn6EH\",\"channels\":216,\"encodings\":[\"json0\",\"cbor1\"]}*9011\012", 179, false},
+      {encode201<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"HELLO_ACK\",\"device\":\"lone \\ud800 surrogate\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"NYONhO\",\"channels\":45,\"encodings\":[\"json0\",\"cbor1\"]}*878E\012", 179, false},
+      {encode202<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"HELLO_ACK\",\"device\":\"F7\",\"board\":\"lone \\ud800 surrogate\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"8NjniX\",\"channels\":223,\"encodings\":[\"json0\",\"cbor1\"]}*DFFB\012", 182, false},
+      {encode203<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":29082,\"t\":\"HELLO_ACK\",\"device\":\"emoji \\ud83d\\ude00!\",\"board\":\"\",\"fw\":\"1.0.0-rc1\",\"protocol\":0,\"uid\":\"lJreqi\",\"channels\":238,\"encodings\":[\"json0\"]}*B79D\012", 170, false},
+      {encode204<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":44669,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*CEF9\012", 102, false},
+      {encode205<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*604C\012", 92, false},
+      {encode206<EncodeOut>, "{\"v\":0,\"s\":37841,\"re\":0,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"emoji \\ud83d\\ude00!\"}*D282\012", 84, false},
+      {encode207<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"\"}*8A39\012", 65, false},
+      {encode208<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"quote \\\" and back\\\\slash\"}*6840\012", 93, false},
+      {encode209<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"\"}*F4DA\012", 67, false},
+      {encode210<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*7CC1\012", 112, false},
+      {encode211<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"R87BRUF\"}*B050\012", 82, false},
+      {encode212<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"NACK\",\"code\":\"CONFIG\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*35AF\012", 85, false},
+      {encode213<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":60564,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"caf\\u00e9 \\u20ac \\u4e2d\"}*F68D\012", 90, false},
+      {encode214<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"Upe73dq2\"}*6318\012", 75, false},
+      {encode215<EncodeOut>, "{\"v\":0,\"s\":24486,\"re\":0,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"emoji \\ud83d\\ude00!\"}*B6F4\012", 84, false},
+      {encode216<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"vxcoUg\"}*D751\012", 81, false},
+      {encode217<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":28194,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"emoji \\ud83d\\ude00!\"}*B1A8\012", 84, false},
+      {encode218<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"quote \\\" and back\\\\slash\"}*FAB8\012", 99, false},
+      {encode219<EncodeOut>, "{\"v\":0,\"s\":41934,\"re\":14392,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"quote \\\" and back\\\\slash\"}*97A2\012", 107, false},
+      {encode220<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"\"}*5C10\012", 79, false},
+      {encode221<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"B5\"}*9752\012", 69, false},
+      {encode222<EncodeOut>, "{\"v\":0,\"s\":63733,\"re\":0,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"\"}*F8CA\012", 79, false},
+      {encode223<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":36318,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"emoji \\ud83d\\ude00!\"}*BAE8\012", 98, false},
+      {encode224<EncodeOut>, "{\"v\":0,\"s\":46411,\"re\":65535,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"Z\"}*331C\012", 72, false},
+      {encode225<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"quote \\\" and back\\\\slash\"}*EF29\012", 91, false},
+      {encode226<EncodeOut>, "{\"v\":0,\"s\":42364,\"re\":47952,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"emoji \\ud83d\\ude00!\"}*E102\012", 90, false},
+      {encode227<EncodeOut>, "{\"v\":0,\"s\":33364,\"re\":57778,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*AB06\012", 112, false},
+      {encode228<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"quote \\\" and back\\\\slash\"}*257B\012", 87, false},
+      {encode229<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*ECA6\012", 104, false},
+      {encode230<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"lone \\ud800 surrogate\"}*5A13\012", 82, false},
+      {encode231<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"NACK\",\"code\":\"CONFIG\",\"msg\":\"quote \\\" and back\\\\slash\"}*E109\012", 86, false},
+      {encode232<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"quote \\\" and back\\\\slash\"}*A2B2\012", 89, false},
+      {encode233<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*0CCF\012", 106, false},
+      {encode234<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"\"}*8A58\012", 61, false},
+      {encode235<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":0,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"\"}*F54D\012", 63, false},
+      {encode236<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"\"}*2133\012", 67, false},
+      {encode237<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"NACK\",\"code\":\"UNSUPPORTED_VERSION\",\"msg\":\"quote \\\" and back\\\\slash\"}*FAB8\012", 99, false},
+      {encode238<EncodeOut>, "{\"v\":0,\"s\":10828,\"re\":65535,\"t\":\"NACK\",\"code\":\"INVALID\",\"msg\":\"\"}*AADC\012", 71, false},
+      {encode239<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":38546,\"t\":\"NACK\",\"code\":\"CONFIG\",\"msg\":\"r\"}*6060\012", 71, false},
+      {encode240<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":14901,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*50F0\012", 108, false},
+      {encode241<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"lone \\ud800 surrogate\"}*C6C6\012", 88, false},
+      {encode242<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"NACK\",\"code\":\"STOPPED\",\"msg\":\"lone \\ud800 surrogate\"}*8B52\012", 88, false},
+      {encode243<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"NACK\",\"code\":\"LIMIT\",\"msg\":\"tab\\tnewline\\nreturn\\rbell\\u0007del\\u007f\"}*7CA8\012", 102, false},
+      {encode244<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"homed\":false}],\"uptime_ms\":0}*AFE6\012", 118, false},
+      {encode245<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"fault\":\"DRIVER\",\"homed\":false},{\"enabled\":false,\"fault\":\"DRIVER\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"fault\":\"DRIVER\",\"homed\":true},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true}],\"uptime_ms\":219658630,\"vbus\":1e-05}*463D\012", 370, false},
+      {encode246<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":18446744073709551615}*E621\012", 229, false},
+      {encode247<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"fault\":\"ENCODER\",\"homed\":false},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":412480846}*7082\012", 177, false},
+      {encode248<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":false,\"fault\":\"CONFIG\",\"homed\":true},{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":true}],\"uptime_ms\":0}*2E4A\012", 370, false},
+      {encode249<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"fault\":\"OVERCURRENT\",\"homed\":true},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":true}],\"uptime_ms\":549933605,\"vbus\":1e+16}*990F\012", 200, false},
+      {encode250<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true},{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":0,\"vbus\":-0.0}*447C\012", 297, false},
+      {encode251<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":13091,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":false},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":18446744073709551615,\"vbus\":0.0001}*EA1A\012", 261, false},
+      {encode252<EncodeOut>, "{\"v\":0,\"s\":54890,\"re\":65535,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":true,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"homed\":true}],\"uptime_ms\":219225320}*CA73\012", 371, false},
+      {encode253<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":761552466}*FDEE\012", 218, false},
+      {encode254<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":931641982}*4717\012", 286, false},
+      {encode255<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"fault\":\"OVERCURRENT\",\"homed\":true},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":248819066}*20CD\012", 294, false},
+      {encode256<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":true}],\"uptime_ms\":0,\"vbus\":8.046102557814606}*B9EE\012", 157, false},
+      {encode257<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":35282,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true},{\"enabled\":false,\"homed\":true}],\"uptime_ms\":18446744073709551615,\"vbus\":2.076918743413931e+34}*0317\012", 406, false},
+      {encode258<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":true,\"homed\":true}],\"uptime_ms\":0}*A449\012", 116, false},
+      {encode259<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"fault\":\"ESTOP\",\"homed\":false},{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":true}],\"uptime_ms\":18446744073709551615}*6E47\012", 205, false},
+      {encode260<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":0,\"vbus\":2.371859683136009}*E9EB\012", 377, false},
+      {encode261<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"homed\":true}],\"uptime_ms\":18446744073709551615}*36C0\012", 136, false},
+      {encode262<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"fault\":\"CONFIG\",\"homed\":false}],\"uptime_ms\":0,\"vbus\":-2.362901166183171}*F259\012", 157, false},
+      {encode263<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":40057,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"fault\":\"CONFIG\",\"homed\":false},{\"enabled\":false,\"fault\":\"OVERTEMP\",\"homed\":true}],\"uptime_ms\":18446744073709551615}*46B4\012", 233, false},
+      {encode264<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":false,\"fault\":\"ENCODER\",\"homed\":false},{\"enabled\":false,\"fault\":\"OVERCURRENT\",\"homed\":false},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":0}*D4BC\012", 267, false},
+      {encode265<EncodeOut>, "{\"v\":0,\"s\":26114,\"re\":1,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":false},{\"enabled\":true,\"fault\":\"OVERCURRENT\",\"homed\":true}],\"uptime_ms\":0}*5D37\012", 196, false},
+      {encode266<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":true}],\"uptime_ms\":0,\"vbus\":-0.0}*8EEB\012", 191, false},
+      {encode267<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":1,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[],\"uptime_ms\":322254192,\"vbus\":0.0001}*E745\012", 105, false},
+      {encode268<EncodeOut>, "{\"v\":0,\"s\":57762,\"re\":1,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[],\"uptime_ms\":336512530}*EC92\012", 95, false},
+      {encode269<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":true},{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":false,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":true}],\"uptime_ms\":18446744073709551615}*DF4E\012", 387, false},
+      {encode270<EncodeOut>, "{\"v\":0,\"s\":39335,\"re\":65535,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":true,\"homed\":true}],\"uptime_ms\":18446744073709551615}*BFE2\012", 141, false},
+      {encode271<EncodeOut>, "{\"v\":0,\"s\":14310,\"re\":58186,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":false},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":false,\"fault\":\"OVERTEMP\",\"homed\":false},{\"enabled\":true,\"homed\":true}],\"uptime_ms\":0,\"vbus\":-0.0}*2114\012", 347, false},
+      {encode272<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":0,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"homed\":true}],\"uptime_ms\":704734710}*F126\012", 281, false},
+      {encode273<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":24464,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":true,\"fault\":\"OVERTEMP\",\"homed\":true},{\"enabled\":false,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":true,\"fault\":\"OVERTEMP\",\"homed\":false},{\"enabled\":false,\"fault\":\"OVERCURRENT\",\"homed\":true}],\"uptime_ms\":18446744073709551615}*B54C\012", 304, false},
+      {encode274<EncodeOut>, "{\"v\":0,\"s\":37456,\"re\":0,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":true,\"homed\":true},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":false}],\"uptime_ms\":198044680,\"vbus\":1.256727927116218e-88}*1DAD\012", 200, false},
+      {encode275<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":52405,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"fault\":\"LIMIT\",\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":513690628,\"vbus\":0.5}*CDEF\012", 326, false},
+      {encode276<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":0,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"homed\":true}],\"uptime_ms\":18446744073709551615}*F745\012", 212, false},
+      {encode277<EncodeOut>, "{\"v\":0,\"s\":65535,\"re\":1,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":true,\"homed\":false}],\"uptime_ms\":18446744073709551615}*91EE\012", 183, false},
+      {encode278<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":65535,\"t\":\"STATUS\",\"state\":\"fault\",\"channels\":[{\"enabled\":false,\"fault\":\"ESTOP\",\"homed\":true},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true},{\"enabled\":false,\"homed\":false},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":true}],\"uptime_ms\":0,\"vbus\":1.2345678901234568e+17}*A0D6\012", 369, false},
+      {encode279<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"fault\":\"CONFIG\",\"homed\":true},{\"enabled\":false,\"fault\":\"UNDERVOLTAGE\",\"homed\":true},{\"enabled\":true,\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"DRIVER\",\"homed\":true},{\"enabled\":false,\"fault\":\"OVERCURRENT\",\"homed\":false}],\"uptime_ms\":18446744073709551615}*9B5A\012", 371, false},
+      {encode280<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"STATUS\",\"state\":\"idle\",\"channels\":[{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"fault\":\"ENCODER\",\"homed\":true},{\"enabled\":true,\"homed\":true},{\"enabled\":false,\"fault\":\"DRIVER\",\"homed\":false},{\"enabled\":false,\"fault\":\"WATCHDOG\",\"homed\":false},{\"enabled\":false,\"homed\":false}],\"uptime_ms\":513260687,\"vbus\":0.0001}*8603\012", 348, false},
+      {encode281<EncodeOut>, "{\"v\":0,\"s\":0,\"re\":65535,\"t\":\"STATUS\",\"state\":\"enabled\",\"channels\":[{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"homed\":false},{\"enabled\":false,\"fault\":\"ENCODER\",\"homed\":false},{\"enabled\":false,\"homed\":true},{\"enabled\":false,\"homed\":true},{\"enabled\":true,\"fault\":\"ESTOP\",\"homed\":true}],\"uptime_ms\":0}*CAB0\012", 310, false},
+      {encode282<EncodeOut>, "{\"v\":0,\"s\":1,\"re\":1,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":true,\"homed\":true}],\"uptime_ms\":0}*336A\012", 112, false},
+      {encode283<EncodeOut>, "{\"v\":0,\"s\":36939,\"re\":65535,\"t\":\"STATUS\",\"state\":\"estop\",\"channels\":[{\"enabled\":false,\"fault\":\"DRIVER\",\"homed\":false},{\"enabled\":false,\"fault\":\"FOLLOWING_ERROR\",\"homed\":false}],\"uptime_ms\":0,\"vbus\":3.94467}*4215\012", 212, false},
+      {encode284<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":350213282689,\"d\":[[1e-05,1.6598062275523972e+181,0.0001,7.012309152963763]]}*2564\012", 122, false},
+      {encode285<EncodeOut>, "{\"v\":0,\"s\":12111,\"t\":\"TELEMETRY\",\"t_us\":620383714802,\"d\":[[1e+16,1.2345678901234568e+17],[9.812822044808888e-07,-7.52974],[1.2345678901234568e+17,5.820766091346741e-11],[4.186523555352066,-1.4589149128630918],[-0.0,1e+16],[1.81949623037081e-07,1.0],[-1.2474001934592e+291,0.0001]]}*B000\012", 287, false},
+      {encode286<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":664634409453,\"d\":[[0.0,-7.52316384526264e-37,1e-05]]}*B206\012", 95, false},
+      {encode287<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":666538729990,\"d\":[[-7.996791071457491e-07,1e+16,3.224453925388582e+265],[1e-05,-9.076030935533344e+279,1.2345678901234568e+17],[1e+16,0.0001,1.0],[-3.932108,-3.127856365602801e-07,6.083244254924745e-292],[1.0,1e+16,1e+16],[3.7949192670926184,-7.385153988658493,0.0]]}*3ED7\012", 313, false},
+      {encode288<EncodeOut>, "{\"v\":0,\"s\":63992,\"t\":\"TELEMETRY\",\"t_us\":259198136766,\"d\":[[0.2624652576812707,1.2345678901234568e+17,-1.542348713665846e-179,1.2345678901234568e+17],[0.0,2.507189,1e-05,0.0]]}*B7AB\012", 181, false},
+      {encode289<EncodeOut>, "{\"v\":0,\"s\":19031,\"t\":\"TELEMETRY\",\"t_us\":602382592919,\"d\":[[8.467568243383827],[3.296290587587911e-07],[1e+16],[1.0]]}*2B2D\012", 123, false},
+      {encode290<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":611689010948,\"d\":[[1.0,0.0,0.0001]]}*DEAE\012", 78, false},
+      {encode291<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":1020464188665,\"d\":[[-0.0,1e+16,4.341325682588042e-165,-2.7657736066999106e-07],[1.0,-2.7,0.0001,1.2345678901234568e+17]]}*7D69\012", 163, false},
+      {encode292<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":1012690908220,\"d\":[[1e+16,-9.842896547773618]]}*37B1\012", 89, false},
+      {encode293<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":145821819523,\"d\":[[0.0,-2.1706361809289704e+284,-8.507059173023462e+37],[1.0,0.0,8.43],[1e-05,3.6302,-7.82],[1e+16,5.65094332580936e+294,1.2345678901234568e+17],[1.2345678901234568e+17,-0.0,2.247850653807272e-07],[-0.0,0.0001,1.0],[1.0,-1.3803492693581128e+70,5.826828696250162e-157]]}*667A\012", 327, false},
+      {encode294<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":723827780195,\"d\":[[1.0,1.2345678901234568e+17,-3.653654745906734e-07,0.0001,-3.3933754725026384e-242],[1e-05,-8.845902975001724e+201,1.2345678901234568e+17,1.0,0.0],[1.0,0.0001,1.0429624198832569e+93,1e+16,-1.5791665472885458e-260],[0.0001,1e-05,9.2,1e+16,-1.9322687615086292e+171]]}*2B41\012", 325, false},
+      {encode295<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":1077748828222,\"d\":[[1.6578092e-316,1.0],[0.0001,3.2373777591897593e+196]]}*90FB\012", 120, false},
+      {encode296<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":163318484731,\"d\":[[1.2345678901234568e+17,-9.632296361581146,0.582,1.0,0.65],[1e+16,1e+16,1.2345678901234568e+17,-6.510055107688191e-07,-0.0],[-5.5409183951016e-07,-1.4474011154664524e+76,-6.312675098286791,6.798566308054619e+184,1e+16]]}*F310\012", 284, false},
+      {encode297<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":491225982236,\"d\":[[1.757388200993436e+159,5.8,1e+16,9.684405703243815e-07,0.0],[9.11581,-9.509236249433939e-07,1.0,-7.118425797334283e-08,-0.0],[-0.0,-0.0,1.2345678901234568e+17,-8.358208510844959e-07,-3.193344495255552e+293],[-2.175541218577478e+186,1.668739871813211e+94,0.0001,6.624337284222476e-170,1.0],[-1.6313261169996311e-55,-3.307758719453848e+284,1.0,1e-05,4.8941507462889974e-285],[-2.7016136048916335e-225,-0.0,-9.895866763687838,-0.0,7.199443]]}*CBEB\012", 500, false},
+      {encode298<EncodeOut>, "{\"v\":0,\"s\":21554,\"t\":\"TELEMETRY\",\"t_us\":917720078057,\"d\":[[1.0,1.0],[-0.0,-9.64353531202233e-07],[7.367624582534493e+213,0.8047170933288701]]}*2AF5\012", 148, false},
+      {encode299<EncodeOut>, "{\"v\":0,\"s\":48988,\"t\":\"TELEMETRY\",\"t_us\":945885961054,\"d\":[[33554432.0,6.386164997892629e+132,-0.0,9.406613908431343e-07],[2.519877785355709e-07,5.5799408732974936,1e+16,-5.2835]]}*659D\012", 185, false},
+      {encode300<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":1076503413574,\"d\":[[1.0,8.817033075502559e+202,5.661196662488486],[1.0,-2.1895288505075267e-47,-2.04796],[1e-05,-7.259511557791609,-0.0],[-5.392810495407156,1.0,-0.0]]}*106D\012", 210, false},
+      {encode301<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":231401975625,\"d\":[[0.0,-8.040117848847012e-07],[-2.9419061369246172e-140,-0.0]]}*CC46\012", 122, false},
+      {encode302<EncodeOut>, "{\"v\":0,\"s\":60766,\"t\":\"TELEMETRY\",\"t_us\":286441445764,\"d\":[[5.36514],[1e+16],[6.57466814009689],[-7.863229470143499e-07],[9.936115790724537e+232]]}*9F5E\012", 152, false},
+      {encode303<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":930455501815,\"d\":[[-3.574,1.0]]}*16A5\012", 74, false},
+      {encode304<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":1098709738246,\"d\":[[1e+16,-9.505024],[-0.0,2.269007733883336e+279],[-9.366726210075233e-07,1.2345678901234568e+17]]}*7821\012", 158, false},
+      {encode305<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":66105387517,\"d\":[[0.0,1e-05,1.0],[-7.627939870415774e-07,1.2345678901234568e+17,8.585385052307671e-08],[-6.53563,3.2454239277784396,0.0],[1.2345678901234568e+17,-1.463023860841312e-98,5.617791046444737e+306],[-0.0,1e+16,6.684833588084462e-07],[-2.6931895815927672e+213,-8.603869072654486,6.056664089894724]]}*4389\012", 350, false},
+      {encode306<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":637198178323,\"d\":[[1e+16],[2.922762962192959e-07],[0.5381469111754384],[7.9724800169708985],[1.2345678901234568e+17]]}*2EB1\012", 164, false},
+      {encode307<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":415395060542,\"d\":[[-4.1718496795330275e+93,-3.719900557563441e-08,2.326706765269533e-223,-5.787514503231497,1.0],[1.2345678901234568e+17,-0.7396625823992871,-6.132702719961387e-07,-7.555786372591432e+22,4.16],[-7.755288111904289,1e-05,-3.80218313259032e-211,-8.515852676574295e-07,-2.0611100242012037e+165],[1.0,1e+16,1.2345678901234568e+17,1.0,-3.0]]}*42F5\012", 394, false},
+      {encode308<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":477738487108,\"d\":[[2.941796710330669e-185,1e+16]]}*025A\012", 92, false},
+      {encode309<EncodeOut>, "", 0, false},
+      {encode310<EncodeOut>, "{\"v\":0,\"s\":38603,\"t\":\"TELEMETRY\",\"t_us\":567603244639,\"d\":[[-5.9,1.2345678901234568e+17,8.1957,1.2345678901234568e+17,1e-05],[1.0,3.94788,1.0,6.783321379043816e-167,0.0001],[-0.0,1.6176474458438719e-07,6.873078387001734e-291,1.2345678901234568e+17,5.0406],[0.0001,-0.0,1.0213849949702687e-146,6.216048151009714e-170,8.4],[1e+16,-0.0,7.7944,1.2345678901234568e+17,5.082927152947018],[1e+16,1.2345678901234568e+17,0.0001,1.2345678901234568e+17,-3.1691265005705735e+29]]}*0391\012", 473, false},
+      {encode311<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":541156596782,\"d\":[[-0.0,-2.206260905240795e+217,1.0],[1e-05,3.1611349301117677,1e-05],[1e-05,-0.0,1.2345678901234568e+17]]}*306F\012", 169, false},
+      {encode312<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":348180245805,\"d\":[[6.909772275215539e-07,0.0001]]}*A747\012", 92, false},
+      {encode313<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":275543032776,\"d\":[[-8.433758354584419e-81],[1e-05],[9.27318931115636e-07],[-1.5639193270024457e+118],[0.0001]]}*0A9C\012", 153, false},
+      {encode314<EncodeOut>, "{\"v\":0,\"s\":3232,\"t\":\"TELEMETRY\",\"t_us\":64910225408,\"d\":[[1e+16,8.64,-4.0324892439030614e-07,1e+16,1.0],[1e-05,-8.0,5.745696699864588e-188,1e+16,9.210687]]}*3F35\012", 161, false},
+      {encode315<EncodeOut>, "{\"v\":0,\"s\":0,\"t\":\"TELEMETRY\",\"t_us\":659005400290,\"d\":[[-3.828237276224331e+84,1.5105245640223952,0.0001,-2.999393627791262e-241,-0.0],[-2.071,1e+16,-1.3221119375804972e+123,7.95948,-2.8954620568324487e-18],[1.2345678901234568e+17,1.0,-6.387193064840601e-07,0.0,-2.612953247388871e-08],[1.2345678901234568e+17,1e-05,0.0001,-1.077275832637107e+214,-4.669592413159331e-07],[1e+16,-0.0,-0.0,9.090642,1e-05]]}*928E\012", 410, false},
+      {encode316<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":1068948381613,\"d\":[[1e+16],[0.0001]]}*A238\012", 79, false},
+      {encode317<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":132052362858,\"d\":[[-0.0,8.618206661096855e+214,1.0,0.0001,1.0],[-3.6855101804897865e+165,-5.1564893513244734e+269,-3.3821766451432866e-242,-0.0,1.2345678901234568e+17],[1e-05,-9.7,1.5135637360456685e-24,1e+16,-1.312085177259197e-141]]}*0F24\012", 281, false},
+      {encode318<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":183265096517,\"d\":[[1e-05,-0.0,1e+16,-4.342545945255003],[3.931365215818563e-236,1e-05,1.0,3.946674],[-4.1516249279779053e-07,1.3363823550460978e-51,9.384396036005875e+254,0.0001],[1.0,1e-05,-1.4772765788457177e-126,-3.7266143447815248],[3.506894958413445e-192,0.0001,1.0,3.384606560206073e+125],[1.7440603504673385e-105,1.2345678901234568e+17,0.0,2.094969989053531e+152]]}*F50C\012", 414, false},
+      {encode319<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":633163457693,\"d\":[[-5.90791,-0.0,0.0001],[1.5044187428017608,-1.2019831320169866e+23,6.483618076376552e+178],[-9.8078,1e-05,-3.1637774263839516e-99]]}*6D59\012", 196, false},
+      {encode320<EncodeOut>, "{\"v\":0,\"s\":1,\"t\":\"TELEMETRY\",\"t_us\":932196019102,\"d\":[[1.0,0.0,-2.8088955232223686e+306,1.0130653244338362e+177,-0.0],[1e-05,-1.1805916207174113e+21,1.2345678901234568e+17,0.0001,-4.981981473527103e-07],[-7.5075168288047e+255,0.0001,-1.8367099231598242e-40,1e+16,-0.0],[1.3475484549617215e-293,-4.830671903771573e+170,-0.0,1.6401064715739963e-142,-9.336826278008154]]}*BB51\012", 374, false},
+      {encode321<EncodeOut>, "{\"v\":0,\"s\":6955,\"t\":\"TELEMETRY\",\"t_us\":460889039082,\"d\":[[1.0,1.0,-0.0],[1.2129047596099289e+229,7.662477704329444e+53,1e+16],[1e-05,0.0001,1e+16],[0.0001,3.785766995733679e-270,0.0001],[0.0001,1e-05,2.4494416553286712e+201],[3.132260211740573e-07,-6.925534650221464e-152,1.8427550902448932e+165]]}*C8BD\012", 304, false},
+      {encode322<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":948767676584,\"d\":[[-0.0]]}*0F76\012", 72, false},
+      {encode323<EncodeOut>, "{\"v\":0,\"s\":65535,\"t\":\"TELEMETRY\",\"t_us\":310601303242,\"d\":[[1e+16],[0.0],[-1.866301121210732e-07]]}*7859\012", 104, false},
       {encode324<EncodeOut>, "", 0, false},
       {encode325<EncodeOut>, "", 0, false},
       {encode326<EncodeOut>, "", 0, false},

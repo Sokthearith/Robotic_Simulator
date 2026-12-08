@@ -103,6 +103,7 @@ The backend's mapping converts joint values to actuator values
 | `STOP` | `ch?`, `mode: "decel" \| "hold" \| "disable"` | `ACK` (always processed first) |
 | `CLEAR_FAULT` | `ch?` | `ACK` / `NACK` |
 | `SET_ZERO` | `ch`, `pos` | `ACK`: sets the current encoder reading to `pos` |
+| `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); 📋 FakeDevice P5-T4, firmware P5-T9 |
 
 ### Device → host
 
@@ -132,6 +133,14 @@ The backend's mapping converts joint values to actuator values
 The frontend builds its UI from capabilities. For example, the current graph
 is only offered if `"cur"` appears in `telemetry`.
 
+**`gains`** (optional, Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md)): the
+names `SET_GAINS` takes for that channel, after `max_rate_hz`:
+`..."max_rate_hz":1000,"gains":["kp","ki","kd","i_max"]}` for a PID
+channel; a channel whose loop runs in a drive lists the drive's own names (an ODrive: `["pos_gain","vel_gain","vel_integrator_gain"]`,
+[ADR-0014](adr/0014-odrive-can-channel.md)). Absent: its gains can't be changed
+while it runs. `features` lists `pid_tuning` when at least one channel has
+`gains`. A host that doesn't know the field ignores it.
+
 **More channels than fit in one line**
 ([ADR-0009](adr/0009-capabilities-across-lines.md)): a 512-byte line holds
 about two channels like the one above. A bigger board answers one
@@ -154,7 +163,7 @@ backend, `split_capabilities` and `CapabilitiesCollector`
 | Rule | Value (default) |
 |---|---|
 | ACK timeout | 100 ms over serial, 300 ms over Wi-Fi. For a multi-line `CAPABILITIES` it restarts with each line |
-| Retries | 2, only for idempotent messages (`CONFIGURE_JOINT`, `SET_*`, `GET_*`, `STOP`) |
+| Retries | 2, only for idempotent messages (`CONFIGURE_JOINT`, `SET_*` including `SET_GAINS`, `GET_*`, `STOP`) |
 | Streaming setpoints | `SET_POSITION` at 50–200 Hz may run with `ack: false`. Loss is detected through telemetry. |
 | Watchdog | Armed by the first valid message. No valid message (a `HEARTBEAT` counts) within `watchdog_ms` → each enabled channel performs its `stop_mode` and latches `WATCHDOG` (§6), the device reports `FAULT WATCHDOG` **once** and turns telemetry off. The next valid message re-arms the watchdog; motion needs `CLEAR_FAULT` and `ENABLE` |
 | Heartbeat | The host sends one every `watchdog_ms / 3` when no other traffic |
@@ -175,6 +184,7 @@ backend, `split_capabilities` and `CapabilitiesCollector`
 | `OVERCURRENT` / `OVERTEMP` / `UNDERVOLTAGE` | Driver protection | disable, latch |
 | `ESTOP` | Hardware E-stop input active | disable all, latch until released + `CLEAR_FAULT` |
 | `CONFIG` | Invalid configuration | NACK, stay disabled |
+| `DRIVER` | The motor driver reports an error, or stopped answering (a drive with its own loop, such as an ODrive over CAN: an axis error in its heartbeat, or no heartbeat for 500 ms while enabled). Phase 5, [ADR-0014](adr/0014-odrive-can-channel.md) | disable, latch |
 
 "Latch" means the fault stays until the host sends `CLEAR_FAULT`, and
 motion needs `ENABLE` again. While a fault is latched, motion is refused with

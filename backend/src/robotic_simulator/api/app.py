@@ -25,6 +25,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from robotic_simulator import __version__
+from robotic_simulator.api import editor, recordings
 from robotic_simulator.api.ws import create_ws_router
 from robotic_simulator.hardware.manager import DeviceManager
 from robotic_simulator.model import RobotCatalog, RobotDescriptionError
@@ -127,8 +128,10 @@ def create_app(
             print(f" [✓] Self-test report written to {report_path}", flush=True)
             return JSONResponse({"ok": True})
 
-    # Before the static mount at "/", which would otherwise claim /ws.
+    # Before the static mount at "/", which would otherwise claim /ws and /api/*.
     app.include_router(create_ws_router(catalog, manager=devices))
+    app.include_router(recordings.router)  # GET /api/recordings/{id}.csv (P5-T5)
+    app.include_router(editor.router)  # /api/editor/* (Phase 6)
 
     if web_dir is not None and (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")

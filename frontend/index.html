@@ -22,6 +22,10 @@
           </h1>
           <!-- hw-compact: hidden in hardware mode below 1536 px, where Enable motors and STOP need the room. -->
           <p class="hw-compact text-xs text-muted">World frame: Z up, X right, Y away from you (metres)</p>
+          <!-- Phase 6 builds the page (ADR-0016); the link is here from P5-T1 so Phase 6 never edits this file. -->
+          <a id="link-editor" href="/editor.html" class="hw-compact inline-flex items-center gap-1 text-xs font-semibold text-primary underline-offset-2 hover:underline">
+            <i data-lucide="pencil-ruler" class="h-3.5 w-3.5" aria-hidden="true"></i> Robot editor
+          </a>
         </div>
       </div>
 
@@ -190,6 +194,10 @@
       <div class="flex justify-between"><span class="text-muted">Interference</span><span id="hud-coll" class="num font-bold">--</span></div>
       <div id="hud-coll-detail" class="text-xs leading-snug whitespace-pre-line text-danger"></div>
     </div>
+
+    <!-- Phase 5 mount points: the telemetry dock (P5-T7) and the tuning panel (P5-T8). Hidden until they land. -->
+    <section id="telemetry-dock" class="telemetry-dock" aria-label="Telemetry graphs" hidden></section>
+    <section id="tuning-panel" class="tuning-panel" aria-label="Tuning" hidden></section>
 
     <div id="toast" class="toast panel absolute right-4 bottom-44 z-30 max-w-sm rounded-xl px-4 py-3 text-xs" role="status" aria-live="polite" hidden></div>
 
