@@ -58,6 +58,10 @@ PLACEHOLDER_EFFORT = 1000.0
 PLACEHOLDER_VELOCITY = 1.0
 """Written as ``<limit velocity>`` when a revolute or prismatic joint has none."""
 
+PLACEHOLDER_INERTIA = 1e-4
+"""``ixx = iyy = izz`` (kg m²) of a link that has a mass: the robot file has no
+inertia tensor, and URDF's ``<inertial>`` requires one."""
+
 
 @dataclass(frozen=True)
 class UrdfExport:
@@ -138,6 +142,19 @@ def _link(link: Link, warnings: list[str]) -> ET.Element:
             geometry_element, origin = geometry
             collisions.append(_part("collision", shape, origin, geometry_element))
     element.extend(collisions)
+    if link.mass is not None:
+        inertial = ET.SubElement(element, "inertial")
+        com = link.com or (0.0, 0.0, 0.0)
+        ET.SubElement(inertial, "origin", {"xyz": _vec(com), "rpy": "0.0 0.0 0.0"})
+        ET.SubElement(inertial, "mass", {"value": _num(link.mass)})
+        i = _num(PLACEHOLDER_INERTIA)
+        attrs = {"ixx": i, "ixy": "0.0", "ixz": "0.0", "iyy": i, "iyz": "0.0", "izz": i}
+        ET.SubElement(inertial, "inertia", attrs)
+        warnings.append(
+            f"link '{link.name}': its mass and centre of mass are exported, but the robot"
+            f" file has no inertia tensor, so <inertia> is a placeholder"
+            f" ({PLACEHOLDER_INERTIA:g} kg m² on the diagonal)"
+        )
     return element
 
 
@@ -169,13 +186,13 @@ def _geometry(
         radius = max(top, bottom)
         why = []
         if top != bottom:
-            why.append(f"a cone (radius_top {_num(top)} m, radius_bottom {_num(bottom)} m)")
+            why.append(f"a cone (radius_top {top:.4g} m, radius_bottom {bottom:.4g} m)")
         if inner > 0:
-            why.append(f"a hollow tube (radius_inner {_num(inner)} m)")
+            why.append(f"a hollow tube (radius_inner {inner:.4g} m)")
         if why:
             warnings.append(
                 f"link '{link}': {label} is {' and '.join(why)}, which URDF has no shape for;"
-                f" exported as its bounding solid cylinder (radius {_num(radius)} m)"
+                f" exported as its bounding solid cylinder (radius {radius:.4g} m)"
             )
         attrs = {"radius": _num(radius), "length": _num(p["length"])}
         return ET.Element("cylinder", attrs), shape.origin
@@ -187,7 +204,7 @@ def _geometry(
         centre = ((length + r2 - r1) / 2.0, 0.0, 0.0)
         warnings.append(
             f"link '{link}': {label} is a hull, which URDF has no shape for;"
-            f" exported as its bounding box ({_vec(size)} m)"
+            f" exported as its bounding box ({' x '.join(f'{v:.4g}' for v in size)} m)"
         )
         return ET.Element("box", {"size": _vec(size)}), _shifted(shape.origin, centre)
     if shape.shape == "mesh":
@@ -242,6 +259,16 @@ def _joint(joint: Joint, warnings: list[str]) -> ET.Element:
                     f" gear_ratio {_num(hw.gear_ratio)}, direction {hw.direction},"
                     f" zero_offset {_num(hw.zero_offset)} {unit}"
                     " (the robot file's mapping; URDF does not use it)"
+                )
+            )
+        )
+    if joint.limits.acceleration is not None:
+        unit = "m/s^2" if joint.type == "prismatic" else "rad/s^2"
+        element.append(
+            ET.Comment(
+                _comment(
+                    f"limits.acceleration {_num(joint.limits.acceleration)} {unit}"
+                    " (the robot file's; URDF has no acceleration limit)"
                 )
             )
         )
@@ -308,7 +335,7 @@ def _copy(element: ET.Element) -> ET.Element:
 
 
 # Characters XML 1.0 can't hold at all, even escaped.
-_NOT_XML = re.compile("[^\t\n\r\x20-퟿-�\U00010000-\U0010ffff]")
+_NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 def _clean(text: Any) -> str:
@@ -335,5 +362,9 @@ def _header(model: RobotModel) -> str:
         "Units: metres, radians, seconds.",
         f'effort="{_num(PLACEHOLDER_EFFORT)}" in every <limit> is a placeholder:'
         " the robot file has no effort limits, and URDF requires one.",
+        "Not exported: acceleration limits (a comment in each joint), inertia tensors"
+        f" (a placeholder {_num(PLACEHOLDER_INERTIA)} kg m^2 where a link has a mass),"
+        " materials' metalness and roughness, and the ik, collision, display and home"
+        " blocks.",
     ]
     return _comment("\n  ".join(lines))

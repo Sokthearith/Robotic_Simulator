@@ -21,6 +21,7 @@ from robotic_simulator.model import RobotCatalog, load_robot_text
 from robotic_simulator.model.robot import Origin, RobotModel, Shape
 from robotic_simulator.model.urdf_export import (
     PLACEHOLDER_EFFORT,
+    PLACEHOLDER_INERTIA,
     PLACEHOLDER_VELOCITY,
     UrdfExport,
     export_urdf,
@@ -456,3 +457,29 @@ def test_mesh_is_visual_only() -> None:
 def test_export_is_pure() -> None:
     model = RobotCatalog().load("scara")
     assert export_urdf(model) == export_urdf(model)
+
+
+def test_mass_com_and_acceleration_are_kept_and_the_placeholder_inertia_is_warned() -> None:
+    text = SMALL.replace(
+        "    collisions:\n      - {name: guard",
+        "    inertial: {mass: 1.5, com: [0.1, 0, 0.02]}\n    collisions:\n      - {name: guard",
+    ).replace('velocity: "90deg/s"}', 'velocity: "90deg/s", acceleration: "360deg/s^2"}')
+    model = load_robot_text(text, filename="robots/small.yaml", expected_name="small")
+    result = export_urdf(model)
+    root = ET.fromstring(result.text)
+    inertial = _link(root, "arm").find("inertial")
+    assert inertial is not None
+    assert inertial.find("mass").get("value") == "1.5"  # type: ignore[union-attr]
+    assert inertial.find("origin").get("xyz") == "0.1 0.0 0.02"  # type: ignore[union-attr]
+    assert inertial.find("inertia").get("ixx") == repr(PLACEHOLDER_INERTIA)  # type: ignore[union-attr]
+    assert _link(root, "base").find("inertial") is None  # no mass, no <inertial>
+    (warning,) = [w for w in result.warnings if "inertia" in w]
+    assert "link 'arm'" in warning and "placeholder" in warning
+    assert f"limits.acceleration {math.radians(360)!r} rad/s^2" in result.text
+    assert "Not exported: acceleration limits" in result.text
+
+
+def test_warnings_show_short_numbers(small: tuple[RobotModel, UrdfExport, ET.Element]) -> None:
+    _, result, _ = small
+    (hull,) = [w for w in result.warnings if "hull" in w]
+    assert "(0.37 x 0.08 x 0.02 m)" in hull, hull
