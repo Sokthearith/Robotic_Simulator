@@ -142,31 +142,28 @@ bool ODriveChannel::Every::due(uint32_t step_us, uint32_t period_us) {
 
 bool ODriveChannel::NodeCheck::configure(const char* motor, const char* /*encoder*/) {
   reason_[0] = '\0';
-  double id = 0.0;
-  if (protocol::settingNumber(motor, "node_id", &id)) {
-    if (id == static_cast<double>(channel_.nodeId())) {
-      return true;
-    }
-    // The profile and the firmware disagree: refuse at connect, naming both.
-    if (id >= 0.0 && id <= 1e6 && id == static_cast<double>(static_cast<long>(id))) {
-      snprintf(reason_, sizeof(reason_), "profile node_id %ld, but this firmware drives node %u",
-               static_cast<long>(id), static_cast<unsigned>(channel_.nodeId()));
-    } else {
-      snprintf(reason_, sizeof(reason_), "node_id must be this firmware's node %u",
-               static_cast<unsigned>(channel_.nodeId()));
-    }
+  if (!protocol::hasSetting(motor, "node_id")) {
+    return true;  // none: the compiled-in one
+  }
+  const unsigned mine = channel_.nodeId();
+  int64_t id = 0;
+  if (!protocol::settingInt(motor, "node_id", &id)) {
+    // null, a string, a bool, a fraction, an array, an object
+    snprintf(reason_, sizeof(reason_), "node_id must be an integer (this firmware drives node %u)",
+             mine);
     return false;
   }
-  char text[2];
-  bool flag = false;
-  // A node_id that isn't a number is refused; none at all keeps the compiled-in one.
-  if (protocol::settingString(motor, "node_id", text, sizeof(text)) ||
-      protocol::settingBool(motor, "node_id", &flag)) {
-    snprintf(reason_, sizeof(reason_), "node_id must be a number (this firmware drives node %u)",
-             static_cast<unsigned>(channel_.nodeId()));
-    return false;
+  if (id == static_cast<int64_t>(mine)) {
+    return true;
   }
-  return true;
+  // The profile and the firmware disagree: refuse at connect, naming both.
+  if (id >= 0 && id <= 1000000) {
+    snprintf(reason_, sizeof(reason_), "profile node_id %ld, but this firmware drives node %u",
+             static_cast<long>(id), mine);
+  } else {
+    snprintf(reason_, sizeof(reason_), "node_id must be this firmware's node %u", mine);
+  }
+  return false;
 }
 
 ODriveChannel::ODriveChannel(ICanBus& bus, uint8_t node_id)
@@ -192,6 +189,9 @@ ODriveChannel::ODriveChannel(ODriveBus* bus, uint8_t node_id, const Config& conf
   gains_[0] = config.pos_gain;
   gains_[1] = config.vel_gain;
   gains_[2] = config.vel_integrator_gain;
+  for (bool& k : known_) {
+    k = config.gains_known;
+  }
   index_ = bus_ != nullptr ? bus_->attach(this) : -1;
   // Stagger the channels of one bus by 2 ms, so their requests (and the
   // replies) don't all land in the same tick: an MCP2515 has 2 receive buffers.
@@ -225,7 +225,7 @@ bool ODriveChannel::online() const {
 bool ODriveChannel::begin() {
   enabled_ = false;
   phase_ = Phase::Off;
-  mode_sent_ = Phase::Off;
+  enable_step_ = kEnableSteps;
   const bool ok = bus_ != nullptr && index_ >= 0 && bus_->begin();
   sendIdle();  // whatever an earlier run left the axis in (SAFETY.md rule 1)
   measure();
@@ -253,6 +253,7 @@ void ODriveChannel::setLimits(const Limits& limits) {
 
 Result ODriveChannel::setGains(const GainSetting* gains, uint8_t count) {
   float next[kGainCount] = {gains_[0], gains_[1], gains_[2]};
+  bool named[kGainCount] = {false, false, false};
   for (uint8_t i = 0; i < count; ++i) {
     const double v = gains[i].value;
     const char* name = gains[i].name;
@@ -267,12 +268,23 @@ Result ODriveChannel::setGains(const GainSetting* gains, uint8_t count) {
       return Result::Invalid;
     }
     next[k] = static_cast<float>(v);
+    named[k] = true;
+  }
+  // Set_Vel_Gains carries vel_gain and vel_integrator_gain together: never
+  // with a value the drive may not have (a placeholder), so naming one needs
+  // the other known.
+  const bool vel_named = named[1] || named[2];
+  if (vel_named && (!(named[1] || known_[1]) || !(named[2] || known_[2]))) {
+    return Result::Invalid;
   }
   for (uint8_t k = 0; k < kGainCount; ++k) {
     gains_[k] = next[k];
+    known_[k] = known_[k] || named[k];
   }
-  pos_gain_pending_ = true;
-  vel_gains_pending_ = true;
+  // Every frame whose values are all known goes out (one SET_GAINS: one
+  // Set_Pos_Gain and one Set_Vel_Gains); an unknown one is left alone.
+  pos_gain_pending_ = known_[0];
+  vel_gains_pending_ = known_[1] && known_[2];
   sendGains();  // the trajectory, the target and any latched fault are untouched
   return Result::Ok;
 }
@@ -300,7 +312,9 @@ Result ODriveChannel::enable() {
     idle_pending_ = false;
     enabled_ = true;
     phase_ = Phase::Hold;
+    setpoint_pending_ = false;
     setpoint_timer_.wait_us = static_cast<int32_t>(ms(config_.setpoint_period_ms));
+    enable_step_ = 0;
     sendEnable();
   }
   traj_.hold();  // an enabled channel stops its motion (as Channel)
@@ -308,14 +322,38 @@ Result ODriveChannel::enable() {
   return Result::Ok;
 }
 
-void ODriveChannel::sendEnable() {
-  // Velocity 0 first, then hold here, then closed loop: the motor can't jump
-  // to an old target or run off at an old speed (ADR-0014, as DCLabRobot does).
-  bool ok = send(cs::setInputVel(node_, cs::InputVel{0.0f, 0.0f}));
-  ok = sendMode(Phase::Hold) && ok;
-  ok = send(cs::setInputPos(node_, cs::InputPos{hold_turns_, 0.0f, 0.0f})) && ok;
-  ok = send(cs::setAxisState(node_, cs::AxisState::ClosedLoopControl)) && ok;
-  enable_pending_ = !ok;
+bool ODriveChannel::sendEnable() {
+  // In this order, each only after the one before it is queued (the frames
+  // reach the drive in the order they were queued: ICanBus's back ends keep
+  // it). Velocity 0, then the position to hold, then the mode (never a
+  // position loop on a stale input), the drive's own limits, closed loop.
+  const float vel_limit = static_cast<float>(limits_.vel) * config_.vel_limit_margin / kTwoPi;
+  while (enable_step_ < kEnableSteps) {
+    CanFrame f;
+    switch (enable_step_) {
+      case 0:
+        f = cs::setInputVel(node_, cs::InputVel{0.0f, 0.0f});
+        break;
+      case 1:
+        f = cs::setInputPos(node_, cs::InputPos{hold_turns_, 0.0f, 0.0f});
+        break;
+      case 2:
+        f = cs::setControllerMode(node_, cs::ControlMode::PositionControl,
+                                  cs::InputMode::Passthrough);
+        break;
+      case 3:
+        f = cs::setLimits(node_, cs::DriveLimits{vel_limit, config_.current_limit});
+        break;
+      default:
+        f = cs::setAxisState(node_, cs::AxisState::ClosedLoopControl);
+        break;
+    }
+    if (!send(f)) {
+      return false;  // the queue is full: on from here next tick
+    }
+    ++enable_step_;
+  }
+  return true;
 }
 
 Result ODriveChannel::setPosition(double pos, double vel_max) {
@@ -360,8 +398,8 @@ void ODriveChannel::stop(StopMode mode) {
   if (mode == StopMode::Disable) {
     enabled_ = false;
     phase_ = Phase::Off;
-    mode_sent_ = Phase::Off;
-    enable_pending_ = false;
+    enable_step_ = kEnableSteps;
+    setpoint_pending_ = false;
     sendIdle();  // now, not at the next tick
     measure();
     traj_.reset(pos_);
@@ -402,7 +440,9 @@ void ODriveChannel::raiseFault(Fault code) {
 
 void ODriveChannel::clearFault() {
   if (fault_ != Fault::None || hb_error_ != 0) {
-    send(cs::clearErrors(node_));  // the ODrive's own latched error too
+    if (send(cs::clearErrors(node_))) {  // the ODrive's own latched error too
+      clear_sent_ = true;
+    }
   }
   if (fault_ != Fault::None) {
     fault_ = Fault::None;
@@ -507,6 +547,10 @@ void ODriveChannel::checkDrive() {
     raiseFault(Fault::Driver);  // bus off, or the controller never started
   }
   const uint32_t timeout_us = ms(config_.heartbeat_timeout_ms);
+  if (restart_) {
+    restart_ = false;
+    onRestart();
+  }
   if (hb_new_) {
     hb_new_ = false;
     if (hb_error_ != 0) {
@@ -517,7 +561,11 @@ void ODriveChannel::checkDrive() {
         raiseFault(Fault::Driver);
       }
     } else {
+      if (reported_error_ != 0 && !clear_sent_) {
+        onRestart();  // the error went away without a Clear_Errors: a reboot
+      }
       reported_error_ = 0;
+      clear_sent_ = false;
     }
     if (enabled_ && hb_state_ != cs::AxisState::ClosedLoopControl &&
         since_enable_us_ > timeout_us) {
@@ -530,6 +578,24 @@ void ODriveChannel::checkDrive() {
   if (enabled_ && (since_heartbeat_us_ > timeout_us || since_estimate_us_ > timeout_us)) {
     raiseFault(Fault::Driver);  // the drive stopped answering
   }
+}
+
+void ODriveChannel::onRestart() {
+  // The drive's encoder count started over (SAFETY.md rule 8), and its gains
+  // are its saved ones again.
+  ++restarts_;
+  reported_error_ = 0;
+  homed_ = false;
+  offset_ = 0.0f;
+  gains_[0] = config_.pos_gain;
+  gains_[1] = config_.vel_gain;
+  gains_[2] = config_.vel_integrator_gain;
+  for (bool& k : known_) {
+    k = config_.gains_known;
+  }
+  raiseFault(Fault::Driver);
+  measure();
+  traj_.reset(pos_);
 }
 
 void ODriveChannel::keepIdle() {
@@ -555,79 +621,50 @@ bool ODriveChannel::trajectoryMoving() const {
 }
 
 void ODriveChannel::command(uint32_t step_us, float dt) {
-  if (enable_pending_) {
-    sendEnable();
+  if (enable_step_ < kEnableSteps && !sendEnable()) {
     return;
   }
-  const uint32_t period_us = ms(config_.setpoint_period_ms);
-  const Phase want = trajectoryMoving() ? Phase::Stream : Phase::Hold;
-  bool now = false;
-  if (want != phase_) {
-    phase_ = want;
-    if (want == Phase::Hold) {
-      hold_turns_ = toTurns(traj_.position());
-    }
-    now = true;
+  const Phase was = phase_;
+  phase_ = trajectoryMoving() ? Phase::Stream : Phase::Hold;
+  const uint16_t period_ms =
+      phase_ == Phase::Stream ? config_.stream_period_ms : config_.setpoint_period_ms;
+  bool due = setpoint_timer_.due(step_us, ms(period_ms));
+  if (phase_ != was) {
+    // A move starts or ends: the new input now, not up to a period later
+    // (at the end, the drive would otherwise hold a point short of the target).
+    due = true;
   }
-  if (mode_sent_ != phase_) {
-    if (!sendMode(phase_)) {
-      return;  // the queue is full: again next tick
-    }
-    now = true;
-  }
-  if (now) {
-    setpoint_timer_.wait_us = static_cast<int32_t>(period_us);
-  } else if (!setpoint_timer_.due(step_us, period_us)) {
-    return;
-  }
-  if (phase_ == Phase::Hold) {
-    sendHold();
-  } else {
-    sendStream(step_us, dt);
+  if (due || setpoint_pending_) {
+    setpoint_pending_ = !sendSetpoint(step_us, dt);  // refused: again next tick
   }
 }
 
-bool ODriveChannel::sendMode(Phase phase) {
-  const cs::ControlMode control =
-      phase == Phase::Stream ? cs::ControlMode::VelocityControl : cs::ControlMode::PositionControl;
-  if (!send(cs::setControllerMode(node_, control, cs::InputMode::Passthrough))) {
-    return false;
-  }
-  mode_sent_ = phase;
-  return true;
-}
-
-void ODriveChannel::sendHold() {
-  send(cs::setInputPos(node_, cs::InputPos{hold_turns_, 0.0f, 0.0f}));
-}
-
-void ODriveChannel::sendStream(uint32_t step_us, float dt) {
-  // The setpoint's average speed over the next setpoint period, taken
-  // stream_lead_ms ahead (a copy of the trajectory, stepped forward): the
-  // ODrive integrates that speed, and the lead makes up for the frame's trip
-  // and the ODrive's velocity loop, so the motor stays on the setpoint. The
-  // correction takes up what the lead didn't.
-  const uint32_t lead = ms(config_.stream_lead_ms) / step_us;
-  uint32_t steps = ms(config_.setpoint_period_ms) / step_us;
-  if (steps < 1) steps = 1;
-  if (steps > kMaxLookaheadSteps) steps = kMaxLookaheadSteps;
+bool ODriveChannel::sendSetpoint(uint32_t step_us, float dt) {
+  // The trajectory stream_lead_ms ahead (a copy, stepped forward): the input
+  // position then stays put for a setpoint period around where the motor
+  // is, and vel_ff carries the motion in between.
+  uint32_t lead = ms(config_.stream_lead_ms) / step_us;
+  if (lead > kMaxLookaheadSteps) lead = kMaxLookaheadSteps;
   Trajectory ahead = traj_;
-  for (uint32_t i = 0; i < lead && i < kMaxLookaheadSteps; ++i) {
+  for (uint32_t i = 0; i < lead; ++i) {
     ahead.step(dt, loop_.vel, loop_.acc);
   }
-  const float from = ahead.position();
-  for (uint32_t i = 0; i < steps; ++i) {
-    ahead.step(dt, loop_.vel, loop_.acc);
-  }
-  const float span = static_cast<float>(steps) * dt;
-  float vel = (ahead.position() - from) / span;
-  vel += config_.stream_gain * (traj_.position() - pos_);
-  send(cs::setInputVel(node_, cs::InputVel{vel / kTwoPi, 0.0f}));
+  return send(cs::setInputPos(
+      node_, cs::InputPos{toTurns(ahead.position()), ahead.velocity() / kTwoPi, 0.0f}));
 }
 
 void ODriveChannel::requestFeedback(uint32_t step_us) {
-  if (feedback_timer_.due(step_us, ms(config_.feedback_period_ms))) {
-    send(cs::request(node_, cs::Cmd::GetEncoderEstimates));
+  const uint32_t period = ms(config_.feedback_period_ms);
+  if (feedback_timer_.due(step_us, period)) {
+    // An ODrive with a cyclic encoder message (<axis>.config.can.encoder_msg_rate_ms
+    // in 0.6, encoder_rate_ms in 0.5) sends the estimates unasked: no request
+    // then, while they keep coming at least every two periods.
+    if (est_cyclic_ && since_estimate_us_ > 2 * period) {
+      est_cyclic_ = false;
+    }
+    if (!est_cyclic_ && send(cs::request(node_, cs::Cmd::GetEncoderEstimates))) {
+      est_requested_ = true;
+    }
   }
   if (current_timer_.due(step_us, ms(config_.current_period_ms))) {
     send(cs::request(node_, cs::Cmd::GetIq));
@@ -649,6 +686,9 @@ void ODriveChannel::onFrame(const CanFrame& frame) {
     case cs::Cmd::Heartbeat: {
       cs::Heartbeat hb;
       if (cs::decode(frame, &hb)) {
+        if (hb_seen_ && since_heartbeat_us_ > ms(config_.heartbeat_timeout_ms)) {
+          restart_ = true;  // back after a silence: assume it rebooted
+        }
         hb_seen_ = true;
         hb_new_ = true;
         hb_error_ = hb.axis_error;
@@ -661,6 +701,10 @@ void ODriveChannel::onFrame(const CanFrame& frame) {
       cs::EncoderEstimates est;
       if (cs::decode(frame, &est) && isfinite(est.pos) && isfinite(est.vel)) {
         est_seen_ = true;
+        if (!est_requested_) {
+          est_cyclic_ = true;
+        }
+        est_requested_ = false;
         est_turns_ = est.pos;
         est_vel_turns_ = est.vel;
         since_estimate_us_ = 0;

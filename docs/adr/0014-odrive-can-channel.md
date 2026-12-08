@@ -54,7 +54,8 @@ Option 3. Details:
   turns × 2π). The 1:100 gearbox is the backend mapping's `gear_ratio: 100`,
   like any other joint.
 - **Watchdog, STOP `disable`, faults:** `Set_Axis_State IDLE`. STOP `decel`
-  and `hold`: velocity mode with `input_vel 0` (ramped), then hold. Limits
+  and `hold`: velocity mode with `input_vel 0` (ramped), then hold.
+  *(Amended: D1 and D2 below.)* Limits
   are checked on the ESP32 before a command is sent.
 - **Fault mapping:** a heartbeat with a non-zero axis error, or no heartbeat
   for 500 ms while enabled → a new fault code **`DRIVER`** ("the motor driver
@@ -62,10 +63,50 @@ Option 3. Details:
   additive code in DEVICE_PROTOCOL §6; it latches like the others (SAFETY.md
   rule 4, unchanged).
 - **Node IDs** come from the channel's `motor` settings in the hardware
-  profile (`motor: {type: odrive_can, node_id: 2}`).
+  profile (`motor: {type: odrive_can, node_id: 2}`). *(Amended below: the
+  firmware's id is compiled in and the profile's is checked against it.)*
 - `CAPABILITIES`: `motor: ["odrive_can"]`, `encoder: ["odrive"]`,
   `control: ["position","velocity"]`, `telemetry: ["pos","vel","err","cur"]`,
   `gains: ["pos_gain","vel_gain","vel_integrator_gain"]`.
+
+## Amendments 2026-12-08
+
+Decided by the coordinator (by the owner's delegation) in the review of
+P5-T11 (PR #94). They replace the Decision's text where they differ.
+
+- **D1. The watchdog follows `stop_mode`.** The firmware watchdog (no host
+  heartbeat) does the joint's configured `stop_mode`, as on every channel
+  (DEVICE_PROTOCOL.md §6): `decel` ramps down and holds in closed loop,
+  `disable` puts the axis IDLE. STOP `disable` and every fault but `LIMIT`
+  still put it IDLE at once.
+- **D2. Position streaming, never a mode switch.** The ODrive runs
+  `POSITION_CONTROL` with `PASSTHROUGH` input from `ENABLE` on. The channel
+  sends `Set_Input_Pos` with `vel_ff` (`torque_ff` 0), taken from its own
+  trajectory, every 5 ms while moving and every 10 ms at rest. `ENABLE`
+  sends `Set_Input_Vel 0`, `Set_Input_Pos` (here), `Set_Controller_Mode`,
+  `Set_Limits` (0x0F: the joint's `vel` × 1.25 and the board's current
+  limit), then `CLOSED_LOOP_CONTROL`, each queued only after the one before
+  it, so the drive never runs a position loop on a stale input position. A
+  stream that stops leaves the drive holding a position, never running at an
+  old speed (this replaces "STOP `decel`: velocity mode with `input_vel 0`").
+  The ODrive's own watchdog (`enable_watchdog`, `watchdog_timeout` 0.2 s) and
+  `startup_closed_loop_control = False` are REQUIRED settings, checked in
+  HT-10 and HT-11. Back ends keep frame order (the MCP2515 back end through
+  an ordered software queue).
+- **D3. Gains are not pushed at boot.** The drive keeps its saved gains. A
+  `SET_GAINS` never sends a value the drive wasn't given: unless the board
+  says its compiled-in gains match the drive, `vel_gain` and
+  `vel_integrator_gain` (one frame) must be named together the first time.
+- **D4. The simulated ODrive uses `pos_gain` 40** (the ODrive default is 20),
+  so a decelerated stop settles within the conformance suite's windows.
+  HT-11 notes that a real drive at its default gains may miss them.
+- **Node ids** are compiled into the firmware (`board_config.h`). A profile
+  `motor.node_id` that differs is refused at connect (`CONFIGURE_JOINT`),
+  naming both ids; one that isn't an integer is refused too; none uses the
+  firmware's.
+- **A restarted ODrive** (a heartbeat after more than 500 ms of silence, or
+  an axis error that cleared without `Clear_Errors`) latches `DRIVER` and
+  clears `homed` and the `SET_ZERO` offset: its encoder count started over.
 
 ## Consequences
 - The ESP32 port gains a CAN layer, the first board-specific driver that

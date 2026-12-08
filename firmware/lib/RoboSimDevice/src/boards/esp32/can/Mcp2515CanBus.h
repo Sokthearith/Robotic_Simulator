@@ -8,10 +8,17 @@
 //   wire, so the two buffers are enough unless three frames land in one
 //   millisecond; a lost frame counts in stats().rx_overruns. The ODrive
 //   channel staggers its requests so replies don't bunch up.
-// - send() puts a frame in a free transmit buffer (three) and returns at
-//   once; all three busy is a refusal (the channel retries next tick).
+// - send() puts the frame in an ordered software queue (CanTxFifo, 32
+//   frames) and returns at once; a full queue is a refusal. The queue feeds
+//   the chip through transmit buffer 0 only, one frame at a time, from
+//   send() and receive(): the MCP2515 sends equal-priority buffers highest
+//   number first, so using all three would reorder frames, and the ODrive's
+//   enable sequence depends on their order. About one frame per control
+//   tick (more when receive() runs several times), against ~0.5 ms a frame
+//   on the wire at 250 kbit/s: enough for the ~420 frames/s of two axes.
 // - Bus off: the MCP2515 recovers on its own; healthy() is false meanwhile
-//   (read every kStatusPeriodMs).
+//   (read every kStatusPeriodMs) and the software queue is emptied, so no
+//   stale command reaches the drive afterwards.
 // - The module's crystal sets the timing: most blue modules carry 8 MHz
 //   (the owner's), some 16 MHz. Bit rates 125k, 250k, 500k and 1M (1M needs
 //   16 or 20 MHz).
@@ -34,6 +41,7 @@
 #include <mcp2515.h>
 #include <stdint.h>
 
+#include "../../../can/CanTxFifo.h"
 #include "../../../can/ICanBus.h"
 
 namespace robosim {
@@ -77,6 +85,8 @@ class Mcp2515CanBus : public ICanBus {
   const Config& config() const { return config_; }
   /// The MCP2515's EFLG register at the last status read.
   uint8_t errorFlags() const { return flags_; }
+  /// Frames waiting in the software queue.
+  uint8_t queued() const { return tx_.size(); }
 
  private:
   static Config make(int cs_pin, uint32_t bitrate, uint32_t crystal_hz) {
@@ -87,6 +97,8 @@ class Mcp2515CanBus : public ICanBus {
     return c;
   }
   void refresh(bool force);
+  /// Hand the oldest queued frame to transmit buffer 0 if it is free.
+  void pump();
 
   Config config_;
   SPIClass& spi_;
@@ -94,6 +106,7 @@ class Mcp2515CanBus : public ICanBus {
   // in begin() (placement new), not at static-initialisation time.
   alignas(MCP2515) unsigned char storage_[sizeof(MCP2515)];
   MCP2515* mcp_ = nullptr;
+  CanTxFifo tx_;
   bool healthy_ = false;
   uint8_t flags_ = 0;
   uint32_t last_status_ms_ = 0;

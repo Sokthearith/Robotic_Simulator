@@ -48,12 +48,21 @@ constexpr uint32_t kMcpCrystalHz = 8000000;  // "8.000" on the module's crystal 
 constexpr uint32_t kCanBitrate = 250000;  // = the ODrive's can.config.baud_rate  OWNER BENCH
 constexpr uint8_t kNodeId = 2;  // axis0's can.config.node_id on the MKS ODrive Mini  OWNER BENCH
 
-// The ODrive's own gains (odrivetool: axis0.controller.config.*). The channel
-// reports them and SET_GAINS changes them; set these to what the drive holds,
-// or a partial SET_GAINS sends the others from here. ODrive 0.5 defaults:
+// The ODrive's own gains (odrivetool: axis0.controller.config.*). Nothing is
+// pushed at boot: the drive keeps its saved gains. The channel reports these
+// values; with kGainsMatchDrive false (the default) a SET_GAINS that names
+// vel_gain must also name vel_integrator_gain (one CAN frame carries both),
+// so no frame ever carries a gain the drive wasn't given. Set them to what the
+// drive holds and kGainsMatchDrive true to allow one-name changes.
+// ODrive 0.5 defaults:
 constexpr float kPosGain = 20.0f;                // (turns/s)/turn  PLACEHOLDER (NEEDS_HUMAN)
 constexpr float kVelGain = 1.0f / 6.0f;          // Nm/(turns/s)   PLACEHOLDER (NEEDS_HUMAN)
 constexpr float kVelIntegratorGain = 1.0f / 3.0f;  // Nm/turn      PLACEHOLDER (NEEDS_HUMAN)
+constexpr bool kGainsMatchDrive = false;         // PLACEHOLDER (NEEDS_HUMAN)
+
+// Sent with Set_Limits at ENABLE (the drive's controller.config.vel_limit is
+// the joint's max speed x 1.25, from CONFIGURE_JOINT): the motor current limit.
+constexpr float kCurrentLimitA = 10.0f;  // motor.config.current_lim  PLACEHOLDER (NEEDS_HUMAN)
 
 // The following-error threshold at the motor shaft (rad); above it the
 // channel puts the axis in IDLE and latches FOLLOWING_ERROR (SAFETY.md rule 6).

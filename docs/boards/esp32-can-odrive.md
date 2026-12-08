@@ -119,11 +119,13 @@ Names are ODrive 0.5.x; 0.5.1 spells some of them `can_node_id` and
 | `odrv0.axis0.config.can.node_id` | `2` | = `kNodeId` and the profile's `node_id` |
 | `odrv0.axis1.config.can.node_id` | a free id, e.g. `63` | the unused axis1 would collide otherwise |
 | `odrv0.axis0.config.can.heartbeat_rate_ms` | `100` (the default) | the firmware latches `DRIVER` after 500 ms without one |
-| `odrv0.axis0.motor.config.current_lim` | your motor's, **no looser than the robot file allows** | the ODrive's own layer under the firmware's limits |
-| `odrv0.axis0.controller.config.vel_limit` | turns/s at the motor, **no looser than** the joint's `vel` × 100 / 2π (+ a margin) | the same |
+| `odrv0.axis0.config.watchdog_timeout` = `0.2`, then `odrv0.axis0.config.enable_watchdog` = `True` | **REQUIRED** | the ESP32 can die mid-move (a crash; the FireBeetle is powered by the USB cable, so unplugging it stops the ESP32 but not the ODrive). The drive then holds the last streamed position in closed loop; its own watchdog puts it in IDLE 0.2 s later. In 0.5.x every CANSimple message to the axis feeds the watchdog, and the firmware sends one at least every 10 ms while enabled. Set `enable_watchdog` *after* the axis is in IDLE, or it trips at once. **Checked in HT-10 and HT-11** |
+| `odrv0.axis0.config.startup_closed_loop_control` | `False` (the default) | **REQUIRED**: after a reboot (the E-stop cuts the ODrive's supply) the axis must come up in IDLE, never holding a position the firmware didn't send. **Checked in HT-10** |
+| `odrv0.axis0.motor.config.current_lim` | your motor's, **no looser than the robot file allows** | used until `ENABLE`, which sets the drive's current limit to `kCurrentLimitA` (`Set_Limits`) |
+| `odrv0.axis0.controller.config.vel_limit` | turns/s at the motor, **no looser than** the joint's `vel` × 100 / 2π (+ a margin) | used until `ENABLE`, which sets it to the joint's `vel` (from `CONFIGURE_JOINT`) × 1.25 (`Set_Limits`): the ODrive clamps the speed itself |
 | `odrv0.axis0.trap_traj.config.*` | no looser than the joint's limits × 100 | unused by the firmware (it streams its own trajectory), but a safe floor |
-| `odrv0.axis0.controller.config.pos_gain`, `vel_gain`, `vel_integrator_gain` | your tuning | copy them into `board_config.h` (`kPosGain`, …): the firmware reports and changes the ODrive's gains, and a `SET_GAINS` that names one of them sends the others from there |
-| `odrv0.axis0.config.watchdog_timeout` = `0.2`, `enable_watchdog` = `True` | recommended | if the ESP32 dies mid-move (the FireBeetle is powered by the USB cable), the ODrive would keep the last setpoint. In 0.5.x every CANSimple message to the axis feeds this watchdog, and the firmware sends one every 10 ms while enabled. **Check it in HT-11** (pull the USB cable while the motor turns). Set `enable_watchdog` *after* the axis is in IDLE, or it trips at once |
+| `odrv0.axis0.controller.config.pos_gain`, `vel_gain`, `vel_integrator_gain` | your tuning | copy them into `board_config.h` (`kPosGain`, …) and set `kGainsMatchDrive = true` if they match the drive. The firmware never pushes gains at boot. With `kGainsMatchDrive` false a `SET_GAINS` naming `vel_gain` must also name `vel_integrator_gain` (one frame carries both), so no frame carries a value the drive wasn't given |
+| `odrv0.axis0.config.can.encoder_rate_ms` (0.5.2+) | `0` (the default) or `10` | optional: with `10` the ODrive sends its estimates itself and the firmware stops asking for them (see the bus load) |
 
 ## How the firmware drives the ODrive
 
@@ -135,9 +137,9 @@ limits, the trajectory, the watchdog, the faults and STOP
 
 | What | How on the CAN bus (CANSimple 0.5, id = node × 32 + cmd) | Rate |
 |---|---|---|
-| Enable | `Set_Input_Vel 0`, `Set_Controller_Mode`, `Set_Input_Pos here`, then `Set_Axis_State CLOSED_LOOP_CONTROL` | once |
-| A move | `Set_Input_Vel`: the trajectory's speed over the next 10 ms plus a small position correction (velocity mode) | every 10 ms |
-| At rest | `Set_Input_Pos`: the position to hold (position mode) | every 10 ms |
+| Enable | `Set_Input_Vel 0`, `Set_Input_Pos here`, `Set_Controller_Mode POSITION_CONTROL PASSTHROUGH`, `Set_Limits` (vel limit, current limit), then `Set_Axis_State CLOSED_LOOP_CONTROL`, each queued only after the one before it | once |
+| A move | `Set_Input_Pos`: the trajectory 4 ms ahead, with its speed as `vel_ff` (`torque_ff` 0). Position mode throughout: a stream that stops leaves the drive holding a position, never running at an old speed | every 5 ms, and at once when a move starts or ends |
+| At rest | `Set_Input_Pos`: the position to hold, `vel_ff` 0 | every 10 ms |
 | STOP `disable`, a fault (but `LIMIT`) | `Set_Axis_State IDLE` | the same 1 ms tick |
 | Feedback | `Get_Encoder_Estimates` (RTR) → position and velocity | every 10 ms |
 | | `Get_Iq` (RTR) → current (telemetry `cur`) | every 100 ms |
@@ -145,14 +147,31 @@ limits, the trajectory, the watchdog, the faults and STOP
 | `CLEAR_FAULT` | `Clear_Errors` | once |
 | `SET_GAINS` | one `Set_Pos_Gain` + one `Set_Vel_Gains` | once |
 
-**Bus load.** Measured in the simulation at 250 kbit/s with two axes, setpoints
-at 100 Hz and telemetry at 100 Hz: **28.6 %** (200 setpoints, 220 requests,
-220 replies, 20 heartbeats a second). One axis is about half that.
+**Bus load.** Measured in the simulation at 250 kbit/s with two axes both
+moving (setpoints at 200 Hz each) and telemetry at 100 Hz: **39.4 %** (400
+setpoints, 220 requests, 220 replies, 20 heartbeats a second), just under the
+40 % budget. With the ODrives sending their own estimates every 10 ms
+(`encoder_rate_ms` 10) the firmware stops asking and it is **35.0 %**. At rest
+the setpoints drop to 100 Hz (about 9 points less). One axis is about half
+that. A third axis on one 250 kbit/s bus would go over budget: use 500 kbit/s
+or a second bus.
+
+**Frame order.** The enable sequence depends on frames reaching the drive in
+the order they were sent. The TWAI back end has one ordered queue. The
+MCP2515 has three transmit buffers that go out highest number first, so
+`Mcp2515CanBus` keeps an ordered software queue (32 frames, no heap) and
+feeds one buffer at a time.
 
 **Faults.** The channel latches `DRIVER` (and puts the axis in IDLE) when a
 heartbeat carries an axis error, when no heartbeat or estimate came for
 500 ms while enabled, when the axis didn't reach closed loop 500 ms after
-`ENABLE`, or when the bus is off. `FOLLOWING_ERROR` when the motor is more
+`ENABLE`, when the bus is off, or when the ODrive restarted (a heartbeat
+after more than 500 ms of silence, or an axis error that went away without a
+`CLEAR_FAULT`). **Re-zero after an E-stop:** the E-stop cuts the ODrive's
+supply, its encoder count starts over, so a restart also clears `homed` and
+the `SET_ZERO` offset; home the axis again before trusting the position.
+The firmware watchdog (no host heartbeat) does the joint's `stop_mode`, like
+every channel: `decel` ramps down and holds, `disable` puts the axis in IDLE. `FOLLOWING_ERROR` when the motor is more
 than `kFollowingErrorRad` (motor shaft) behind the trajectory. `LIMIT`
 ramps down and holds, like every channel. `CLEAR_FAULT` also clears the
 ODrive's errors.
@@ -181,10 +200,11 @@ for the stepper channels.
 - Not run on the bench yet (HT-10 to HT-15).
 - The simulated ODrive is tuned stiffer than the ODrive's defaults (`pos_gain`
   40 instead of 20) so a stop settles inside the conformance suite's windows.
-  With the default 20 a decelerated stop takes about 0.1 s longer to settle
-  to under 1 mrad/s; on the bench, tune the gains (HT-13, HT-14).
-- The ODrive's own watchdog is recommended above but not configured by the
-  firmware (CANSimple 0.5 can't set it).
+  With the default 20 a decelerated stop can miss those windows; on the
+  bench, tune the gains (HT-11, HT-13, HT-14).
+- The ODrive's own watchdog and `startup_closed_loop_control` are set by hand
+  (above, REQUIRED) and checked in HT-10; the firmware can't read them back
+  over CANSimple 0.5.
 - One ODrive (axis0) per board; axis1 of a two-axis ODrive is not driven.
 
 ## Bench tests

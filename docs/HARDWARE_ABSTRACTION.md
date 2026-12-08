@@ -399,18 +399,26 @@ velocity and position loops at 8 kHz; the channel keeps everything else that
 makes a channel a channel, on the ESP32: the limits (checked before anything
 is sent), the trapezoidal trajectory, the following-error and `LIMIT` checks,
 the latched faults, STOP and the watchdog. Each tick it reads the CAN bus,
-checks the drive (heartbeat, axis error, closed loop reached), and every
-10 ms sends one setpoint: while the trajectory moves, the setpoint's speed
-over the next 10 ms plus a small position correction (`Set_Input_Vel`, the
-ODrive in velocity mode); at rest, the position to hold (`Set_Input_Pos`,
-position mode). It asks for the encoder estimate every 10 ms and the current
-every 100 ms (RTR frames). STOP `disable` and every fault except `LIMIT` put
-the axis in IDLE in the same tick; the watchdog does the configured
-`stop_mode`, like every channel. Its gains are the ODrive's own (`pos_gain`,
-`vel_gain`, `vel_integrator_gain`): `SET_GAINS` sends `Set_Pos_Gain` and
-`Set_Vel_Gains` over CAN. Channels on one bus share an `ODriveBus`, which
+checks the drive (heartbeat, axis error, closed loop reached, a restart),
+and streams the trajectory to it: the ODrive stays in position mode
+(`POSITION_CONTROL`, `PASSTHROUGH`) from `ENABLE` on and gets one
+`Set_Input_Pos` with the trajectory's speed as `vel_ff` every 5 ms while
+moving, every 10 ms at rest. A stream that stops leaves the drive holding a
+position, never running at an old speed. `ENABLE` sends velocity 0, the
+position to hold, the mode, the drive's own limits (`Set_Limits`) and then
+closed loop, each queued only after the one before it; the back ends keep
+frame order (`Mcp2515CanBus` through an ordered software queue, since its
+three buffers go out highest first). It asks for the encoder estimate every
+10 ms (unless the ODrive sends it unasked) and the current every 100 ms
+(RTR frames). STOP `disable` and every fault except `LIMIT` put the axis in
+IDLE in the same tick; the watchdog does the configured `stop_mode`, like
+every channel. A drive that restarted latches `DRIVER` and clears `homed`
+and the `SET_ZERO` offset (its encoder count started over). Its gains are
+the ODrive's own (`pos_gain`, `vel_gain`, `vel_integrator_gain`):
+`SET_GAINS` sends `Set_Pos_Gain` and `Set_Vel_Gains` over CAN, never a value
+the drive wasn't given. Channels on one bus share an `ODriveBus`, which
 hands each received frame to the channel of its node id; a board just writes
-`ODriveChannel ch(can, node_id)`. About 300 B per channel, no heap.
+`ODriveChannel ch(can, node_id)`. About 340 B per channel, no heap.
 
 **Encoder settings are given once,** in `CONFIGURE_JOINT` or compiled in.
 After that every read is just `position()`; callers never pass the encoder

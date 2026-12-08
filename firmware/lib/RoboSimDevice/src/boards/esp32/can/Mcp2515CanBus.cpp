@@ -70,6 +70,7 @@ bool Mcp2515CanBus::begin() {
     spi_.begin(config_.sck_pin, config_.miso_pin, config_.mosi_pin, config_.cs_pin);
     mcp_ = new (storage_) MCP2515(static_cast<uint8_t>(config_.cs_pin), config_.spi_hz, &spi_);
   }
+  tx_.clear();
   if (mcp_->reset() != MCP2515::ERROR_OK || mcp_->setBitrate(s, c) != MCP2515::ERROR_OK ||
       mcp_->setNormalMode() != MCP2515::ERROR_OK) {
     return false;  // no chip, a wrong crystal for the rate, or MISO not wired
@@ -80,10 +81,23 @@ bool Mcp2515CanBus::begin() {
 }
 
 bool Mcp2515CanBus::send(const CanFrame& frame) {
-  if (mcp_ == nullptr || !healthy_ || frame.len > 8) {
+  if (mcp_ == nullptr || !healthy_ || frame.len > 8 || !tx_.push(frame)) {
     ++stats_.tx_dropped;
     return false;
   }
+  ++stats_.sent;
+  pump();
+  return true;
+}
+
+void Mcp2515CanBus::pump() {
+  // READ STATUS bit 2: TXB0CNTRL.TXREQ, the buffer still waits for the bus.
+  constexpr uint8_t kTxb0Busy = 0x04;
+  const CanFrame* next = tx_.front();
+  if (next == nullptr || mcp_ == nullptr || (mcp_->getStatus() & kTxb0Busy) != 0) {
+    return;
+  }
+  const CanFrame& frame = *next;
   struct can_frame m;
   memset(&m, 0, sizeof(m));
   m.can_id = frame.extended ? ((frame.id & CAN_EFF_MASK) | CAN_EFF_FLAG) : (frame.id & CAN_SFF_MASK);
@@ -94,13 +108,12 @@ bool Mcp2515CanBus::send(const CanFrame& frame) {
   if (!frame.rtr) {
     memcpy(m.data, frame.data, frame.len);
   }
-  if (mcp_->sendMessage(&m) != MCP2515::ERROR_OK) {
-    ++stats_.tx_dropped;
-    refresh(true);
-    return false;
+  // TXREQ is set either way; a failure only reports an error flag of the
+  // buffer (lost arbitration, a bus error), which the chip retries itself.
+  if (mcp_->sendMessage(MCP2515::TXB0, &m) != MCP2515::ERROR_OK) {
+    ++stats_.bus_errors;
   }
-  ++stats_.sent;
-  return true;
+  tx_.pop();
 }
 
 bool Mcp2515CanBus::receive(CanFrame* frame) {
@@ -108,6 +121,7 @@ bool Mcp2515CanBus::receive(CanFrame* frame) {
     return false;
   }
   refresh(false);
+  pump();
   struct can_frame m;
   if (mcp_->readMessage(&m) != MCP2515::ERROR_OK) {
     return false;
@@ -139,6 +153,9 @@ void Mcp2515CanBus::refresh(bool force) {
     ++stats_.bus_errors;  // error passive: many errors on the wire
   }
   healthy_ = (flags_ & MCP2515::EFLG_TXBO) == 0;  // bus off: the chip recovers on its own
+  if (!healthy_) {
+    tx_.clear();  // stale commands mustn't reach the drive when the bus comes back
+  }
 }
 
 }  // namespace esp32
