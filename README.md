@@ -65,8 +65,8 @@ flowchart LR
 | Boards: ESP32 (USB and Wi-Fi), STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 🟡 build in CI with example or placeholder wiring; not flashed yet, bench tests pending |
 | Connect over Wi-Fi / TCP | ✅ backend, firmware (tested on the PC) and the wizard's **Network (Wi-Fi)** option; 🟡 ESP32 Wi-Fi bench test (HT-7) pending |
 | Device conformance tool (`robotic-simulator conformance`) | ✅ test your own board ([how](docs/CONFORMANCE.md)) |
-| The owner's bench: ESP32 → CAN → MKS ODrive Mini | 📋 Phase 5 ([wiring](docs/boards/esp32-can-odrive.md)) |
-| Telemetry graphs, PID tuning, step response, CSV, system identification | 📋 Phase 5 |
+| ESP32 → CAN → MKS ODrive Mini, and a simple Arduino API | 🟡 tested against a simulated ODrive; bench tests pending ([wiring](docs/boards/esp32-can-odrive.md), [Arduino API](docs/ARDUINO_API.md)) |
+| Telemetry graphs, PID tuning, step response, CSV, system identification | ✅ in Advanced mode, on the simulated device; 🟡 real boards pending |
 | Robot editor (D-H, kinematic diagram), URDF import/export, GLB meshes | 📋 Phase 6 |
 | STEP import, ROS 2 bridge | 🔮 future |
 

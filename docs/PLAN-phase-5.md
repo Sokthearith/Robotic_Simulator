@@ -1,5 +1,9 @@
 # 📈 Phase 5: Control and analysis, the detailed plan
 
+> **Status: 🟡 done in simulation, bench tests pending** (closed 2026-12-08).
+> Every task and fix is merged; see [Results](#results). The owner's bench
+> tests [HT-10…HT-15](HARDWARE_TESTS.md) wait for the owner.
+
 > **Why this phase exists:** Phases 2–4 connect a device, move it safely and
 > follow what it can do. Phase 5 lets a user **look inside the control loop**:
 > live graphs of target, position and error, a **PID panel** that changes
@@ -20,8 +24,10 @@
 >    does this against FakeDevice.
 > 2. A user changes a joint's gains in the PID panel **with the motors on**,
 >    runs a step test and sees rise time, overshoot, settling time and
->    steady-state error. On FakeDevice, a high `kp` gives > 10 % overshoot and
->    the documented gains give < 5 %; Playwright checks both.
+>    steady-state error. On FakeDevice, a high `ki` (10×) gives > 10 % overshoot
+>    and the documented gains give < 5 %; Playwright checks both. (Through the
+>    ramped step of ADR-0013 a high `kp` only follows the ramp more closely:
+>    the overshoot check uses `ki`, coordinator decision 2026-12-08.)
 > 3. A recording of 10 s at 500 Hz × 2 channels downloads as CSV and reads
 >    back equal (10,000 rows, values to 1e-9).
 > 4. System identification recovers a simulated plant's `K` and `τ` within
@@ -42,11 +48,11 @@
 | Step | What | Status |
 |---|---|---|
 | 1 | Contracts and stubs (merged first) | ✅ P5-T1 |
-| 2 | Analysis math: step metrics, tracking error, filters, system identification | 📋 |
-| 3 | Live gains and simulated dynamics (FakeDevice, firmware) | 📋 |
-| 4 | Recordings, CSV and the tuning API | 📋 |
-| 5 | UI: telemetry dock and tuning panel | 📋 |
-| 6 | ODrive over CAN (simulated ODrive, channel driver, ESP32 env) and the simple Arduino API | 📋 |
+| 2 | Analysis math: step metrics, tracking error, filters, system identification | ✅ P5-T2, P5-T3 |
+| 3 | Live gains and simulated dynamics (FakeDevice, firmware) | ✅ P5-T4, P5-T9 (+ P5-H1) |
+| 4 | Recordings, CSV and the tuning API | ✅ P5-T5, P5-T6 |
+| 5 | UI: telemetry dock and tuning panel | ✅ P5-T7, P5-T8 (+ P5-H2, P5-H4) |
+| 6 | ODrive over CAN (simulated ODrive, channel driver, ESP32 env) and the simple Arduino API | 🟡 P5-T10, P5-T11, P5-T12 done in simulation (+ P5-H3, P5-H5); bench tests HT-10…HT-15 pending |
 
 Each task on the [task board](#task-board) is its own branch and pull request,
 and each one leaves the app working.
@@ -188,7 +194,7 @@ profiles/esp32_odrive_can.example.yaml
   for position → (position, velocity), with `q`, `r` and a helper that picks
   `r` from the encoder resolution. All pure: numpy arrays in, numpy arrays
   or dataclasses out.
-- [ ] **P5-T3** `analysis/sysid.py`: fit (a) first order plus dead time on
+- [x] **P5-T3** `analysis/sysid.py`: fit (a) first order plus dead time on
   velocity, `K/(τs+1)·e^(−θs)`, and (b) the DC-motor position model
   `K/(s(τs+1))`, by linear least squares on a discretised ARX form, from a
   recording's input (`out` or the commanded velocity) and output. Returns
@@ -323,7 +329,7 @@ profiles/esp32_odrive_can.example.yaml
   (#84; it also added the Basic / Advanced switch the dock needs:
   `frontend/index.html`, `frontend/src/main.ts` and a new
   `frontend/src/ui/viewMode.ts`, which the tuning panel and Phase 6 reuse.)
-- [ ] **P5-T8** `ui/tuning/`: the PID panel (fields from the channel's
+- [x] **P5-T8** `ui/tuning/`: the PID panel (fields from the channel's
   `gains`, hidden without `pid_tuning`; Apply sends `hw.gains`; the last
   applied values shown; a `CONFIRM_NEEDED` answer opens a confirm dialog
   naming the old and new value), the step test (delta, Run, the result chart with
@@ -367,7 +373,7 @@ profiles/esp32_odrive_can.example.yaml
   Native tests against frame examples taken from the ODrive 0.5 CANSimple
   documentation and from `legacy/v6/firmware/DCLabRobot` (read, not
   edited).
-- [ ] **P5-T11** The channel driver and the app: `odrive/ODriveChannel.*`
+- [x] **P5-T11** The channel driver and the app: `odrive/ODriveChannel.*`
   (ADR-0014 with its 2026-12-08 amendments: position and velocity control
   by streaming `Set_Input_Pos` + `vel_ff` in `POSITION_CONTROL`, gains
   through `SET_GAINS`, STOP `disable` / faults → IDLE, watchdog → the
@@ -423,6 +429,64 @@ profiles/esp32_odrive_can.example.yaml
   `SET_GAINS` (P5-T9), `autowp-mcp2515`. **Protocol:** `DRIVER` fault code.
   **HAL:** a `Channel` that delegates its loop (documented in
   HARDWARE_ABSTRACTION §6 by this task).
+
+## Results
+
+Closed 2026-12-08 as 🟡 **done in simulation, hardware test pending**. CI on
+`main` (backend 3.11/3.13, frontend, Playwright, native firmware tests, the
+board builds, `native_device` + conformance) is green after the last merge.
+
+| Task | PR | Notes |
+|---|---|---|
+| P5-T1 contracts | #72 | |
+| P5-T2 step metrics, filters | #74 | |
+| P5-T3 system identification | #77 | FOPDT and DC motor, numpy only |
+| P5-T4 FakeDevice PID plant, `SET_GAINS` | #78 | P5-H1 (#90): overspeed latches `LIMIT` like the firmware |
+| P5-T5 recorder and CSV | #75 | |
+| P5-T6 tuning API | #92 | |
+| P5-T7 telemetry dock | #84 | |
+| P5-T8 tuning panel | #91 | P5-H2 (#97): gains forgotten on reconnect, confirm tied to the checked channel; P5-H4 (#98): review follow-ups |
+| P5-T9 firmware `SET_GAINS`, v0 bandwidth | #80 | v0 measured at 73 % → binary v1 in Phase 6 (ADR-0020) |
+| P5-T10 CANSimple, `SimCanBus`, `SimODrive` | #79 | |
+| P5-T11 `ODriveChannel`, TWAI + MCP2515, `esp32_odrive`, `native_device --odrive` | #94 | Three review rounds; ADR-0014 amended (below) |
+| P5-T12 simple Arduino API | #95 | `ODrive(...).currentLimit()` required |
+| P5-H3 conformance watchdog timing | #96 | |
+| P5-H5 conformance waits for rest before `SET_ZERO` | #99 | |
+
+**Decisions taken during the phase** (by the owner's delegation; the owner may
+overrule any of them; ADR-0014 lists them under *Amendments 2026-12-08*):
+- The tuning e2e uses a 10× `ki` for the overshoot case (above).
+- `ODriveChannel` streams **positions** with a velocity feed-forward (not
+  velocities), so a lost link leaves the drive holding; it sends `Set_Limits`
+  at enable; the ODrive's own watchdog (0.2 s) and
+  `startup_closed_loop_control = False` are **required** settings (HT-10/11).
+- The watchdog applies the channel's configured `stop_mode` (decel holds; IDLE
+  with `stop_mode: disable`).
+- ENABLE is refused while the ODrive is silent, has an axis error, or the
+  current limit (`kCurrentLimitA` / `.currentLimit()`) isn't set by the owner.
+- A restarted ODrive latches `DRIVER` and clears `homed` and the zero.
+- The tuning panel forgets the gains it applied on reconnect and on each
+  *Enable motors* (the profile's gains are sent again at enable).
+
+**Review note:** at the owner's request ("skip the review, we need to go
+fast"), #94's last fix commit (the MCP2515 abort by `TXREQ` bit-modify,
+47daaf4) and #95 merged on green CI without a final review. Bench tests HT-10…
+HT-12 cover that path on real hardware.
+
+**For the owner:**
+- Placeholders to fill in `firmware/src/esp32_odrive/board_config.h` before
+  flashing: E-stop pin, `kCurrentLimitA`, `kGainsMatchDrive`, starting gains,
+  following-error limit; in the profile: the USB id, `direction`,
+  `zero_offset`. See [the board page](boards/esp32-can-odrive.md).
+- **Open question (SAFETY.md rule 8):** the backend doesn't refuse *Enable
+  motors* while a joint isn't homed (found in the P5-T11 review). Should it?
+  That is a safety-rule change, so it waits for the owner.
+
+**Follow-ups** (not in Phase 5): the conformance `at_rest` timeout message can
+name a stale drift when the earlier cause was velocity (cosmetic); a CAN bus
+at 250 kbit/s carries two moving ODrive axes at 39.4 % (a third needs its own
+bus or 500 kbit/s); `test_analysis_sysid`'s 50 ms timing test fails on a
+heavily loaded machine (passes alone and in CI).
 
 ## Hardware tests (owner only)
 

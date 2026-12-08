@@ -10,7 +10,7 @@ Pick the path that fits you.
 ## 🧑‍💻 I want to contribute
 1. [Project Specification](PROJECT_SPEC.md): goals and requirements
 2. [Architecture](ARCHITECTURE.md): how the pieces fit
-3. [Roadmap](ROADMAP.md) → current plans: [Phase 5](PLAN-phase-5.md) and [Phase 6](PLAN-phase-6.md), in parallel ([Phase 4](PLAN-phase-4.md) is closing)
+3. [Roadmap](ROADMAP.md) → next plan: [Phase 6](PLAN-phase-6.md) (paused until the owner resumes it; [Phase 5](PLAN-phase-5.md) is closed)
 4. [Development Guide](DEVELOPMENT.md): setup, tests, conventions
 5. [Decision Records](adr/): why things are the way they are
 
@@ -40,9 +40,9 @@ Pick the path that fits you.
 | [PROJECT_SPEC](PROJECT_SPEC.md) | Stable | Goals, scope, requirements |
 | [ARCHITECTURE](ARCHITECTURE.md) | Design | Layers, modules, data flow, extension points |
 | [ROADMAP](ROADMAP.md) | Living | Phases, feature status, open decisions |
-| [PLAN-phase-6](PLAN-phase-6.md) | Active (beside Phase 5) | Robot editor with D-H and a kinematic diagram, URDF import/export, GLB meshes, hardware setup, more robots |
-| [PLAN-phase-5](PLAN-phase-5.md) | Active (beside Phase 6) | Telemetry graphs, PID tuning, step response, recordings, system identification; the ESP32 → CAN → ODrive driver; a simple Arduino API |
-| [PLAN-phase-4](PLAN-phase-4.md) | Closing | Other boards, Wi-Fi/TCP, capability-driven app, conformance tool: steps, acceptance tests, results, task board |
+| [PLAN-phase-6](PLAN-phase-6.md) | Paused (owner, 2026-12-08) | Robot editor with D-H and a kinematic diagram, URDF import/export, GLB meshes, hardware setup, more robots |
+| [PLAN-phase-5](PLAN-phase-5.md) | 🟡 Done in simulation | Telemetry graphs, PID tuning, step response, recordings, system identification; the ESP32 → CAN → ODrive driver; a simple Arduino API |
+| [PLAN-phase-4](PLAN-phase-4.md) | 🟡 Done in simulation | Other boards, Wi-Fi/TCP, capability-driven app, conformance tool: steps, acceptance tests, results, task board |
 | [PLAN-phase-3](PLAN-phase-3.md) | 🟡 Done in simulation | Firmware and motion on hardware: steps, acceptance tests, task board |
 | [PLAN-phase-2](PLAN-phase-2.md) | ✅ Done | Hardware communication: steps, acceptance tests, task board |
 | [PLAN-phase-1.5](PLAN-phase-1.5.md) | ✅ Done | Foundation: steps, tasks, acceptance tests |
@@ -56,7 +56,8 @@ Pick the path that fits you.
 | [GETTING_STARTED](GETTING_STARTED.md) | ✅ (incl. motion in hardware mode) | Beginner guide |
 | [HARDWARE_TESTS](HARDWARE_TESTS.md) | 📋 Waiting for the owner | Bench tests HT-1…HT-15 for real boards and the owner's ODrive bench |
 | [CONFORMANCE](CONFORMANCE.md) | ✅ (Phase 4) | Test your own board with `robotic-simulator conformance` |
+| [ARDUINO_API](ARDUINO_API.md) | 🟡 tested on the PC, not flashed | `#include <RoboSim.h>`: a robot in a few lines of Arduino code |
 | [boards/](boards/) | 🟡 builds in CI, not flashed | One page per board: wiring, build, the bench tests that apply |
 | [GLOSSARY](GLOSSARY.md) | Living | Terms |
 | [V4_AUDIT](V4_AUDIT.md) | Snapshot | Prototype review |
-| [adr/](adr/) | — | Decision records 0001–0019 (0011–0019 accepted by delegation, 2026-12-08) |
+| [adr/](adr/) | — | Decision records 0001–0020 (0011–0020 accepted by delegation, 2026-12-08) |
