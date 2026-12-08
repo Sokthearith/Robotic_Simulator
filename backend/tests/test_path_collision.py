@@ -66,7 +66,10 @@ from robotic_simulator.collision import (
     first_collision_along,
     trajectory_samples,
 )
-from robotic_simulator.collision.path import path_samples, path_steps, sample_hits
+from robotic_simulator.collision.checker import _plan
+from robotic_simulator.collision.path import _inner_box, path_samples, path_steps, sample_hits
+from robotic_simulator.collision.shapes import COLL_TOL, Box, Cyl, Hole, Hull, Sphere, bounding_box
+from robotic_simulator.collision.shapes import inside as shape_inside
 from robotic_simulator.hardware.devices.fake import FakeDevice
 from robotic_simulator.hardware.manager import DeviceManager
 from robotic_simulator.kinematics.fk import forward_kinematics
@@ -201,6 +204,44 @@ def test_same_pairs_as_check_at_every_sweep_pose(name: str) -> None:
     poses = [pose["q"] for pose in BASELINE[name]["poses"]]
     got = sample_hits(model, poses)
     assert [i for i, q in enumerate(poses) if pairs_at(model, q) != got[i]] == []
+
+
+INNER_SHAPES = [
+    Box(0.05, 0.02, 0.1),
+    Cyl(0.03, 0.05, 0.04, 0.0),
+    Cyl(0.04, 0.04, 0.02, 0.03),  # a tube
+    Sphere(0.03),
+    Hull(0.04, 0.02, 0.1, 0.01),
+    Hull(0.02, 0.04, 0.1, 0.01, (Hole(0.0, 0.05, 0.01),)),
+    Hull(0.0605, 0.001, 0.06, 0.01),  # one circle almost holds the other: sa near 1
+    Hull(0.001, 0.0605, 0.06, 0.01),  # sa near -1
+]
+
+
+@pytest.mark.parametrize("name", sorted(p.stem for p in (ROOT / "robots").glob("*.yaml")))
+def test_the_inner_box_holds_every_point_inside_a_part(name: str) -> None:
+    """The narrow phase culls with ``_inner_box``: nothing ``inside`` counts may fall outside it."""
+    model_shapes = [p.shape for p in _plan(CATALOG.load(name)).parts]
+    rng = np.random.default_rng(7)
+    for shape in [*model_shapes, *INNER_SHAPES]:
+        lo, hi = bounding_box(shape)
+        inner_lo, inner_hi = _inner_box(shape)
+        # Points over the whole box, and crowded near its faces, where the shrink is.
+        pts = rng.uniform(lo, hi, (20_000, 3))
+        face = rng.integers(0, 3, 20_000)
+        pts[np.arange(20_000), face] = np.where(
+            rng.random(20_000) < 0.5, lo[face], hi[face]
+        ) + rng.uniform(-2 * COLL_TOL, 2 * COLL_TOL, 20_000)
+        ok = shape_inside(shape, pts)
+        assert ok.any() or isinstance(shape, Hull), shape
+        out = ok & np.any((pts < inner_lo) | (pts > inner_hi), axis=1)
+        assert not out.any(), (shape, pts[out][:3])
+        shrunk = (hi - lo) - (inner_hi - inner_lo) > 2 * COLL_TOL - 1e-8
+        thin = (
+            isinstance(shape, Hull)
+            and min(shape.r1 * (1 + shape.sa), shape.r2 * (1 - shape.sa)) < COLL_TOL
+        )
+        assert shrunk.tolist() == [True, not thin, True], shape  # y kept only for a thin hull
 
 
 def test_a_clear_path_is_clear_at_every_sample() -> None:

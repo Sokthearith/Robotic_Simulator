@@ -334,6 +334,21 @@ def test_the_predicted_samples_follow_the_synchronized_trapezoids(robot: str, sp
         assert path_steps(model, a, b) <= len(way.q) - 1 <= 1.5 * path_steps(model, a, b) + 2
 
 
+def test_speeds_that_arent_synchronized_are_sampled_too() -> None:
+    """A joint that arrives early waits there; the sampling ends (it used to creep by one ulp)."""
+    model = CATALOG.load("two_link_arm")
+    a, b, speeds, acc = [0.0, 0.0], [1.0, 0.5], [1.0, 1.0], [5.0, 5.0]
+    way = trajectory_samples(model, a, b, speeds, acc)
+    assert way.duration == pytest.approx(move_time(1.0, 1.0, 5.0), rel=1e-12)
+    assert way.q[0].tolist() == a and way.q[-1].tolist() == b
+    assert way.at[0] == 0.0 and way.at[-1] == 1.0 and np.all(np.diff(way.at) > 0)
+    assert np.abs(way.q - model_at([1.0, 0.5], speeds, acc, way.at * way.duration)).max() < 1e-9
+    assert np.all(np.abs(np.diff(way.q, axis=0)) <= REVOLUTE_STEP + 1e-12)
+    assert len(way.q) - 1 <= path_steps(model, a, b) + 2  # 1 rad in 2° steps, nothing more
+    early = way.at * way.duration >= move_time(0.5, 1.0, 5.0)
+    assert np.all(way.q[early, 1] == 0.5)  # the elbow waits at its target
+
+
 def test_no_move_and_bad_arguments() -> None:
     model = CATALOG.load("two_link_arm")
     acc = [j.limits.acceleration for j in model.moving_joints]

@@ -71,7 +71,8 @@ from typing import NamedTuple
 import numpy as np
 
 from robotic_simulator.collision.checker import FLOOR, CollisionPair, _Plan, _plan
-from robotic_simulator.collision.shapes import COLL_TOL
+from robotic_simulator.collision.shapes import _MARGIN as _MARGIN_OF_BOX
+from robotic_simulator.collision.shapes import COLL_TOL, Hull, PartShape, bounding_box
 from robotic_simulator.kinematics.fk import forward_kinematics
 from robotic_simulator.model.robot import RobotModel
 
@@ -293,7 +294,8 @@ def trajectory_samples(
     Each joint follows its own trapezoid (``move_time``): cruise speed
     ``speeds[j]`` (> 0, the ``qd_max`` sent with ``SET_POSITION``) and
     ``accelerations[j]`` (``limits.acceleration``; None: instant). With the
-    speeds of ``synchronized_speeds`` they all arrive together, but a joint
+    speeds of ``synchronized_speeds`` they all arrive together (other speeds
+    work too: a joint that arrives early then waits there), but a joint
     with a lower acceleration ramps for longer, so the path bends off the
     straight line. The motor's lag behind this trajectory isn't modelled (see
     the module doc).
@@ -329,7 +331,16 @@ def trajectory_samples(
     times = [0.0]
     done = [0.0] * len(moving)  # distance travelled at the last sample
     while times[-1] < duration:
-        t = min(p.time_to(s + step) for p, s, step in zip(profiles, done, steps, strict=True))
+        # A joint that has arrived sets no next sample: with speeds that aren't
+        # synchronized it arrives early, and its time_to would be in the past.
+        t = min(
+            (
+                p.time_to(s + step)
+                for p, s, step in zip(profiles, done, steps, strict=True)
+                if s < p.d
+            ),
+            default=duration,
+        )
         t = min(duration, max(t, math.nextafter(times[-1], math.inf)))  # always forward
         times.append(t)
         done = [p.at(t) for p in profiles]
@@ -499,8 +510,10 @@ def _samples_inside(
     # a's frame -> b's frame, once per candidate: R = Rb^T Ra, t = Rb^T pa - Rb^T pb.
     rel_rot = rot_t[s, b] @ rot[s, a]  # (K, 3, 3)
     rel_pos = np.einsum("kij,kj->ki", rot_t[s, b], pos[s, a]) + inv_pos[s, b]
-    lo = plan.los[b] - _SLACK
-    hi = plan.his[b] + _SLACK
+    # Only a point in b's inner box can be inside b (``_inner_box``): the
+    # samples on b's surface, where touching parts meet, are culled here.
+    lo = cells.inner_lo[b]
+    hi = cells.inner_hi[b]
     # A sample outside b's bounding box can't be inside b. First a's whole box:
     # its extent in b's frame must overlap b's box.
     half = (plan.his[a] - plan.los[a]) / 2
@@ -559,6 +572,9 @@ class _Cells(NamedTuple):
     part_start: np.ndarray
     part_count: np.ndarray
     """Per part: its cells."""
+    inner_lo: np.ndarray
+    inner_hi: np.ndarray
+    """Per part: a box (part frame) holding every point ``inside`` counts as inside it."""
 
 
 _CELLS: dict[int, tuple[weakref.ref[_Plan], _Cells]] = {}
@@ -589,6 +605,7 @@ def _build_cells(plan: _Plan) -> _Cells:
     dist = np.linalg.norm(samples - np.repeat(center, sample_count, axis=0), axis=1)
     radius = np.maximum.reduceat(dist, sample_start) + _SLACK
     part_count = np.bincount(keys[sample_start, 0], minlength=len(plan.parts))
+    inner = [_inner_box(p.shape) for p in plan.parts]
     return _Cells(
         samples=samples,
         sample_start=sample_start,
@@ -597,7 +614,35 @@ def _build_cells(plan: _Plan) -> _Cells:
         radius=radius,
         part_start=np.cumsum(part_count) - part_count,
         part_count=part_count,
+        inner_lo=np.array([lo for lo, _ in inner]).reshape(-1, 3),
+        inner_hi=np.array([hi for _, hi in inner]).reshape(-1, 3),
     )
+
+
+def _inner_box(shape: PartShape) -> tuple[np.ndarray, np.ndarray]:
+    """The shape's own bounding box shrunk by ``COLL_TOL`` (less ``_SLACK``) where
+    that is exact. ``inside`` counts a point only if it is inside the shape
+    shrunk by ``COLL_TOL``, and that lies in this box:
+
+    - Box, Cyl, Sphere, every axis: ``|x| < hx - tol``; a cylinder's
+      ``hypot(x, z) < r(y) - tol`` with ``r(y) <= max(r_top, r_bot)``; a
+      sphere's radius ``r - tol``.
+    - Hull, x and z: each circle ``r - tol``; ``|z| < hz - tol``; between the
+      tangent points ``ca |x| < r1 - tol - sa y``, at most ``r ca - tol / ca``
+      at either end. y: the circles fit since ``|r1 - r2| <= length``; the
+      straight part reaches ``y = r1 sa`` and ``length + r2 sa``, so y shrinks
+      only if ``r1 (1 + sa)`` and ``r2 (1 - sa)`` are both at least ``tol``
+      (always, unless one circle nearly holds the other).
+
+    Holes only take points away.
+    """
+    lo, hi = bounding_box(shape)
+    shrink = np.full(3, _MARGIN_OF_BOX + COLL_TOL - _SLACK)
+    if isinstance(shape, Hull) and not (
+        shape.r1 * (1 + shape.sa) >= COLL_TOL and shape.r2 * (1 - shape.sa) >= COLL_TOL
+    ):
+        shrink[1] = -_SLACK
+    return lo + shrink, hi - shrink
 
 
 __all__ = [
