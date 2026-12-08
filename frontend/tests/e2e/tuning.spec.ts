@@ -7,8 +7,8 @@
  * state's action opens the wizard. Connect, map `two_link_arm`, enable the
  * motors. The gain fields are the channel's `gains` capability. A negative
  * gain is refused locally (nothing sent). The plant's defaults, never sent
- * before, ask to confirm ("unknown, the board's default"); then a 4x `kp`
- * (no confirm under 10x): a step overshoots > 10 %; *Restore previous gains*
+ * before, ask to confirm ("unknown, the board's default"); then a 10x `ki`
+ * on the elbow (no confirm): a step overshoots > 10 %; *Restore previous gains*
  * puts the defaults back in one click → < 5 %. Record 2 s (it stops by itself) and
  * download the CSV. Fit the position model to the step's recording → R².
  * axe finds nothing in the panel (and the confirm dialog), in both themes;
@@ -31,8 +31,15 @@ const CSV_HEADER = 't,joint,channel,pos,vel,cur,err,out,target';
 /** What FakeDevice `--plant` lists for each channel, and its defaults (`sim_plant.DEFAULT_GAINS`). */
 const PLANT_GAINS = ['kp', 'ki', 'kd', 'i_max'];
 const DEFAULTS: Record<string, string> = { kp: '2.7', ki: '2', kd: '0.067', i_max: '0.2' };
-/** Four times the default `kp`: well under-damped (ζ ≈ 0.4), so a step overshoots > 10 %. */
-const HIGH_KP = '10.8';
+/**
+ * 10x the default `ki` (and a wider `i_max`): the integral winds up during the
+ * ramped step (ADR-0013) and carries the joint past the target (~17 %). A high
+ * `kp` doesn't: the ramp keeps its overshoot near 1 %. 10x is not *more* than
+ * 10x, so no confirm.
+ */
+const HIGH_I: Record<string, string> = { ki: '20', i_max: '1' };
+/** The step test's joint. */
+const JOINT = 'elbow';
 
 type Frame = { type: string; [key: string]: unknown };
 
@@ -43,7 +50,9 @@ function recordFrames(page: Page): { sent: Frame[]; received: Frame[] } {
     const keep = (into: Frame[]) => (f: { payload: string | Buffer }) => {
       try {
         const m = JSON.parse(String(f.payload)) as Frame;
-        if (m.type !== 'state' && m.type !== 'hw.telemetry') into.push(m);
+        // Not the streams, and not probeGains' own socket.
+        const probe = [m.id, m.re].some((v) => typeof v === 'string' && v.startsWith('probe-'));
+        if (m.type !== 'state' && m.type !== 'hw.telemetry' && !probe) into.push(m);
       } catch {
         // not JSON
       }
@@ -283,6 +292,8 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
     await expect(page.locator('#mode-badge')).toHaveText('Hardware', { timeout: 15_000 });
     await page.locator('#btn-enable').click();
     await expect(page.locator('#tn-step-run')).toHaveAttribute('aria-disabled', 'false', { timeout: 15_000 });
+    await page.locator('#tn-joint').selectOption(JOINT);
+    await expect(page.locator('#tn-joint-note')).toContainText('channel 1');
 
     // ---- 4. checked locally: a negative gain sends nothing ---------------------
     await page.locator('#tn-gain-kp').fill('-1');
@@ -308,16 +319,18 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
     }
     await expect(page.locator('#tn-restore-box')).toBeHidden(); // nothing earlier to go back to
 
-    // ---- 5b. a high kp: 4x, under the 10x that needs a confirm -----------------
-    await page.locator('#tn-gain-kp').fill(HIGH_KP);
+    // ---- 5b. a high ki: 10x, not more, so no confirm --------------------------
+    for (const [name, value] of Object.entries(HIGH_I)) await page.locator(`#tn-gain-${name}`).fill(value);
     await page.locator('#tn-apply').click();
-    await expect(page.locator('#tn-applied')).toContainText(`kp ${Number(HIGH_KP)}`, { timeout: 15_000 });
+    await expect(page.locator('#tn-applied')).toContainText(`ki ${Number(HIGH_I.ki)}`, { timeout: 15_000 });
     await expect(dialog).toBeHidden();
     const sentGains = frames.sent.filter((m) => m.type === 'hw.gains');
     expect(sentGains.map((m) => m.confirm ?? false)).toEqual([false, true, false]);
-    await expect(page.locator('#tn-restore-note')).toContainText(`Before the last change: kp ${Number(DEFAULTS.kp)}`);
+    await expect(page.locator('#tn-restore-note')).toContainText(
+      `Before the last change: kp ${Number(DEFAULTS.kp)} · ki ${Number(DEFAULTS.ki)}`,
+    );
 
-    // ---- 6. a step with the high kp overshoots > 10 % -------------------------
+    // ---- 6. a step with the high ki overshoots > 10 % -------------------------
     const high = await step(page, '5', frames);
     expect(high).toBeGreaterThan(10);
     await expect(page.locator('#tn-metric-overshoot')).toHaveText(
@@ -328,10 +341,14 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
 
     // ---- 7. the defaults back in one click: < 5 % -----------------------------
     await page.locator('#tn-restore').click();
-    await expect(page.locator('#tn-applied')).toContainText(`kp ${Number(DEFAULTS.kp)}`, { timeout: 15_000 });
-    expect(frames.sent.filter((m) => m.type === 'hw.gains').at(-1)).toMatchObject({ gains: { kp: Number(DEFAULTS.kp) } });
-    await expect(page.locator('#tn-gain-kp')).toHaveValue(String(Number(DEFAULTS.kp)));
+    await expect(page.locator('#tn-applied')).toContainText(`ki ${Number(DEFAULTS.ki)}`, { timeout: 15_000 });
+    expect(frames.sent.filter((m) => m.type === 'hw.gains').at(-1)!.gains).toEqual({
+      ki: Number(DEFAULTS.ki),
+      i_max: Number(DEFAULTS.i_max),
+    });
+    await expect(page.locator('#tn-gain-ki')).toHaveValue(String(Number(DEFAULTS.ki)));
     const calm = await step(page, '-5', frames);
+    console.log(`overshoot: ${high.toFixed(1)} % with the high ki, ${calm.toFixed(1)} % with the defaults`);
     expect(calm).toBeLessThan(5);
     await axe(page, '#tuning-panel');
 

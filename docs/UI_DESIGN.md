@@ -273,9 +273,10 @@ in `frontend/tests/e2e/telemetry-graphs.spec.ts`.
 
 ✅ Built in P5-T8 (`frontend/src/ui/tuning/`), checked with axe in both themes
 in `frontend/tests/e2e/tuning.spec.ts`. What it sends (`hw.gains`, `hw.step`,
-`hw.record.*`, `analysis.sysid`) is answered by the backend from P5-T6
-([WEBSOCKET_API.md §5](WEBSOCKET_API.md#control-and-analysis--phase-5)); until
-then each one says, in plain words, that this backend can't do it yet.
+`hw.record.*`, `analysis.sysid`) is answered by the backend's tuning API
+(P5-T6, [WEBSOCKET_API.md §5](WEBSOCKET_API.md#control-and-analysis--phase-5));
+a backend without it answers `NOT_AVAILABLE`, which the panel puts in plain
+words ("This version of the backend can't do that yet").
 
 - **Where:** a collapsible card on the right, under the top bar and above the
   HUD, as wide as the HUD. Advanced mode only, collapsed by default: a

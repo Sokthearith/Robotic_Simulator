@@ -197,15 +197,14 @@ to the address it prints:
 .venv/bin/python -m robotic_simulator.hardware.devices.fake --tcp 0
 ```
 
-### Tune a joint · 🟡 the panel is ready, the backend part comes next
+### Tune a joint · ✅ with the simulated motor, 🟡 real boards pending
 
 The **Tuning** panel helps you make a joint move well: not too slow, and not
 shaking past its target. You can try it with a simulated motor.
 
-> **Status.** ✅ The panel is built. 📋 The backend part that answers it
-> (applying gains, the step test, recordings and the model fit: plan task
-> P5-T6) hasn't landed yet. Until it does, each button says *"This version of
-> the backend can't do that yet"* and nothing is sent.
+> **Status.** ✅ The panel and the backend part that answers it (applying
+> gains, the step test, recordings and the model fit) work with the simulated
+> motor. 🟡 Tuning a real board waits for the hardware bench tests.
 
 1. Start a simulated device whose motors have a real PID controller, on the
    network:
@@ -225,14 +224,16 @@ shaking past its target. You can try it with a simulated motor.
    motor: `kp` 2.7, `ki` 2, `kd` 0.067, `i_max` 0.2) and press **Apply**. A
    gain the app never sent, or a big jump, asks you to check it first: the
    dialog shows the old and the new value. Press **Send anyway**.
-5. **Change a gain.** Type a bigger `kp`, like `10.8`, and press **Apply**.
-   *Last applied* shows what the board has now.
-6. **Run a step test.** Leave the step size at 2° (at most 5°) and press
+5. **Change a gain.** Type a much bigger `ki` (the integral gain), like
+   `20`, and `1` for `i_max`, then press **Apply**. *Last applied* shows what
+   the board has now.
+6. **Run a step test.** Type `5` for the step size (5° is the most) and press
    **Run step**. The chart shows what the joint was asked to do (dashed) and
    what it did (solid). Under it, in plain words: how far it went past the
-   target (*overshoot*), how fast it got there and when it settled. A big
-   `kp` overshoots: press **Restore previous gains** to put the defaults back
-   in one click, and run another step.
+   target (*overshoot*), how fast it got there and when it settled. With that
+   `ki` the joint overshoots by more than 10 %: press **Restore previous
+   gains** to put the defaults back in one click, and run another step (try
+   `-5` to go back). It now stops within a few percent of the target.
 7. **Record.** Type `2` in *Length* and press **Record**. When it stops,
    press **Download CSV** to open it in a spreadsheet.
 8. **Fit a model.** Choose *Position model*, pick the step test's recording

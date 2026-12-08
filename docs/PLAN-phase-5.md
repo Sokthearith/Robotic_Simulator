@@ -339,7 +339,7 @@ profiles/esp32_odrive_can.example.yaml
   CSV downloads a file whose header and row count match; median chart
   update < 8 ms (`performance.now` around `setData`).
 - Playwright `tuning.spec.ts` (FakeDevice with the PID plant): set a high
-  `kp`, run a step → overshoot > 10 % shown; restore the defaults → < 5 %;
+  `ki` (10×), run a step → overshoot > 10 % shown; restore the defaults → < 5 %;
   record 2 s and download the CSV; fit the position model → R² shown.
 - axe: 0 violations in the dock and the panel; every control reachable by
   keyboard; Basic mode shows neither.
