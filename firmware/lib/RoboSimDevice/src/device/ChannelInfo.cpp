@@ -1,5 +1,7 @@
 #include "device/ChannelInfo.h"
 
+#include "channel/Channel.h"
+
 namespace robosim {
 
 namespace {
@@ -21,6 +23,13 @@ ChannelInfo ChannelInfo::defaults() {
   info.telemetry_count = 5;
   info.max_rate_hz = 1000;
   info.settings = nullptr;
+  info.gains = {nullptr, 0};
+  return info;
+}
+
+ChannelInfo ChannelInfo::pidDefaults() {
+  ChannelInfo info = defaults();
+  info.gains = {Channel::kGainNames, Channel::kGainCount};
   return info;
 }
 

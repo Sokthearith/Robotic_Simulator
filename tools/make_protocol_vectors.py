@@ -65,6 +65,8 @@ OUT = ROOT / "firmware" / "test" / "vectors" / "protocol_vectors.h"
 
 MAX_HOST = 63  # HelloMessage::host keeps this many bytes
 MAX_T = 23  # DroppedLine::t keeps this many bytes
+MAX_GAINS = 8  # SetGainsMessage keeps this many entries
+MAX_GAIN_NAME = 23  # GainEntry::name keeps this many bytes
 MAX_LINE = MAX_PAYLOAD + len("*0000\r")  # LineFramer hands out lines up to this long
 U32_MAX = 2**32 - 1
 
@@ -136,6 +138,17 @@ def summarize_message(msg: m.Message) -> str:
             return f"{head} ch={opt(msg.ch)} mode={msg.mode}"
         case m.SetZero():
             return f"{head} ch={msg.ch} pos={num(msg.pos)}"
+        case m.SetGains():
+            # The entries the firmware keeps: "name"=value, ".." after a cut
+            # name, "+N" for the entries past MAX_GAINS.
+            items = list(msg.gains.items())
+            parts = []
+            for key, value in items[:MAX_GAINS]:
+                name = utf8(key)
+                cut = ".." if len(name) > MAX_GAIN_NAME else ""
+                parts.append(f'"{esc(name[:MAX_GAIN_NAME])}"{cut}={num(value)}')
+            more = f" +{len(items) - MAX_GAINS}" if len(items) > MAX_GAINS else ""
+            return f"{head} ch={msg.ch} n={len(items)} gains={','.join(parts)}{more}"
     return head  # GET_CAPABILITIES, GET_STATUS, HEARTBEAT
 
 
@@ -268,18 +281,17 @@ HOST_FACTORIES: dict[str, Callable[[random.Random, int], m.Message]] = {
     ),
     "CLEAR_FAULT": lambda r, s: m.ClearFault(s=s, ch=maybe(r, a_channel(r))),
     "SET_ZERO": lambda r, s: m.SetZero(s=s, ch=a_channel(r), pos=a_float(r)),
-}
-
-# Host types the Python codec knows but the firmware decoder doesn't yet. They
-# stay out of the vectors (the header is unchanged) until the firmware task
-# moves them into HOST_FACTORIES and regenerates: SET_GAINS with P5-T9.
-FIRMWARE_LATER: dict[str, Callable[[random.Random, int], m.Message]] = {
     "SET_GAINS": lambda r, s: m.SetGains(
         s=s,
         ch=a_channel(r),
         gains={k: r.uniform(0, 50) for k in r.sample(["kp", "ki", "kd", "i_max"], r.randint(1, 4))},
     ),
 }
+
+# Host types the Python codec knows but the firmware decoder doesn't yet. They
+# stay out of the vectors until the firmware task that decodes them moves them
+# into HOST_FACTORIES and regenerates (SET_GAINS moved with P5-T9).
+FIRMWARE_LATER: dict[str, Callable[[random.Random, int], m.Message]] = {}
 assert set(HOST_FACTORIES) | set(FIRMWARE_LATER) == HOST_TYPES
 assert not set(HOST_FACTORIES) & set(FIRMWARE_LATER)
 
@@ -591,6 +603,53 @@ RULE_PAYLOADS: list[str] = [
     '{"v":0,"s":1,"t":"SET_ZERO","ch":0}',
     '{"v":0,"s":1,"t":"SET_ZERO","ch":0,"pos":null}',
     '{"v":0,"s":1,"t":"SET_ZERO","ch":1,"pos":-3.14159}',
+    # --- SET_GAINS (ADR-0011): any names, at least one, values finite and >= 0 ---
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":1.5}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":3,"gains":{"kp":0,"ki":-0,"kd":-0.0,"i_max":1e3}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"pos_gain":20,"vel_gain":0.16}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":-1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":-1e-300}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":1,"ki":-0.5}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":true}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":null}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":"1"}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":[1]}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":{"a":1}}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":1e400}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":NaN}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":Infinity}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":1e300}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":99999999999999999999999}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":1,"kp":2}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":1,"k\\u0070":2}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"\\u006bp":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"a\\u0000b":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"caf\\u00e9":1,"\\ud83d\\ude00":2}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"' + "x" * 23 + '":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"' + "x" * 24 + '":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"' + "x" * 22 + '\\u00e9":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"' + "y" * 300 + '":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{'
+    + ",".join(f'"g{i}":{i}' for i in range(8))
+    + "}}",
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{'
+    + ",".join(f'"g{i}":{i}' for i in range(9))
+    + "}}",
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{'
+    + ",".join(f'"{i}":0' for i in range(90))
+    + "}}",
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":[1]}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":null}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":"kp"}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0}',
+    '{"v":0,"s":1,"t":"SET_GAINS","gains":{"kp":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":256,"gains":{"kp":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":-1,"gains":{"kp":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":null,"gains":{"kp":1}}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":1},"x":1}',
+    '{"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"kp":1},"gains":{"ki":1}}',
     # --- SET_TELEMETRY ---
     '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos","torque"]}',
     '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":"100","fields":["pos"]}',
@@ -962,6 +1021,16 @@ class Cpp:
         self.lines.append(f"  static const char* const {name}[] = {{{values}}};")
         return f"StringList{{{name}, {len(items)}}}"
 
+    def optional_strings(self, items: list[str] | None) -> str:
+        """None: a list the encoder leaves out (items nullptr); [] is written."""
+        if items is None:
+            return "StringList{nullptr, 0}"
+        if items:
+            return self.strings(items)
+        name = self.name("str")
+        self.lines.append(f"  static const char* const {name}[] = {{nullptr}};")
+        return f"StringList{{{name}, 0}}"
+
     def text(self, value: str | None) -> str:
         return "nullptr" if value is None else cpp_string(utf8(value))
 
@@ -997,7 +1066,8 @@ def cpp_for(message: m.Message, seq: int) -> str:
                     tel = "nullptr"
                 rows.append(
                     f"{{{ch.ch}, {c.strings(ch.motor)}, {c.strings(ch.encoder)}, "
-                    f"{c.strings(ch.control)}, {tel}, {len(ch.telemetry)}, {ch.max_rate_hz}}}"
+                    f"{c.strings(ch.control)}, {tel}, {len(ch.telemetry)}, {ch.max_rate_hz}, "
+                    f"{c.optional_strings(ch.gains)}}}"
                 )
             channels = "nullptr"
             if rows:
@@ -1155,6 +1225,16 @@ def channel_caps(rng: random.Random, ch: int) -> m.ChannelCapabilities:
         control=rng.choice([["position", "velocity"], ["position"]]),
         telemetry=rng.sample(["pos", "vel", "cur", "err", "out"], rng.randint(0, 5)),
         max_rate_hz=rng.choice([1, 500, 1000, 2**32 - 1]),
+        gains=rng.choice(
+            [
+                None,
+                None,
+                ["kp", "ki", "kd", "i_max"],
+                ["pos_gain", "vel_gain", "vel_integrator_gain"],
+                ["k\u00e9", 'q"uote'],
+                [],
+            ]
+        ),
     )
 
 

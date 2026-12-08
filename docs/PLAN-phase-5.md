@@ -233,7 +233,7 @@ profiles/esp32_odrive_can.example.yaml
   `pid_tuning`), run against FakeDevice by `test_fake_gains.py`; they don't
   touch `device_conformance.py`, which P4-T10 is moving into
   `conformance/` (folding them into the conformance tool is a follow-up).
-- [ ] **P5-T9** Firmware `SET_GAINS` and the bandwidth measurement:
+- [x] **P5-T9** Firmware `SET_GAINS` and the bandwidth measurement:
   decoder and handler in the library (`protocol/`, `device/`, `channel/`),
   the `DRIVER` fault code in the firmware enum, `ChannelInfo` gains names,
   `pid_tuning` in `features` when at least one channel has a tunable controller

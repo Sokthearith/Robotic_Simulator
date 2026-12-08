@@ -22,6 +22,7 @@ using protocol::TelemetryField;
 namespace {
 
 const char* const kDefaultFeatures[] = {"set_zero"};
+const char* const kPidTuning = "pid_tuning";
 
 constexpr const char* kUnsupportedVersion = "UNSUPPORTED_VERSION";
 constexpr const char* kUnknownType = "UNKNOWN_TYPE";
@@ -88,7 +89,7 @@ StopMode toChannelMode(protocol::StopMode mode) {
 
 /// The FAULT `msg` for a fault a channel latched (FakeDevice's texts where it
 /// has one), as a TEXT(): pass it through text() before sending it.
-const char* faultText(Fault code) {
+ROBOSIM_NO_SWITCH_TABLE const char* faultText(Fault code) {
   switch (code) {
     case Fault::Limit:
       return TEXT("position outside the configured limits");
@@ -106,6 +107,8 @@ const char* faultText(Fault code) {
       return TEXT("link silent too long");
     case Fault::Estop:
       return TEXT("E-stop input active");
+    case Fault::Driver:
+      return TEXT("the motor driver reports an error or stopped answering");
     case Fault::None:
       break;
   }
@@ -149,6 +152,51 @@ bool typeSupported(const char* object, const protocol::StringList& list) {
          !protocol::settingBool(object, "type", &flag);
 }
 
+bool listHas(const protocol::StringList& list, const char* item) {
+  for (uint8_t i = 0; i < list.count; ++i) {
+    if (strcmp(list.items[i], item) == 0) return true;
+  }
+  return false;
+}
+
+/// `info.gains` follows ChannelInfo's rules: at most kMaxGains names, each
+/// 1 to kMaxGainName bytes, no repeats (a SET_GAINS name can then always be
+/// told apart from them).
+bool validGains(const protocol::StringList& gains) {
+  if (gains.count > protocol::kMaxGains || (gains.count > 0 && gains.items == nullptr)) {
+    return false;
+  }
+  for (uint8_t i = 0; i < gains.count; ++i) {
+    const char* name = gains.items[i];
+    if (name == nullptr || name[0] == '\0' || strlen(name) > protocol::kMaxGainName) return false;
+    for (uint8_t k = 0; k < i; ++k) {
+      if (strcmp(gains.items[k], name) == 0) return false;
+    }
+  }
+  return true;
+}
+
+/// The channel's name a SET_GAINS entry means, or nullptr when it has none.
+const char* gainName(const protocol::StringList& gains, const protocol::GainEntry& entry) {
+  if (entry.cut) return nullptr;
+  for (uint8_t i = 0; i < gains.count; ++i) {
+    const char* name = gains.items[i];
+    if (strlen(name) == entry.name_len && memcmp(name, entry.name, entry.name_len) == 0) {
+      return name;
+    }
+  }
+  return nullptr;
+}
+
+/// Signal and TelemetryField list the values in the same order.
+Signal signalOf(TelemetryField f) { return static_cast<Signal>(f); }
+static_assert(static_cast<int>(Signal::Position) == static_cast<int>(TelemetryField::Pos) &&
+                  static_cast<int>(Signal::Velocity) == static_cast<int>(TelemetryField::Vel) &&
+                  static_cast<int>(Signal::Current) == static_cast<int>(TelemetryField::Cur) &&
+                  static_cast<int>(Signal::Error) == static_cast<int>(TelemetryField::Err) &&
+                  static_cast<int>(Signal::Output) == static_cast<int>(TelemetryField::Out),
+              "Signal and TelemetryField must list the values in the same order");
+
 /// Telemetry values with 6 decimals, as FakeDevice sends them (shorter lines).
 double round6(double x) {
   const double r = round(x * 1e6) / 1e6;
@@ -158,9 +206,9 @@ double round6(double x) {
 }  // namespace
 
 bool faultFromCode(const char* code, Fault* out) {
-  const Fault all[] = {Fault::Watchdog,    Fault::Limit,    Fault::FollowingError,
-                       Fault::Encoder,     Fault::Overcurrent, Fault::Overtemp,
-                       Fault::Undervoltage, Fault::Estop};
+  const Fault all[] = {Fault::Watchdog,     Fault::Limit,       Fault::FollowingError,
+                       Fault::Encoder,      Fault::Overcurrent, Fault::Overtemp,
+                       Fault::Undervoltage, Fault::Estop,       Fault::Driver};
   for (Fault f : all) {
     if (code != nullptr && strcmp(code, faultCode(f)) == 0) {
       *out = f;
@@ -175,20 +223,23 @@ bool faultFromCode(const char* code, Fault* out) {
 RoboSimDevice::RoboSimDevice(const char* name, const char* board, const char* fw)
     : name_(name), board_name_(board), fw_(fw), features_{kDefaultFeatures, 1} {}
 
-bool RoboSimDevice::addChannel(Channel& channel, const ChannelInfo& info) {
-  if (begun_ || count_ == kMaxChannels || !fitsOneLine(count_ + 1)) return false;
+bool RoboSimDevice::addChannel(IChannel& channel, const ChannelInfo& info) {
+  if (begun_ || count_ == kMaxChannels || !validGains(info.gains) || !fitsOneLine(count_ + 1)) {
+    return false;
+  }
   channels_[count_].channel = &channel;
   channels_[count_].info = info;
-  protocol::ChannelCapabilities& c = caps_[count_];
-  c.ch = static_cast<uint8_t>(count_);
-  c.motor = info.motor;
-  c.encoder = info.encoder;
-  c.control = info.control;
-  c.telemetry = info.telemetry;
-  c.telemetry_count = info.telemetry_count;
-  c.max_rate_hz = info.max_rate_hz;
+  if (info.gains.count == 0) channels_[count_].info.gains = {nullptr, 0};  // no `gains`
   ++count_;
   return true;
+}
+
+bool RoboSimDevice::pidTuning() const {
+  if (listHas(features_, kPidTuning)) return true;
+  for (size_t i = 0; i < count_; ++i) {
+    if (channels_[i].info.gains.count > 0) return true;
+  }
+  return false;
 }
 
 void RoboSimDevice::setWatchdogMs(uint32_t ms) {
@@ -272,8 +323,9 @@ DeviceState RoboSimDevice::stateLocked() const {
   if (estop_) return DeviceState::Estop;
   bool enabled = false;
   for (size_t i = 0; i < count_; ++i) {
-    if (channels_[i].channel->fault() != Fault::None) return DeviceState::Fault;
-    enabled = enabled || channels_[i].channel->enabled();
+    const ChannelState st = channels_[i].channel->state();
+    if (st.fault != Fault::None) return DeviceState::Fault;
+    enabled = enabled || st.enabled;
   }
   return enabled ? DeviceState::Enabled : DeviceState::Idle;
 }
@@ -388,6 +440,8 @@ void RoboSimDevice::handle(const HostMessage& m) {
       return onClearFault(m);
     case HostType::SetZero:
       return onSetZero(m);
+    case HostType::SetGains:
+      return onSetGains(m);
   }
 }
 
@@ -414,13 +468,35 @@ void RoboSimDevice::onHello(const HostMessage& m) {
 }
 
 void RoboSimDevice::onGetCapabilities(const HostMessage& m) {
+  // Built here from the ChannelInfo, not kept: RAM is tight on small boards.
+  protocol::ChannelCapabilities rows[kMaxChannels];
+  for (size_t i = 0; i < count_; ++i) {
+    const ChannelInfo& info = channels_[i].info;
+    protocol::ChannelCapabilities& c = rows[i];
+    c.ch = static_cast<uint8_t>(i);
+    c.motor = info.motor;
+    c.encoder = info.encoder;
+    c.control = info.control;
+    c.telemetry = info.telemetry;
+    c.telemetry_count = info.telemetry_count;
+    c.max_rate_hz = info.max_rate_hz;
+    c.gains = info.gains;  // items nullptr when it has none: left out
+  }
+  // `features`, with "pid_tuning" added when a channel lists gains (§4).
+  const char* features[kMaxFeatures];
+  protocol::StringList feature_list = features_;
+  if (pidTuning() && !listHas(features_, kPidTuning) && features_.count < kMaxFeatures) {
+    for (uint8_t i = 0; i < features_.count; ++i) features[i] = features_.items[i];
+    features[features_.count] = kPidTuning;
+    feature_list = {features, static_cast<uint8_t>(features_.count + 1)};
+  }
   protocol::Capabilities caps = {};
   caps.re = m.s;
-  caps.channels = caps_;
+  caps.channels = rows;
   caps.channel_count = static_cast<uint8_t>(count_);
   caps.watchdog_ms = watchdog_ms_;
   caps.max_telemetry_hz = max_telemetry_hz_;
-  caps.features = features_;
+  caps.features = feature_list;
   // One line, or several with "more" (ADR-0009): same "re", each its own "s".
   size_t next = 0;
   while (next < count_) {
@@ -439,8 +515,8 @@ void RoboSimDevice::onGetStatus(const HostMessage& m) {
   {
     BoardLock lock(*board_);
     for (size_t i = 0; i < count_; ++i) {
-      const Channel& c = *channels_[i].channel;
-      rows[i] = {c.enabled(), faultCode(c.fault()), c.homed()};
+      const ChannelState st = channels_[i].channel->state();
+      rows[i] = {st.enabled, faultCode(st.fault), st.homed};
     }
     status.state = stateLocked();
   }
@@ -475,9 +551,9 @@ void RoboSimDevice::onConfigureJoint(const HostMessage& m) {
   const char* refused = nullptr;
   {
     BoardLock lock(*board_);
-    Channel& c = *slot.channel;
+    IChannel& c = *slot.channel;
     const unsigned ch = cj.ch;
-    if (c.enabled()) {
+    if (c.state().enabled) {
       refused = formatText(msg, TEXT("disable channel %u before configuring it"), ch);
     } else if (!typeSupported(cj.motor(), slot.info.motor)) {
       refused = formatText(msg, TEXT("channel %u doesn't support this motor type"), ch);
@@ -489,8 +565,7 @@ void RoboSimDevice::onConfigureJoint(const HostMessage& m) {
                !slot.info.settings->configure(cj.motor(), cj.encoder())) {
       refused = formatText(msg, TEXT("channel %u's drivers refused these settings"), ch);
     } else {
-      const Result r = cj.has_pid ? c.configure(limits, gains, stop_mode)
-                                  : c.configure(limits, stop_mode);
+      const Result r = c.configure(limits, cj.has_pid ? &gains : nullptr, stop_mode);
       if (r != Result::Ok) refused = text(msg, TEXT("invalid configuration"));
     }
   }
@@ -517,7 +592,7 @@ void RoboSimDevice::onEnable(const HostMessage& m) {
     BoardLock lock(*board_);
     // All or nothing: refuse if any of them has a latched fault (FakeDevice).
     for (size_t i = first; i < last && fault == Fault::None; ++i) {
-      fault = channels_[i].channel->fault();
+      fault = channels_[i].channel->state().fault;
       faulted = i;
     }
     if (fault == Fault::None) {
@@ -540,7 +615,7 @@ void RoboSimDevice::onDisable(const HostMessage& m) {
   {
     BoardLock lock(*board_);
     for (size_t i = 0; i < count_; ++i) {
-      if (!target.present || target.ch == i) channels_[i].channel->disable();
+      if (!target.present || target.ch == i) channels_[i].channel->stop(StopMode::Disable);
     }
   }
   sendAck(m.s);
@@ -557,10 +632,10 @@ void RoboSimDevice::onSetPosition(const HostMessage& m) {
   Fault fault;
   {
     BoardLock lock(*board_);
-    Channel& c = *channels_[sp.ch].channel;
+    IChannel& c = *channels_[sp.ch].channel;
     // Doubles, as decoded: the channel checks the limits before it narrows.
     r = c.setPosition(sp.pos, sp.has_vel_max ? sp.vel_max : static_cast<double>(INFINITY));
-    fault = c.fault();
+    fault = c.state().fault;
   }
   if (reply) sendResult(m.s, r, sp.ch, fault, TEXT("the target is outside the channel's limits"));
 }
@@ -576,9 +651,9 @@ void RoboSimDevice::onSetVelocity(const HostMessage& m) {
   Fault fault;
   {
     BoardLock lock(*board_);
-    Channel& c = *channels_[sv.ch].channel;
+    IChannel& c = *channels_[sv.ch].channel;
     r = c.setVelocity(sv.vel);
-    fault = c.fault();
+    fault = c.state().fault;
   }
   if (reply) sendResult(m.s, r, sv.ch, fault, TEXT("the speed is over the channel's limit"));
 }
@@ -593,16 +668,16 @@ void RoboSimDevice::onGetFeedback(const HostMessage& m) {
     BoardLock lock(*board_);
     for (size_t i = 0; i < count_; ++i) {
       if (target.present && target.ch != i) continue;
-      const Channel& c = *channels_[i].channel;
+      const IChannel& c = *channels_[i].channel;
       protocol::Feedback& f = rows[n++];
       f = {};
       f.has_re = true;
       f.re = m.s;
       f.ch = static_cast<uint8_t>(i);
-      f.pos = c.position();
-      f.vel = c.velocity();
+      f.pos = c.telemetry(Signal::Position);
+      f.vel = c.telemetry(Signal::Velocity);
       f.has_cur = true;
-      f.cur = c.current();
+      f.cur = c.telemetry(Signal::Current);
       f.t_us = t_us;
     }
   }
@@ -683,6 +758,51 @@ void RoboSimDevice::onSetZero(const HostMessage& m) {
   sendResult(m.s, r, sz.ch, Fault::None, TEXT(""));
 }
 
+void RoboSimDevice::onSetGains(const HostMessage& m) {
+  // ADR-0011, in FakeDevice's order: no pid_tuning, no such channel, no gains
+  // on it, an unknown name, then a value the channel can't take.
+  const protocol::SetGainsMessage& sg = m.set_gains;
+  char msg[kMsgSize];
+  if (!pidTuning()) {
+    sendNack(m.s, kUnknownType, text(msg, TEXT("this device can't change gains (no pid_tuning)")));
+    return;
+  }
+  if (!validChannel(m.s, sg.ch)) return;
+  const protocol::StringList& names = channels_[sg.ch].info.gains;
+  const unsigned ch = sg.ch;
+  if (names.count == 0) {
+    sendNack(m.s, kInvalid, formatText(msg, TEXT("channel %u has no gains to change"), ch));
+    return;
+  }
+  GainSetting settings[protocol::kMaxGains];
+  bool known = sg.total == sg.count;  // an entry past kMaxGains can't be one of its names
+  for (uint8_t i = 0; i < sg.count && known; ++i) {
+    settings[i].name = gainName(names, sg.gains[i]);
+    settings[i].value = sg.gains[i].value;
+    known = settings[i].name != nullptr;
+  }
+  if (!known) {
+    // "unknown gain name: channel 0 takes kp, ki, kd, i_max", cut to fit.
+    formatText(msg, TEXT("unknown gain name: channel %u takes "), ch);
+    for (uint8_t i = 0; i < names.count; ++i) {
+      if (i > 0) strncat(msg, ", ", kMsgSize - strlen(msg) - 1);
+      strncat(msg, names.items[i], kMsgSize - strlen(msg) - 1);
+    }
+    sendNack(m.s, kInvalid, msg);
+    return;
+  }
+  Result r;
+  {
+    BoardLock lock(*board_);
+    r = channels_[sg.ch].channel->setGains(settings, sg.count);
+  }
+  if (r == Result::Ok) {
+    sendAck(m.s);
+  } else {
+    sendNack(m.s, kInvalid, formatText(msg, TEXT("channel %u can't take these gain values"), ch));
+  }
+}
+
 // ---- Periodic work ------------------------------------------------------------------
 
 void RoboSimDevice::checkEstop() {
@@ -737,26 +857,9 @@ void RoboSimDevice::sendTelemetry() {
   {
     BoardLock lock(*board_);
     for (size_t row = 0; row < count_; ++row) {
-      const Channel& c = *channels_[row].channel;
+      const IChannel& c = *channels_[row].channel;
       for (uint8_t col = 0; col < cols; ++col) {
-        double v = 0.0;
-        switch (telemetry_fields_[col]) {
-          case TelemetryField::Pos:
-            v = c.position();
-            break;
-          case TelemetryField::Vel:
-            v = c.velocity();
-            break;
-          case TelemetryField::Cur:
-            v = c.current();
-            break;
-          case TelemetryField::Err:
-            v = c.error();
-            break;
-          case TelemetryField::Out:
-            v = c.output();
-            break;
-        }
+        const double v = c.telemetry(signalOf(telemetry_fields_[col]));
         telemetry_values_[row * cols + col] = round6(v);
       }
     }
@@ -808,8 +911,8 @@ void RoboSimDevice::raiseDeviceFault(Fault code, int ch, bool enabled_only, cons
     n = takeNewFaults(codes, chans);  // earlier faults are reported first, as themselves
     for (size_t i = 0; i < count_; ++i) {
       if (ch >= 0 && static_cast<size_t>(ch) != i) continue;
-      Channel& c = *channels_[i].channel;
-      if (enabled_only && !c.enabled()) continue;
+      IChannel& c = *channels_[i].channel;
+      if (enabled_only && !c.state().enabled) continue;
       c.raiseFault(code);  // keeps an earlier latched code; does the action anyway
       Fault ignored;
       c.takeNewFault(ignored);  // reported below, once, by the device

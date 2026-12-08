@@ -48,6 +48,8 @@ int main() {
   RUN_TEST(test_capabilities_span_lines);
   RUN_TEST(test_encoder_matches_python_on_every_vector);
   RUN_TEST(test_random_replies_are_valid_lines);
+  RUN_TEST(test_set_gains_decoded_fields);
+  RUN_TEST(test_capabilities_with_gains_span_lines);
   const int failures = UNITY_END();
 
   if (replies != nullptr) fclose(replies);

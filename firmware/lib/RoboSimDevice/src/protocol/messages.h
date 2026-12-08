@@ -46,8 +46,9 @@ enum class HostType : uint8_t {
   Stop,
   ClearFault,
   SetZero,
+  SetGains,
 };
-constexpr size_t kHostTypeCount = 14;
+constexpr size_t kHostTypeCount = 15;
 
 // The wire name, e.g. "SET_POSITION".
 const char* hostTypeName(HostType type);
@@ -147,6 +148,29 @@ struct SetZeroMessage {
   double pos;
 };
 
+// SET_GAINS {ch, gains: {name: value, ...}} (ADR-0011). The decoder accepts
+// what Python accepts: any names, at least one, values finite and >= 0. It
+// keeps the first kMaxGains entries, each name cut at kMaxGainName bytes;
+// `total` counts them all. A channel lists at most kMaxGains names of at most
+// kMaxGainName bytes, and JSON keys are unique, so a cut name or an entry
+// past kMaxGains can't be one of the channel's: the device answers INVALID.
+constexpr size_t kMaxGains = 8;
+constexpr size_t kMaxGainName = 23;
+
+struct GainEntry {
+  char name[kMaxGainName + 1];  // UTF-8, cut at kMaxGainName bytes, NUL-terminated
+  uint8_t name_len;             // bytes in `name` (a NUL is a valid character of a name)
+  bool cut;                     // the name was longer than kMaxGainName bytes
+  double value;                 // finite, >= 0
+};
+
+struct SetGainsMessage {
+  uint8_t ch;
+  uint8_t total;  // entries in "gains" (at least 1)
+  uint8_t count;  // entries kept in `gains`: min(total, kMaxGains)
+  GainEntry gains[kMaxGains];
+};
+
 struct HostMessage {
   HostType type;
   uint16_t s;
@@ -162,9 +186,14 @@ struct HostMessage {
     StopMessage stop;
     OptionalChannel clear_fault;   // CLEAR_FAULT
     SetZeroMessage set_zero;
+    SetGainsMessage set_gains;
   };
   // GET_CAPABILITIES, GET_STATUS and HEARTBEAT have no fields.
 };
+
+// SET_GAINS must not make a queued message bigger (RAM on small boards).
+static_assert(sizeof(SetGainsMessage) <= sizeof(ConfigureJointMessage),
+              "SET_GAINS would grow every queued HostMessage");
 
 // ---- Device -> host ----------------------------------------------------------
 
@@ -192,6 +221,7 @@ struct ChannelCapabilities {
   const TelemetryField* telemetry;
   uint8_t telemetry_count;
   uint32_t max_rate_hz;  // > 0
+  StringList gains = {nullptr, 0};  // SET_GAINS names (ADR-0011); items nullptr: left out
 };
 
 struct Capabilities {

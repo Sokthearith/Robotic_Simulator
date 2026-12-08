@@ -100,17 +100,23 @@ Reply parseReply(const std::string& line) {
       while (items.next()) {
         StatusChannel sc;
         long cap_ch = -1;
+        std::vector<std::string> gains;
         json::MemberReader fields(p, items.value(), end);
         while (fields.next()) {
           const size_t fk = fields.key();
           const size_t fv = fields.value();
           if (stringIs(p, fk, "ch")) cap_ch = integer(p, fv);
+          if (stringIs(p, fk, "gains")) {
+            json::ElementReader names(p, fv, end);
+            while (names.next()) gains.push_back(str(p, names.value()));
+          }
           if (stringIs(p, fk, "enabled")) sc.enabled = json::kindAt(p, fv) == json::Kind::True;
           if (stringIs(p, fk, "homed")) sc.homed = json::kindAt(p, fv) == json::Kind::True;
           if (stringIs(p, fk, "fault")) sc.fault = str(p, fv);
         }
         if (cap_ch >= 0) {
           r.cap_channels.push_back(cap_ch);
+          r.cap_gains.push_back(gains);
         } else {
           r.status.push_back(sc);
         }
@@ -121,8 +127,8 @@ Reply parseReply(const std::string& line) {
   return r;
 }
 
-Rig::Rig(size_t n, uint32_t watchdog_ms, bool start) : channels(n) {
-  for (size_t i = 0; i < n; ++i) TEST_ASSERT_TRUE(device.addChannel(axes[i].channel));
+Rig::Rig(size_t n, uint32_t watchdog_ms, bool start, const ChannelInfo& info) : channels(n) {
+  for (size_t i = 0; i < n; ++i) TEST_ASSERT_TRUE(device.addChannel(axes[i].channel, info));
   device.setWatchdogMs(watchdog_ms);
   if (start) TEST_ASSERT_TRUE(device.begin(link, board));
 }

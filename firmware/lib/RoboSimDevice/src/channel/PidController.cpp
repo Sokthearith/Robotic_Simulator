@@ -33,6 +33,11 @@ float PidController::update(float target, float measured, float dt) {
   return u_;
 }
 
+void PidController::setGains(const PidGains& gains) {
+  gains_ = gains;
+  i_ = clampAbs(i_, gains_.i_max);
+}
+
 void PidController::reset() {
   i_ = p_ = d_ = u_ = 0.0f;
   prev_measured_ = 0.0f;

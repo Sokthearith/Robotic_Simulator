@@ -29,6 +29,7 @@ enum class Fault : uint8_t {
   Overtemp,
   Undervoltage,
   Estop,
+  Driver,  ///< a drive with its own loop reports an error or went silent (P5, ADR-0014)
 };
 
 /// The answer to a channel request. The device turns everything but `Ok`
@@ -91,8 +92,26 @@ struct PidGains {
   }
 };
 
+/// One gain of a SET_GAINS (DEVICE_PROTOCOL.md §3, ADR-0011): a name from
+/// the channel's `gains` list and its new value (finite, >= 0, as sent).
+struct GainSetting {
+  const char* name;
+  double value;
+};
+
+/// What a channel reports in STATUS: enabled, homed, and its latched fault.
+struct ChannelState {
+  bool enabled;
+  bool homed;
+  Fault fault;
+};
+
+/// A value a channel streams in TELEMETRY (the protocol's `pos`, `vel`,
+/// `cur`, `err`, `out`; see Channel for what each one is).
+enum class Signal : uint8_t { Position, Velocity, Current, Error, Output };
+
 /// The protocol's fault code (DEVICE_PROTOCOL.md §6), or nullptr for `None`.
-inline const char* faultCode(Fault f) {
+ROBOSIM_NO_SWITCH_TABLE inline const char* faultCode(Fault f) {
   switch (f) {
     case Fault::Watchdog:
       return "WATCHDOG";
@@ -110,6 +129,8 @@ inline const char* faultCode(Fault f) {
       return "UNDERVOLTAGE";
     case Fault::Estop:
       return "ESTOP";
+    case Fault::Driver:
+      return "DRIVER";
     case Fault::None:
       break;
   }
@@ -117,7 +138,7 @@ inline const char* faultCode(Fault f) {
 }
 
 /// The protocol's stop-mode word ("decel", "hold", "disable").
-inline const char* stopModeName(StopMode m) {
+ROBOSIM_NO_SWITCH_TABLE inline const char* stopModeName(StopMode m) {
   switch (m) {
     case StopMode::Hold:
       return "hold";

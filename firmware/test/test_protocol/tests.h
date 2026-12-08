@@ -33,3 +33,5 @@ void test_encoder_lines_and_sequence_numbers();
 void test_encoder_refuses_too_long_and_non_finite();
 void test_capabilities_span_lines();
 void test_random_replies_are_valid_lines();
+void test_set_gains_decoded_fields();
+void test_capabilities_with_gains_span_lines();
