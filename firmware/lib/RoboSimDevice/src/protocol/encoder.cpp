@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "protocol/cobs.h"
 #include "protocol/crc16.h"
 
 namespace robosim {
@@ -355,17 +356,22 @@ void writeStrings(JsonWriter& w, const StringList& list) {
   w.endArray();
 }
 
+// `envelope`: v0's "v", "s" and "t" too (bin1 has them in the frame header).
 void writeCapabilities(JsonWriter& w, const Capabilities& m, uint16_t s, size_t first,
-                       size_t count, bool more) {
+                       size_t count, bool more, bool envelope = true) {
   w.beginObject();
-  w.key("v");
-  w.integer(0);
-  w.key("s");
-  w.integer(s);
+  if (envelope) {
+    w.key("v");
+    w.integer(0);
+    w.key("s");
+    w.integer(s);
+  }
   w.key("re");
   w.integer(m.re);
-  w.key("t");
-  w.string("CAPABILITIES");
+  if (envelope) {
+    w.key("t");
+    w.string("CAPABILITIES");
+  }
   w.key("channels");
   w.beginArray();
   for (size_t i = first; i < first + count; ++i) {
@@ -415,8 +421,24 @@ bool validCapabilities(const Capabilities& m) {
 
 }  // namespace
 
-void Json0Encoder::writeEnvelope(JsonWriter& w, uint16_t s, const uint16_t* re, const char* type) {
+JsonWriter Json0Encoder::writer() {
+  if (bin1()) {
+    return JsonWriter(line_ + kFrameAt + kBin1Header, kMaxBin1Payload);
+  }
+  return JsonWriter(line_, kMaxPayload);
+}
+
+void Json0Encoder::writeEnvelope(JsonWriter& w, uint16_t s, const uint16_t* re, const char* type,
+                                 uint8_t type_id) {
   w.beginObject();
+  if (bin1()) {
+    type_id_ = type_id;
+    if (re != nullptr) {
+      w.key("re");
+      w.integer(*re);
+    }
+    return;
+  }
   w.key("v");
   w.integer(0);
   w.key("s");
@@ -435,6 +457,7 @@ size_t Json0Encoder::finish(JsonWriter& w) {
     line_[0] = '\0';
     return 0;
   }
+  if (bin1()) return finishFrame(w.length());
   const size_t n = w.length();
   snprintf(line_ + n, sizeof(line_) - n, "*%04X\n", crc16(line_, n));
   length_ = n + 6;
@@ -442,10 +465,38 @@ size_t Json0Encoder::finish(JsonWriter& w) {
   return length_;
 }
 
+size_t Json0Encoder::fail() {
+  length_ = 0;
+  line_[0] = '\0';
+  return 0;
+}
+
+size_t Json0Encoder::finishFrame(size_t payload) {
+#if ROBOSIM_BIN1
+  uint8_t* frame = reinterpret_cast<uint8_t*>(line_) + kFrameAt;
+  frame[0] = kBin1Version;
+  frame[1] = type_id_;
+  writeU16(frame + 2, seq_.peek());
+  const size_t body = kBin1Header + payload;
+  writeU16(frame + body, crc16(frame, body));
+  // In place: the frame starts kFrameAt bytes in, the most COBS adds to 512 bytes.
+  static_assert(cobsMaxEncodedSize(kMaxFrame) - kMaxFrame <= kFrameAt, "COBS in place");
+  uint8_t* out = reinterpret_cast<uint8_t*>(line_);
+  const size_t n = cobsEncode(frame, body + kBin1Crc, out);
+  out[n] = 0;
+  length_ = n + 1;
+  last_seq_ = seq_.next();
+  return length_;
+#else
+  (void)payload;
+  return 0;
+#endif
+}
+
 size_t Json0Encoder::helloAck(const HelloAck& m) {
   if (m.encodings.count == 0) return 0;  // Python requires at least one
-  JsonWriter w(line_, kMaxPayload);
-  writeEnvelope(w, seq_.peek(), &m.re, "HELLO_ACK");
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), &m.re, "HELLO_ACK", kTypeHelloAck);
   w.key("device");
   w.string(m.device);
   w.key("board");
@@ -483,16 +534,17 @@ size_t Json0Encoder::capabilities(const Capabilities& m, size_t* next_channel) {
     if (count == 0) return 0;  // one channel alone is too long
     more = first + count < total;
   }
-  JsonWriter w(line_, kMaxPayload);
-  writeCapabilities(w, m, seq_.peek(), first, count, more);
+  JsonWriter w = writer();
+  type_id_ = kTypeCapabilities;
+  writeCapabilities(w, m, seq_.peek(), first, count, more, !bin1());
   const size_t n = finish(w);
   if (n != 0) *next_channel = first + count;
   return n;
 }
 
 size_t Json0Encoder::status(const Status& m) {
-  JsonWriter w(line_, kMaxPayload);
-  writeEnvelope(w, seq_.peek(), &m.re, "STATUS");
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), &m.re, "STATUS", kTypeStatus);
   w.key("state");
   w.string(deviceStateName(m.state));
   w.key("channels");
@@ -522,15 +574,20 @@ size_t Json0Encoder::status(const Status& m) {
 }
 
 size_t Json0Encoder::ack(uint16_t re) {
-  JsonWriter w(line_, kMaxPayload);
-  writeEnvelope(w, seq_.peek(), &re, "ACK");
+  if (bin1()) {  // fast: re u16
+    type_id_ = kTypeAck;
+    writeU16(reinterpret_cast<uint8_t*>(line_) + kFrameAt + kBin1Header, re);
+    return finishFrame(2);
+  }
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), &re, "ACK", kTypeAck);
   w.endObject();
   return finish(w);
 }
 
 size_t Json0Encoder::nack(uint16_t re, const char* code, const char* msg) {
-  JsonWriter w(line_, kMaxPayload);
-  writeEnvelope(w, seq_.peek(), &re, "NACK");
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), &re, "NACK", kTypeNack);
   w.key("code");
   w.string(code);
   w.key("msg");
@@ -540,8 +597,8 @@ size_t Json0Encoder::nack(uint16_t re, const char* code, const char* msg) {
 }
 
 size_t Json0Encoder::feedback(const Feedback& m) {
-  JsonWriter w(line_, kMaxPayload);
-  writeEnvelope(w, seq_.peek(), nullptr, "FEEDBACK");
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), nullptr, "FEEDBACK", kTypeFeedback);
   if (m.has_re) {  // after "t": the Python model declares it there
     w.key("re");
     w.integer(m.re);
@@ -563,8 +620,21 @@ size_t Json0Encoder::feedback(const Feedback& m) {
 }
 
 size_t Json0Encoder::telemetry(const Telemetry& m) {
-  JsonWriter w(line_, kMaxPayload);
-  writeEnvelope(w, seq_.peek(), nullptr, "TELEMETRY");
+  if (bin1()) {  // fast: t_us u64, n u8, then f32 x rows x n
+    const size_t values = static_cast<size_t>(m.rows) * m.cols;
+    const size_t payload = 9 + 4 * values;
+    if ((m.rows > 0 && m.cols == 0) || payload > kMaxBin1Payload) return fail();
+    uint8_t* p = reinterpret_cast<uint8_t*>(line_) + kFrameAt + kBin1Header;
+    writeU64(p, m.t_us);
+    p[8] = m.rows > 0 ? m.cols : 0;
+    for (size_t i = 0; i < values; ++i) {
+      if (!writeF32(p + 9 + 4 * i, m.values[i])) return fail();  // not finite, or beyond float32
+    }
+    type_id_ = kTypeTelemetry;
+    return finishFrame(payload);
+  }
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), nullptr, "TELEMETRY", kTypeTelemetry);
   w.key("t_us");
   w.integer(m.t_us);
   w.key("d");
@@ -580,8 +650,8 @@ size_t Json0Encoder::telemetry(const Telemetry& m) {
 }
 
 size_t Json0Encoder::fault(const Fault& m) {
-  JsonWriter w(line_, kMaxPayload);
-  writeEnvelope(w, seq_.peek(), nullptr, "FAULT");
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), nullptr, "FAULT", kTypeFault);
   if (m.has_ch) {
     w.key("ch");
     w.integer(m.ch);

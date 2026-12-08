@@ -30,6 +30,10 @@ const char* dropReasonName(DropReason reason) {
       return "unknown_type";
     case DropReason::Invalid:
       return "invalid";
+    case DropReason::Cobs:
+      return "cobs";
+    case DropReason::Length:
+      return "length";
   }
   return "?";
 }
@@ -191,6 +195,9 @@ Json0Decoder::Json0Decoder() {
 void Json0Decoder::resetStats() { memset(&stats_, 0, sizeof(stats_)); }
 
 DecodeEvent Json0Decoder::feed(uint8_t byte) {
+#if ROBOSIM_BIN1
+  if (encoding_ == Encoding::Bin1) return feedBin1(byte);
+#endif
   switch (framer_.push(byte)) {
     case LineFramer::Result::Line:
       return decodeLine(framer_.line(), framer_.length());
@@ -489,6 +496,28 @@ bool Json0Decoder::readFields(const char* p, size_t object, size_t end) {
              has_ch && has_gains;
     }
 
+    case HostType::SetEncoding: {
+      SetEncodingMessage& se = m.set_encoding;
+      bool has_encoding = false;
+      return forEachMember(p, object, end,
+                           [&](size_t k, size_t v) {
+                             if (isEnvelope(p, k)) return true;
+                             if (!stringIs(p, k, "encoding") || kindAt(p, v) != Kind::String) {
+                               return false;
+                             }
+                             // One byte more than kept tells a cut name from a full one.
+                             char name[kMaxEncodingName + 2];
+                             const size_t n = json::stringToUtf8(p, v, name, sizeof(name));
+                             se.cut = n > kMaxEncodingName;
+                             se.encoding_len =
+                                 static_cast<uint8_t>(se.cut ? kMaxEncodingName : n);
+                             memcpy(se.encoding, name, se.encoding_len);
+                             se.encoding[se.encoding_len] = '\0';
+                             return has_encoding = n >= 1;  // min_length=1
+                           }) &&
+             has_encoding;
+    }
+
     case HostType::SetZero: {
       SetZeroMessage& sz = m.set_zero;
       bool has_ch = false, has_pos = false;
@@ -504,6 +533,204 @@ bool Json0Decoder::readFields(const char* p, size_t object, size_t end) {
   }
   return false;
 }
+
+// ---- bin1 (ADR-0020, DEVICE_PROTOCOL.md §8) -----------------------------------------
+
+void Json0Decoder::setEncoding(Encoding encoding) {
+  if (!kBin1) encoding = Encoding::Json0;
+  encoding_ = encoding;
+  framer_.reset();
+  resetBin1();
+}
+
+void Json0Decoder::resetBin1() {
+  block_length_ = 0;
+  frame_length_ = 0;
+  run_left_ = 0;
+  zero_due_ = false;
+}
+
+#if ROBOSIM_BIN1
+
+static_assert(LineFramer::kStorageSize > kMaxFrame, "a bin1 frame (+ a NUL) must fit the line buffer");
+
+// block_length_ when a runaway block is being skipped up to the next 0x00.
+constexpr uint16_t kDiscarding = 0xFFFF;
+static_assert(kMaxBlock < kDiscarding, "kDiscarding can't be a real block length");
+
+// COBS, one byte at a time, straight into the line buffer (bin1.py's feed()
+// and decode_block(), byte by byte).
+DecodeEvent Json0Decoder::feedBin1(uint8_t byte) {
+  uint8_t* frame = framer_.storage();
+  if (byte == 0) {
+    if (block_length_ == kDiscarding || block_length_ == 0) {  // the end of a runaway block, or a lone 0x00
+      resetBin1();
+      return DecodeEvent::None;
+    }
+    const bool cut = run_left_ > 0;  // a code byte that runs past the end
+    const size_t length = frame_length_;
+    resetBin1();
+    dropped_.has_s = false;
+    dropped_.has_t = false;
+    dropped_.t[0] = '\0';
+    if (cut) return drop(DropReason::Cobs);
+    return decodeFrame(frame, length);
+  }
+  if (block_length_ == kDiscarding) return DecodeEvent::None;
+  if (++block_length_ > kMaxBlock) {
+    // No 0x00 in sight: report it once and skip to the next one.
+    resetBin1();
+    block_length_ = kDiscarding;
+    dropped_.has_s = false;
+    dropped_.has_t = false;
+    dropped_.t[0] = '\0';
+    return drop(DropReason::Length);
+  }
+  auto put = [&](uint8_t b) {
+    if (frame_length_ < kMaxFrame) frame[frame_length_] = b;
+    ++frame_length_;  // past kMaxFrame only counted: dropped as Length at the end
+  };
+  if (run_left_ == 0) {  // a code byte
+    if (block_length_ > 1 && zero_due_) put(0);
+    run_left_ = static_cast<uint8_t>(byte - 1);
+    zero_due_ = byte != 0xFF;
+  } else {
+    put(byte);
+    --run_left_;
+  }
+  return DecodeEvent::None;
+}
+
+DecodeEvent Json0Decoder::decodeFrame(uint8_t* frame, size_t length) {
+  dropped_.has_s = false;
+  dropped_.has_t = false;
+  dropped_.t[0] = '\0';
+  if (length < kMinFrame || length > kMaxFrame) return drop(DropReason::Length);
+  const size_t body = length - kBin1Crc;
+  if (readU16(frame + body) != crc16(frame, body)) return drop(DropReason::Crc);
+  const uint8_t ver = frame[0];
+  const uint8_t id = frame[1];
+  dropped_.has_s = true;
+  dropped_.s = readU16(frame + 2);
+  dropped_.has_t = bin1TypeName(id, dropped_.t, sizeof(dropped_.t));
+  if (ver != kBin1Version) return drop(DropReason::Version);
+  HostType type;
+  if (!hostTypeFromId(id, &type)) return drop(DropReason::UnknownType);
+  memset(&message_, 0, sizeof(message_));
+  message_.type = type;
+  uint8_t* payload = frame + kBin1Header;
+  const size_t n = body - kBin1Header;
+  if (isFastHostType(type)) {
+    bool bad_length = false;
+    if (!readFastFields(payload, n, &bad_length)) {
+      return drop(bad_length ? DropReason::Length : DropReason::Invalid);
+    }
+  } else {
+    const DecodeEvent event = readJsonBody(reinterpret_cast<char*>(payload), n);
+    if (event != DecodeEvent::Message) return event;
+  }
+  message_.s = dropped_.s;
+  ++stats_.received;
+  return DecodeEvent::Message;
+}
+
+namespace {
+
+// A float field (strict, finite), as pydantic checks it.
+bool finiteF64(const uint8_t* p, double* out) {
+  *out = readF64(p);
+  return isfinite(*out);
+}
+
+// Flags: only `allowed` bits; "ack true" (0x04) only with "ack given" (0x02).
+bool flagsOk(uint8_t flags, uint8_t allowed) {
+  if ((flags & ~allowed) != 0) return false;
+  return !((allowed & kFlagAckGiven) && (flags & kFlagAckTrue) && !(flags & kFlagAckGiven));
+}
+
+}  // namespace
+
+bool Json0Decoder::readFastFields(const uint8_t* p, size_t n, bool* bad_length) {
+  HostMessage& m = message_;
+  auto size = [&](size_t want) {
+    *bad_length = n != want;
+    return !*bad_length;
+  };
+  switch (m.type) {
+    case HostType::SetPosition: {
+      if (!size(kSetPositionSize)) return false;
+      SetPositionMessage& sp = m.set_position;
+      const uint8_t flags = p[1];
+      if (!flagsOk(flags, kFlagVelMax | kFlagAckGiven | kFlagAckTrue)) return false;
+      sp.ch = p[0];
+      double vel_max = 0.0;
+      if (!finiteF64(p + 2, &sp.pos)) return false;
+      const double raw_vel_max = readF64(p + 10);
+      if (flags & kFlagVelMax) {
+        if (!finiteF64(p + 10, &vel_max) || !(vel_max > 0)) return false;
+        sp.has_vel_max = true;
+        sp.vel_max = vel_max;
+      } else if (raw_vel_max != 0.0) {  // -0.0 is 0 too, as in Python; NaN isn't
+        return false;
+      }
+      sp.has_ack = (flags & kFlagAckGiven) != 0;
+      sp.ack = (flags & kFlagAckTrue) != 0;
+      return true;
+    }
+    case HostType::SetVelocity: {
+      if (!size(kSetVelocitySize)) return false;
+      SetVelocityMessage& sv = m.set_velocity;
+      const uint8_t flags = p[1];
+      if (!flagsOk(flags, kFlagAckGiven | kFlagAckTrue)) return false;
+      sv.ch = p[0];
+      if (!finiteF64(p + 2, &sv.vel)) return false;
+      sv.has_ack = (flags & kFlagAckGiven) != 0;
+      sv.ack = (flags & kFlagAckTrue) != 0;
+      return true;
+    }
+    case HostType::Heartbeat:
+      return size(0);
+    case HostType::Stop: {
+      if (!size(kStopSize)) return false;
+      StopMessage& st = m.stop;
+      const uint8_t flags = p[0];
+      if (!flagsOk(flags, kFlagChGiven)) return false;
+      if (!(flags & kFlagChGiven) && p[1] != 0) return false;
+      if (p[2] > 2) return false;
+      st.ch.present = (flags & kFlagChGiven) != 0;
+      st.ch.ch = p[1];
+      st.mode = static_cast<StopMode>(p[2]);  // 0 decel, 1 hold, 2 disable
+      return true;
+    }
+    default:
+      return false;  // not a fast type
+  }
+}
+
+DecodeEvent Json0Decoder::readJsonBody(char* p, size_t end) {
+  // The v0 JSON object without "v", "s" and "t" (the header has them). Every
+  // failure is Invalid here: the frame itself was fine (bin1.py _json_fields).
+  for (size_t i = 0; i < end; ++i) {
+    if (static_cast<unsigned char>(p[i]) >= 0x80) return drop(DropReason::Invalid);
+  }
+  p[end] = '\0';  // over the CRC, already checked: number parsing stops here
+  if (!validator_.validate(p, end)) return drop(DropReason::Invalid);
+  const size_t object = json::skipSpace(p, 0, end);
+  if (kindAt(p, object) != Kind::Object) return drop(DropReason::Invalid);
+  const bool header_key =
+      !forEachMember(p, object, end, [&](size_t k, size_t) { return !isEnvelope(p, k); });
+  if (header_key || !readFields(p, object, end)) return drop(DropReason::Invalid);
+  return DecodeEvent::Message;
+}
+
+#else  // !ROBOSIM_BIN1
+
+DecodeEvent Json0Decoder::feedBin1(uint8_t) { return DecodeEvent::None; }
+DecodeEvent Json0Decoder::decodeFrame(uint8_t*, size_t) { return drop(DropReason::Length); }
+bool Json0Decoder::readFastFields(const uint8_t*, size_t, bool*) { return false; }
+DecodeEvent Json0Decoder::readJsonBody(char*, size_t) { return drop(DropReason::Invalid); }
+
+#endif  // ROBOSIM_BIN1
 
 // ---- Driver settings -------------------------------------------------------------
 

@@ -79,6 +79,8 @@ ROBOSIM_NO_SWITCH_TABLE const char* hostTypeName(HostType type) {
       return "SET_ZERO";
     case HostType::SetGains:
       return "SET_GAINS";
+    case HostType::SetEncoding:
+      return "SET_ENCODING";
   }
   return "?";
 }
