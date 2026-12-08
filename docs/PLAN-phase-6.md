@@ -36,6 +36,12 @@
 >    (equal to a golden file).
 > 6. At least **3 new robots** pass the robot-file suite (load, home pose
 >    collision-free, IK round trip, demo paths).
+> 7. **Binary protocol v1** (`bin1`, [ADR-0020](adr/0020-binary-protocol-v1.md)):
+>    500 Hz × 2 channels × `pos`, `vel`, `err` needs **≤ 25 %** of a 921,600
+>    baud link (v0: 73 %, measured by P5-T9); the conformance suite passes in
+>    `bin1` on FakeDevice and `native_device`; a device that doesn't offer
+>    `bin1`, or `NACK`s it, keeps working in v0; the Mega build stays ≤ 75 %
+>    RAM.
 
 | Step | What | Status |
 |---|---|---|
@@ -45,6 +51,7 @@
 | 4 | Robot editor: backend API, page, kinematic diagram | 📋 |
 | 5 | Per-joint hardware setup | 📋 |
 | 6 | More robots | 📋 |
+| 7 | Binary protocol v1 (added 2026-12-08 after P5-T9's measurement) | 📋 |
 
 **Decisions** (by the owner's delegation of 2026-12-08; the owner may
 overrule any of them):
@@ -55,11 +62,14 @@ overrule any of them):
 | 2 | How does D-H fit the robot description? | [ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md): `dh: {theta, d, a, alpha}` as an alternative to `origin`, standard convention, converted by the Python loader; one FK |
 | 3 | Mesh formats; URDF scope | [ADR-0018](adr/0018-glb-meshes-and-urdf.md): GLB only, visual only (collision keeps primitives), served next to the robot file; a URDF subset, no xacro |
 | 4 | Where the editor saves; how hardware setup works | [ADR-0019](adr/0019-editor-files-and-hardware-setup.md): a user data folder; options from capabilities, else a backend catalog (data); a profile `board` block; a sketch with the simple Arduino API (ADR-0015) |
+| 5 | Binary protocol v1 (Phase 5 decision 6: v0 measured 73 % > 50 %) | [ADR-0020](adr/0020-binary-protocol-v1.md): COBS frames with v0's CRC-16; fixed structs for the fast messages (`TELEMETRY`, `SET_POSITION`, `SET_VELOCITY`, `HEARTBEAT`, `ACK`, `STOP`, `ESTOP`), the v0 JSON body for the rest; negotiated with `SET_ENCODING` after `HELLO_ACK`; back to v0 on reset, reconnect or watchdog |
 
 Kinematics stays in Python ([ADR-0001](adr/0001-kinematics-in-python-backend.md)):
 the editor sends a draft robot to the backend and draws the frames it gets
 back. v6's JavaScript D-H code is copied for ideas only. No SAFETY.md
-change; no device protocol change.
+change. The device protocol changes only in Step 7: one new encoding
+(`bin1`) and one message (`SET_ENCODING`), both additive; the message model
+stays v0's.
 
 ```mermaid
 flowchart LR
@@ -279,6 +289,66 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 ### Module notes
 - **Owner:** `robots/`. **Depends on:** T2 (D-H), T5 (meshes).
 
+## Step 7: Binary protocol v1
+
+Added on 2026-12-08: P5-T9 measured v0 at 73 % of a 921,600 baud link for
+500 Hz × 2 channels × `pos`, `vel`, `err` (63 % for real lines), over the
+50 % rule of Phase 5 decision 6. Design: [ADR-0020](adr/0020-binary-protocol-v1.md).
+This step touches device and backend files only; the editor steps don't
+depend on it, and it doesn't depend on them.
+
+### Tasks
+- [ ] **P6-T12** v1 spec, Python codec and host side:
+  - DEVICE_PROTOCOL.md §8: `bin1` no longer 🔮. Type ids, the layout of each
+    fast message, the drop reasons (`cobs`, `crc`, `length`, `unknown_type`),
+    `SET_ENCODING` in §3, `bin1` in `HELLO_ACK`'s `encodings`, the fallback
+    rules in §5.
+  - `hardware/protocol/cobs.py`, `hardware/protocol/bin1.py`: encode and
+    decode to the same message objects as `json0.py`; `messages.py` gains
+    `SET_ENCODING`.
+  - `tools/make_protocol_vectors.py` writes `bin1` vectors next to the v0
+    ones (`firmware/test/vectors/`), so the firmware tests the same bytes.
+  - FakeDevice speaks `bin1` when asked (`encodings` option, on by default),
+    goes back to v0 on its watchdog.
+  - The device client negotiates: `SET_ENCODING` when `bin1` is offered and
+    not turned off; stays on v0 on `NACK` or timeout; its log shows decoded
+    messages.
+  - `tools/measure_bandwidth.py` and `test_bandwidth.py` gain the `bin1`
+    tables; decision line: 2 × 3 at 500 Hz ≤ 25 %.
+- [ ] **P6-T13** Firmware `bin1`: COBS and `bin1` codec in
+  `RoboSimDevice/src/protocol/`, the framer picking the encoding after
+  `SET_ENCODING`, back to v0 on reset, reconnect and watchdog; `ROBOSIM_BIN1`
+  build flag (default on); native tests against the shared vectors; the
+  firmware conformance tests (`native_device`) run in both encodings; the
+  `--native` bandwidth measurement in `bin1`.
+
+### Acceptance
+- Done-when 7. Python: every v0 vector has a `bin1` twin that round-trips;
+  random byte streams and truncated or corrupted frames never raise, only
+  drop and count; a COBS stream resyncs at the next `0x00`.
+- FakeDevice and `native_device`: the conformance suite passes in v0 and in
+  `bin1`; `STOP`, `ESTOP` and the watchdog behave identically in both (same
+  tests, run twice); a host that stops mid-`bin1` sees the channels stop
+  within `watchdog_ms` and opens a new v0 session.
+- `SET_ENCODING` refused (`NACK`) or a device without `bin1`: the session
+  stays in v0 and every Phase 2–5 test still passes.
+- PlatformIO: every env builds; `native` and `native_device` tests pass;
+  Mega RAM ≤ 75 % (with `ROBOSIM_BIN1=0` if it doesn't fit).
+- `bin1`, 2 × 3 at 500 Hz: ≤ 25 % of 921,600 baud, worst case and
+  `--native`.
+
+### Module notes
+- **Owner:** `hardware/protocol/` and the device client (T12),
+  `firmware/lib/RoboSimDevice/src/protocol/` (T13).
+- **Inputs/outputs:** the same message objects as v0, in and out; bytes on
+  the transport. **Depends on:** P5-T9 (vectors, measurement, §8), P5-T6
+  (device client), the P5-T4 fix (FakeDevice), P5-T11 (`native_device`).
+- **Protocol/HAL:** the device protocol gains the `bin1` encoding and
+  `SET_ENCODING` (additive; v0 devices unchanged). No HAL, WebSocket API,
+  frontend or SAFETY.md change.
+- **Tests:** shared vectors; Python codec, fuzz and client tests; firmware
+  native tests; conformance in both encodings; HT-22 on the owner's bench.
+
 ## Hardware tests (owner only)
 
 The coordinator copies these rows into HARDWARE_TESTS.md at phase close.
@@ -287,6 +357,7 @@ The coordinator copies these rows into HARDWARE_TESTS.md at phase close.
 |---|---|---|
 | HT-20 | The hardware setup's sketch for the owner's bench, flashed: HT-10 (Phase 5) passes with it | P5 HT-10 |
 | HT-21 | `dclab_arm` with the saved profile: enable, jog each joint ±5°, the model follows the encoders | HT-20 |
+| HT-22 | The owner's ESP32 + ODrive bench over USB at 921,600 baud in `bin1`: 500 Hz × 2 channels × `pos`, `vel`, `err` for 60 s with no dropped frames; unplug the USB cable mid-stream, the motors stop within `watchdog_ms`, reconnect starts in v0 | P5 HT-10 |
 
 ## Follow-ups (🔮 future, not in Phase 6)
 
@@ -305,6 +376,8 @@ The coordinator copies these rows into HARDWARE_TESTS.md at phase close.
 | A crafted URDF or path reads files | Standard XML parser with no external entities; the mesh and save routes refuse `..` and absolute paths (tests) |
 | Pin rules drift from the firmware | The catalog is data with a test per board; HT-20 on the real board |
 | Large GLBs slow the viewer | Size warning above 5 MB; primitives drawn while loading |
+| v1 and v0 drift apart, or a framing bug loses sync | One set of vectors for both codecs and the firmware; conformance run in both encodings; COBS resyncs at the next `0x00`; the watchdog returns the device to v0 |
+| Step 7 edits files Phase 5 owns | Each such file is taken only after its Phase 5 task merged (the "after" notes on the board) |
 
 ---
 
@@ -327,6 +400,8 @@ tests. Any other doc change goes under "Requests" in the PR.
 | P6-T9 | Hardware catalog, checks, sketch | `hardware/catalog/*`, `hardware/catalog.py`, `hardware/sketch.py`, `api/editor/hardware.py`, `backend/tests/test_hw_catalog.py`, `backend/tests/test_sketch.py`, `backend/tests/data/sketch/*`, `docs/HARDWARE_SETUP.md` | T1, P5-T12 (golden sketch) | feat/p6-t9-hw-catalog |
 | P6-T10 | Hardware setup UI | `frontend/src/editor/hardware/*`, `frontend/tests/unit/hwsetup*.test.ts`, `frontend/tests/e2e/hardware-setup.spec.ts` | T1, T9 | feat/p6-t10-hw-setup-ui |
 | P6-T11 | More robots | `robots/dh_6dof.yaml`, `robots/cartesian_gantry.yaml`, `robots/dclab_arm.yaml`, `robots/meshes/dclab/*`, `backend/tests/test_robots_phase6.py` | T2, T5 | feat/p6-t11-robots |
+| P6-T12 | Protocol v1: spec, Python codec, host side | `hardware/protocol/{cobs,bin1}.py`, `backend/tests/test_protocol_bin1.py`, `backend/tests/test_client_bin1.py`, `hardware/protocol/messages.py`, `docs/DEVICE_PROTOCOL.md`, `tools/make_protocol_vectors.py`, `firmware/test/vectors/*`, `tools/measure_bandwidth.py`, `backend/tests/test_bandwidth.py` (after P5-T9), `hardware/devices/client.py` (after P5-T6), `hardware/devices/fake.py` (after the P5-T4 fix) | P5-T9, P5-T6, P5-T4 fix | feat/p6-t12-protocol-v1 |
+| P6-T13 | Firmware `bin1` | `firmware/lib/RoboSimDevice/src/protocol/{cobs,bin1}.*` (new), `firmware/lib/RoboSimDevice/src/protocol/{framer,decoder,encoder}.*`, `firmware/lib/RoboSimDevice/src/device/*` (after P5-T9), `firmware/test/test_protocol_bin1/*`, `backend/tests/test_firmware_bin1.py`, `firmware/platformio.ini` (the `ROBOSIM_BIN1` flag, after P5-T12) | T12, P5-T11, P5-T12 | feat/p6-t13-fw-bin1 |
 
 Paths under `api/`, `model/` and `hardware/` are in
 `backend/src/robotic_simulator/`. The coordinator owns this plan,
@@ -334,13 +409,15 @@ Paths under `api/`, `model/` and `hardware/` are in
 `CLAUDE.md`, `docs/HARDWARE_TESTS.md` and the ADRs.
 
 **Waves:** (P5-T1) → T1 → T2, T3, T4, T5, T8, T9 → T6, T7, T10, T11.
+Step 7 on its own: (P5-T9, P5-T6, the P5-T4 fix) → T12 → (P5-T11, P5-T12) → T13.
 
 **Shared files with Phase 5:** P5-T1 owns `messages.ts` (with Phase 6's
 types, listed in Step 1), `schemas.py`, `ws_examples.json`,
 `WEBSOCKET_API.md`, `api/app.py`, `package.json`, `pyproject.toml`,
 `index.html` (the "Robot editor" link), `main.ts` and `platformio.ini`.
 Phase 6 needs no new dependency. Nobody edits `styles.css`. Phase 5 never
-touches the files on this board.
+touches the files on this board, except the Phase 5 files Step 7 takes over
+once their Phase 5 task has merged (marked "after P5-Tn").
 
 **Merging:** the owner's fast rules of 2026-12-08: green CI, mergeable, one
 `LGTM (wN)` or `LGTM (wN-sub)` from someone who didn't write it.
