@@ -108,6 +108,15 @@ def splice_top_level(robot: dict, frag: Any) -> None:
     robot.update(frag)
 
 
+def splice_mounted_link(robot: dict, frag: Any) -> None:
+    """A whole new link, fixed to the quill."""
+    [link] = frag
+    robot["links"].append(link)
+    robot["joints"].append(
+        {"name": "mount", "type": "fixed", "parent": "quill", "child": link["name"]}
+    )
+
+
 FRAGMENTS: dict[str, Callable[[dict, Any], None]] = {
     "3. Links": splice_link,
     "4. Joints": splice_joint,
@@ -116,6 +125,8 @@ FRAGMENTS: dict[str, Callable[[dict, Any], None]] = {
     "7. Hardware mapping": splice_hardware,
     "8. Collision block": splice_top_level,
     "8a. Display block": splice_top_level,
+    "Shapes": splice_mounted_link,  # a GLB mesh visual (P6-T2)
+    "4a. Joints from a D-H row": splice_joint,  # (P6-T2)
 }
 
 

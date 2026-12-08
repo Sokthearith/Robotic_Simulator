@@ -23,7 +23,9 @@ class PidController : public IController {
 
   float update(float target, float measured, float dt) override;
   void reset() override;
-  void setGains(const PidGains& gains) override { gains_ = gains; }
+  /// New gains, also while running (SET_GAINS): the integral term is kept,
+  /// clamped to the new i_max, so the output doesn't jump from windup.
+  void setGains(const PidGains& gains) override;
   void setOutputLimit(float limit) override { out_limit_ = limit; }
   void shift(float delta) override { prev_measured_ += delta; }
 

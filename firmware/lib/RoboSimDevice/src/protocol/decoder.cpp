@@ -142,6 +142,30 @@ bool readPid(const char* p, size_t object, size_t end, PidGains* out) {
   return ok && has_kp && has_ki && has_kd;
 }
 
+// SET_GAINS "gains": `dict[str, float]` with every value >= 0, at least one.
+bool readGains(const char* p, size_t object, size_t end, SetGainsMessage* out) {
+  if (kindAt(p, object) != Kind::Object) return false;
+  const bool ok = forEachMember(p, object, end, [&](size_t k, size_t v) {
+    double value = 0.0;
+    if (!readNumber(p, v, &value) || !(value >= 0)) return false;
+    if (out->total == 0xFF) return false;  // can't happen in 512 bytes
+    if (out->count < kMaxGains) {
+      GainEntry& g = out->gains[out->count++];
+      // One byte more than kept tells a cut name from one of exactly kMaxGainName.
+      char name[kMaxGainName + 2];
+      const size_t n = json::stringToUtf8(p, k, name, sizeof(name));
+      g.cut = n > kMaxGainName;
+      g.name_len = static_cast<uint8_t>(g.cut ? kMaxGainName : n);
+      memcpy(g.name, name, g.name_len);
+      g.name[g.name_len] = '\0';
+      g.value = value;
+    }
+    ++out->total;
+    return true;
+  });
+  return ok && out->total >= 1;
+}
+
 // Copies the object at v into the settings buffer of a CONFIGURE_JOINT.
 bool copySettings(const char* p, size_t v, size_t end, ConfigureJointMessage* m, size_t* used,
                   uint16_t* offset, uint16_t* length) {
@@ -448,6 +472,21 @@ bool Json0Decoder::readFields(const char* p, size_t object, size_t end) {
         if (stringIs(p, k, "mode")) return readStopMode(p, v, &st.mode);
         return false;
       });
+    }
+
+    case HostType::SetGains: {
+      SetGainsMessage& sg = m.set_gains;
+      bool has_ch = false, has_gains = false;
+      return forEachMember(p, object, end,
+                           [&](size_t k, size_t v) {
+                             if (isEnvelope(p, k)) return true;
+                             if (stringIs(p, k, "ch")) return has_ch = readChannel(p, v, &sg.ch);
+                             if (stringIs(p, k, "gains")) {
+                               return has_gains = readGains(p, v, end, &sg);
+                             }
+                             return false;
+                           }) &&
+             has_ch && has_gains;
     }
 
     case HostType::SetZero: {

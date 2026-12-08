@@ -427,3 +427,99 @@ void test_random_replies_are_valid_lines() {
   printf("random replies: %zu valid lines\n", lines);
   TEST_ASSERT_GREATER_THAN_size_t(2500, lines);
 }
+
+// ---- SET_GAINS and the "gains" capability (P5-T9, ADR-0011) -------------------------
+
+void test_set_gains_decoded_fields() {
+  Json0Decoder d;
+  TEST_ASSERT_EQUAL(static_cast<int>(DecodeEvent::Message),
+                    static_cast<int>(feedLine(d, frame(R"({"v":0,"s":42,"t":"SET_GAINS","ch":1,)"
+                                                       R"("gains":{"kp":12.5,"i_max":0,"kd":3}})"))));
+  const HostMessage& m = d.message();
+  TEST_ASSERT_EQUAL(static_cast<int>(HostType::SetGains), static_cast<int>(m.type));
+  TEST_ASSERT_EQUAL_UINT16(42, m.s);
+  const SetGainsMessage& g = m.set_gains;
+  TEST_ASSERT_EQUAL_UINT8(1, g.ch);
+  TEST_ASSERT_EQUAL_UINT8(3, g.total);
+  TEST_ASSERT_EQUAL_UINT8(3, g.count);
+  TEST_ASSERT_EQUAL_STRING("kp", g.gains[0].name);
+  TEST_ASSERT_EQUAL_DOUBLE(12.5, g.gains[0].value);
+  TEST_ASSERT_EQUAL_STRING("i_max", g.gains[1].name);
+  TEST_ASSERT_EQUAL_DOUBLE(0.0, g.gains[1].value);
+  TEST_ASSERT_EQUAL_STRING("kd", g.gains[2].name);  // unescaped
+  TEST_ASSERT_EQUAL_UINT8(2, g.gains[2].name_len);
+  TEST_ASSERT_FALSE(g.gains[2].cut);
+
+  // A name of 23 bytes is kept whole; 24 is cut (and can't be a channel's name).
+  feedLine(d, frame(R"({"v":0,"s":1,"t":"SET_GAINS","ch":0,"gains":{"abcdefghijklmnopqrstuvw":1,)"
+                    R"("abcdefghijklmnopqrstuvwx":2}})"));
+  TEST_ASSERT_EQUAL_UINT8(23, d.message().set_gains.gains[0].name_len);
+  TEST_ASSERT_FALSE(d.message().set_gains.gains[0].cut);
+  TEST_ASSERT_EQUAL_UINT8(23, d.message().set_gains.gains[1].name_len);
+  TEST_ASSERT_TRUE(d.message().set_gains.gains[1].cut);
+
+  // Ten entries: the first kMaxGains are kept, all are counted.
+  std::string many = R"({"v":0,"s":2,"t":"SET_GAINS","ch":0,"gains":{)";
+  for (int i = 0; i < 10; ++i) {
+    many += (i ? ",\"g" : "\"g") + std::to_string(i) + "\":1";
+  }
+  feedLine(d, frame(many + "}}"));
+  TEST_ASSERT_EQUAL_UINT8(10, d.message().set_gains.total);
+  TEST_ASSERT_EQUAL_UINT8(kMaxGains, d.message().set_gains.count);
+
+  // At least one entry, every value a number >= 0.
+  const char* bad[] = {
+      R"({"v":0,"s":3,"t":"SET_GAINS","ch":0,"gains":{}})",
+      R"({"v":0,"s":3,"t":"SET_GAINS","ch":0,"gains":{"kp":-0.1}})",
+      R"({"v":0,"s":3,"t":"SET_GAINS","ch":0,"gains":{"kp":true}})",
+      R"({"v":0,"s":3,"t":"SET_GAINS","ch":0,"gains":{"kp":1e999}})",
+      R"({"v":0,"s":3,"t":"SET_GAINS","ch":0})",
+      R"({"v":0,"s":3,"t":"SET_GAINS","gains":{"kp":1}})",
+  };
+  for (const char* line : bad) {
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("drop invalid s=3 t=\"SET_GAINS\"",
+                                     feedAll(d, frame(line)).c_str(), line);
+  }
+}
+
+void test_capabilities_with_gains_span_lines() {
+  static const char* const motor[] = {"stepper_closed_loop"};
+  static const char* const encoder[] = {"quadrature", "as5047_spi"};
+  static const char* const control[] = {"position", "velocity"};
+  static const char* const gains[] = {"kp", "ki", "kd", "i_max"};
+  static const char* const features[] = {"set_zero", "pid_tuning"};
+  static const TelemetryField telemetry[] = {TelemetryField::Pos, TelemetryField::Vel,
+                                             TelemetryField::Cur, TelemetryField::Err,
+                                             TelemetryField::Out};
+  ChannelCapabilities channels[7];
+  for (uint8_t i = 0; i < 7; ++i) {
+    channels[i] = {i, {motor, 1}, {encoder, 2}, {control, 2}, telemetry, 5, 1000, {gains, 4}};
+  }
+  Capabilities caps{};
+  caps.re = 2;
+  caps.channels = channels;
+  caps.channel_count = 7;
+  caps.watchdog_ms = 250;
+  caps.max_telemetry_hz = 500;
+  caps.features = {features, 2};
+  Json0Encoder e(0);
+  size_t next = 0;
+  size_t lines = 0;
+  do {
+    const size_t n = e.capabilities(caps, &next);
+    TEST_ASSERT_NOT_EQUAL(0, n);
+    checkLine(e.line(), n, static_cast<uint16_t>(lines));
+    TEST_ASSERT_NOT_NULL(
+        strstr(e.line(), R"("max_rate_hz":1000,"gains":["kp","ki","kd","i_max"]})"));
+    testing::recordReply(e.line(), n);
+    ++lines;
+  } while (next < 7);
+  TEST_ASSERT_TRUE(lines >= 4);  // about two such channels per line
+
+  // No gains: the field is left out, as before.
+  channels[0].gains = {nullptr, 0};
+  caps.channel_count = 1;
+  next = 0;
+  TEST_ASSERT_NOT_EQUAL(0, e.capabilities(caps, &next));
+  TEST_ASSERT_NULL(strstr(e.line(), "gains"));
+}

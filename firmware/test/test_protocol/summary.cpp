@@ -273,6 +273,19 @@ std::string summarize(const Json0Decoder& decoder, DecodeEvent event) {
     case HostType::SetZero:
       text += " ch=" + std::to_string(m.set_zero.ch) + " pos=" + num(m.set_zero.pos);
       break;
+    case HostType::SetGains: {
+      // The entries kept: "name"=value, ".." after a cut name; "+N" for the rest.
+      const SetGainsMessage& g = m.set_gains;
+      text += " ch=" + std::to_string(g.ch) + " n=" + std::to_string(g.total) + " gains=";
+      for (size_t i = 0; i < g.count; ++i) {
+        if (i > 0) text += ",";
+        text += "\"" + escapeBytes(g.gains[i].name, g.gains[i].name_len) + "\"";
+        if (g.gains[i].cut) text += "..";
+        text += "=" + num(g.gains[i].value);
+      }
+      if (g.total > g.count) text += " +" + std::to_string(g.total - g.count);
+      break;
+    }
     case HostType::GetCapabilities:
     case HostType::GetStatus:
     case HostType::Heartbeat:

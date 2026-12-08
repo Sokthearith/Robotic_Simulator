@@ -19,8 +19,9 @@ that isn't written yet doesn't break the others. The signatures are final
     r_from_resolution(cpr) -> float
 
     # analysis/sysid.py (P5-T3)
-    fit_model(t, u, y, model) -> ModelFit
-        # ValueError with a plain reason for data too short or too flat
+    fit_model(t, u, y, model, *, y_unit="", u_unit="1") -> ModelFit
+        # ValueError with a plain reason for data too short or too flat;
+        # the units only label the result
 
 Until a module exists, using one of its functions raises
 ``NotImplementedError`` naming the task that brings it.

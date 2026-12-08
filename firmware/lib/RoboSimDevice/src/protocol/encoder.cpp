@@ -385,6 +385,10 @@ void writeCapabilities(JsonWriter& w, const Capabilities& m, uint16_t s, size_t 
     w.endArray();
     w.key("max_rate_hz");
     w.integer(c.max_rate_hz);
+    if (c.gains.items != nullptr) {  // after max_rate_hz, as in the Python model (§4)
+      w.key("gains");
+      writeStrings(w, c.gains);
+    }
     w.endObject();
   }
   w.endArray();

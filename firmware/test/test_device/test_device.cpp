@@ -859,6 +859,429 @@ void test_set_up_rules() {
   TEST_ASSERT_FALSE(rig->axes[0].motor.enabled());
 }
 
+// ---- SET_GAINS (ADR-0011), DRIVER, and IChannel (P5-T9) ---------------------------------
+
+namespace {
+
+std::unique_ptr<Rig> makeGainsRig(size_t channels = 2) {
+  return std::unique_ptr<Rig>(new Rig(channels, 250, true, ChannelInfo::pidDefaults()));
+}
+
+std::string gains(int ch, const char* entries) {
+  return ",\"ch\":" + std::to_string(ch) + ",\"gains\":{" + entries + "}";
+}
+
+/// CONFIGURE_JOINT like configure(), but without "pid".
+std::string configureWithoutPid(int ch) {
+  return ",\"ch\":" + std::to_string(ch) +
+         ",\"motor\":{\"type\":\"stepper_closed_loop\"},\"encoder\":{\"type\":\"quadrature\"},"
+         "\"limits\":{\"min\":-1.5,\"max\":1.5,\"vel\":3.0,\"acc\":20.0}";
+}
+
+}  // namespace
+
+void test_capabilities_list_gains_and_pid_tuning() {
+  auto rig = makeGainsRig(1);
+  const Reply r = rig->ask("GET_CAPABILITIES");
+  TEST_ASSERT_EQUAL(2, r.features.size());
+  TEST_ASSERT_EQUAL_STRING("set_zero", r.features[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("pid_tuning", r.features[1].c_str());
+  // §4: "gains" right after "max_rate_hz".
+  TEST_ASSERT_NOT_EQUAL(std::string::npos,
+                        r.payload.find("\"max_rate_hz\":1000,\"gains\":[\"kp\",\"ki\",\"kd\",\"i_max\"]}"));
+  TEST_ASSERT_EQUAL(1, r.cap_gains.size());
+  TEST_ASSERT_EQUAL(4, r.cap_gains[0].size());
+
+  // One tunable channel is enough for pid_tuning; the other lists no gains.
+  // A features list that has pid_tuning already doesn't get it twice.
+  std::unique_ptr<Rig> mixed(new Rig(0, 250, false));
+  TEST_ASSERT_TRUE(mixed->device.addChannel(mixed->axes[0].channel));
+  TEST_ASSERT_TRUE(mixed->device.addChannel(mixed->axes[1].channel, ChannelInfo::pidDefaults()));
+  static const char* const kFeatures[] = {"pid_tuning", "set_zero"};
+  mixed->device.setFeatures({kFeatures, 2});
+  TEST_ASSERT_TRUE(mixed->device.begin(mixed->link, mixed->board));
+  mixed->channels = 2;
+  TEST_ASSERT_TRUE(mixed->device.pidTuning());
+  std::vector<Reply> lines = mixed->request("GET_CAPABILITIES");  // 2 lines (ADR-0009)
+  std::vector<std::vector<std::string>> per_channel;
+  for (const Reply& m : lines) {
+    TEST_ASSERT_EQUAL(2, m.features.size());
+    TEST_ASSERT_EQUAL(std::string::npos, m.payload.find("\"gains\":[]"));  // left out, not empty
+    per_channel.insert(per_channel.end(), m.cap_gains.begin(), m.cap_gains.end());
+  }
+  TEST_ASSERT_EQUAL(2, per_channel.size());
+  TEST_ASSERT_EQUAL(0, per_channel[0].size());
+  TEST_ASSERT_EQUAL(4, per_channel[1].size());
+}
+
+// ADR-0009 with gains: 7 tunable channels still split into lines of <= 512 bytes.
+void test_capabilities_with_gains_span_lines_for_seven_channels() {
+  std::unique_ptr<Rig> rig(new Rig(7, 250, true, ChannelInfo::pidDefaults()));
+  const uint16_t s = rig->send("GET_CAPABILITIES");
+  rig->poll();
+  std::vector<Reply> rs = rig->take();
+  std::vector<long> chans;
+  for (size_t i = 0; i < rs.size(); ++i) {
+    const Reply& r = rs[i];
+    TEST_ASSERT_EQUAL_STRING("CAPABILITIES", r.t.c_str());
+    TEST_ASSERT_EQUAL(s, r.re);
+    TEST_ASSERT_EQUAL(i + 1 < rs.size(), r.more);
+    TEST_ASSERT_TRUE(r.payload.size() <= 512);
+    TEST_ASSERT_EQUAL(2, r.features.size());  // pid_tuning on every line
+    for (size_t k = 0; k < r.cap_gains.size(); ++k) TEST_ASSERT_EQUAL(4, r.cap_gains[k].size());
+    chans.insert(chans.end(), r.cap_channels.begin(), r.cap_channels.end());
+  }
+  TEST_ASSERT_EQUAL(7, chans.size());
+  for (long i = 0; i < 7; ++i) TEST_ASSERT_EQUAL(i, chans[static_cast<size_t>(i)]);
+  TEST_ASSERT_EQUAL(0u, rig->device.stats().too_long);
+  std::printf("7 channels with gains: CAPABILITIES in %u lines (first %u B)\n",
+              static_cast<unsigned>(rs.size()), static_cast<unsigned>(rs[0].payload.size()));
+}
+
+// gains_checks.py's accepted_while_enabled, natively: ACK, nothing jumps or faults.
+void test_set_gains_while_enabled() {
+  auto rig = makeGainsRig(1);
+  rig->enableAll();
+  assertAck(rig->ask("SET_POSITION", setPosition(0, 1.5)));
+  runWithHeartbeats(*rig, 250);  // mid-move (about 0.45 s in all)
+  assertAck(rig->ask("SET_TELEMETRY", ",\"rate_hz\":200,\"fields\":[\"pos\",\"err\"]"));
+  runWithHeartbeats(*rig, 50);
+  const float target = rig->axes[0].channel.target();
+  rig->take();
+  assertAck(rig->ask("SET_GAINS", gains(0, "\"kp\":25.0,\"kd\":0.01")));
+  TEST_ASSERT_EQUAL_FLOAT(25.0f, rig->axes[0].channel.gains().kp);
+  TEST_ASSERT_EQUAL_FLOAT(0.01f, rig->axes[0].pid.gains().kd);
+  TEST_ASSERT_EQUAL_FLOAT(target, rig->axes[0].channel.target());
+  runWithHeartbeats(*rig, 500);
+  std::vector<Reply> rs = rig->take();
+  TEST_ASSERT_EQUAL(0, countType(rs, "FAULT"));
+  std::vector<double> errors;
+  for (const Reply& r : rs) {
+    if (r.t == "TELEMETRY") errors.push_back(r.d[0][1]);
+  }
+  TEST_ASSERT_TRUE(errors.size() >= 10);
+  for (size_t i = 1; i < errors.size(); ++i) {
+    TEST_ASSERT_TRUE(std::fabs(errors[i] - errors[i - 1]) < 0.02);  // gains_checks' bound
+  }
+  const Reply st = rig->ask("GET_STATUS");
+  TEST_ASSERT_TRUE(st.status[0].enabled);
+  TEST_ASSERT_EQUAL_STRING("", st.status[0].fault.c_str());
+  TEST_ASSERT_FLOAT_WITHIN(1e-3f, 1.5f, rig->axes[0].channel.position());
+}
+
+void test_set_gains_rules() {
+  auto rig = makeGainsRig(2);
+  TEST_ASSERT_EQUAL_STRING("HELLO_ACK", rig->ask("HELLO", kHello).t.c_str());
+  Channel& c = rig->axes[0].channel;
+
+  // Disabled: accepted too; names not sent keep their value.
+  const float kp = c.gains().kp;
+  assertAck(rig->ask("SET_GAINS", gains(0, "\"i_max\":0.5")));
+  TEST_ASSERT_EQUAL_FLOAT(0.5f, c.gains().i_max);
+  TEST_ASSERT_EQUAL_FLOAT(kp, c.gains().kp);
+  TEST_ASSERT_FALSE(c.enabled());
+
+  // A name spelled with an escape is the same name (keys are compared unescaped).
+  assertAck(rig->ask("SET_GAINS", gains(0, "\"\\u006bp\":12")));
+  TEST_ASSERT_EQUAL_FLOAT(12.0f, c.gains().kp);
+
+  // Unknown names: INVALID, and nothing changes (all or nothing).
+  Reply r = rig->ask("SET_GAINS", gains(0, "\"kp\":3,\"kq\":1"));
+  assertNack(r, "INVALID");
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, r.msg.find("kp, ki, kd, i_max"));
+  TEST_ASSERT_EQUAL_FLOAT(12.0f, c.gains().kp);
+  assertNack(rig->ask("SET_GAINS", gains(0, "\"KP\":1")), "INVALID");
+  assertNack(rig->ask("SET_GAINS", gains(0, "\"kp\\u0000\":1")), "INVALID");
+  assertNack(rig->ask("SET_GAINS", gains(0, "\"kpxxxxxxxxxxxxxxxxxxxxxxxxxxxx\":1")), "INVALID");
+  // More entries than the device keeps: some of them can't be its names.
+  assertNack(rig->ask("SET_GAINS", gains(0, "\"kp\":1,\"ki\":1,\"kd\":1,\"i_max\":1,\"a\":1,"
+                                             "\"b\":1,\"c\":1,\"d\":1,\"e\":1")),
+             "INVALID");
+  TEST_ASSERT_EQUAL_FLOAT(12.0f, c.gains().kp);
+
+  // Values: negative, empty, not a number (the decoder: INVALID); too big for a float.
+  assertNack(rig->ask("SET_GAINS", gains(0, "\"kp\":-1.0")), "INVALID");
+  assertNack(rig->ask("SET_GAINS", gains(0, "")), "INVALID");
+  assertNack(rig->ask("SET_GAINS", gains(0, "\"kp\":\"1\"")), "INVALID");
+  assertNack(rig->ask("SET_GAINS", gains(0, "\"kp\":1e300")), "INVALID");
+  TEST_ASSERT_EQUAL_FLOAT(12.0f, c.gains().kp);
+
+  // No such channel: CONFIG.
+  assertNack(rig->ask("SET_GAINS", gains(2, "\"kp\":1")), "CONFIG");
+
+  // Idempotent (§5): a retry with the same "s" is answered again, the same way.
+  const std::string line = "{\"v\":0,\"s\":900,\"t\":\"SET_GAINS\",\"ch\":1,\"gains\":{\"ki\":2}}";
+  rig->sendRaw(line);
+  rig->sendRaw(line);
+  rig->poll();
+  std::vector<Reply> rs = rig->take();
+  TEST_ASSERT_EQUAL(2, rs.size());
+  for (const Reply& x : rs) {
+    assertAck(x);
+    TEST_ASSERT_EQUAL(900, x.re);
+  }
+  TEST_ASSERT_EQUAL_FLOAT(2.0f, rig->axes[1].channel.gains().ki);
+
+  // CONFIGURE_JOINT without "pid" keeps the gains SET_GAINS set (§3); with
+  // "pid" it sets every gain it names.
+  assertAck(rig->ask("SET_GAINS", gains(0, "\"kp\":7")));
+  assertAck(rig->ask("CONFIGURE_JOINT", configureWithoutPid(0)));
+  TEST_ASSERT_EQUAL_FLOAT(7.0f, c.gains().kp);
+  TEST_ASSERT_EQUAL_FLOAT(0.5f, c.gains().i_max);
+  assertAck(rig->ask("CONFIGURE_JOINT", configure(0, "stepper_closed_loop", "decel")));
+  TEST_ASSERT_EQUAL_FLOAT(40.0f, c.gains().kp);
+
+  // A latched fault stays latched: SET_GAINS is answered and changes nothing else.
+  TEST_ASSERT_TRUE(rig->inject(Fault::FollowingError, 0));
+  rig->take();
+  assertAck(rig->ask("SET_GAINS", gains(0, "\"kd\":0.2")));
+  const Reply st = rig->ask("GET_STATUS");
+  TEST_ASSERT_EQUAL_STRING("FOLLOWING_ERROR", st.status[0].fault.c_str());
+  TEST_ASSERT_EQUAL_STRING("fault", st.state.c_str());
+
+  // STOP doesn't discard a queued SET_GAINS: it isn't motion.
+  const uint16_t queued = rig->send("SET_GAINS", gains(1, "\"kd\":0.3"));
+  rig->send("STOP");
+  rig->poll();
+  rs = rig->take();
+  TEST_ASSERT_EQUAL(2, rs.size());
+  for (const Reply& x : rs) {
+    if (x.re == queued) assertAck(x);
+  }
+  TEST_ASSERT_EQUAL_FLOAT(0.3f, rig->axes[1].channel.gains().kd);
+}
+
+void test_set_gains_needs_pid_tuning_and_gains() {
+  // No channel lists gains: SET_GAINS is a type this device doesn't know.
+  auto plain = makeRig(1);
+  TEST_ASSERT_FALSE(plain->device.pidTuning());
+  Reply r = plain->ask("SET_GAINS", gains(0, "\"kp\":1"));
+  assertNack(r, "UNKNOWN_TYPE");
+  TEST_ASSERT_EQUAL(plain->next_s - 1, r.re);
+  // ... before the channel is checked (FakeDevice's order).
+  assertNack(plain->ask("SET_GAINS", gains(9, "\"kp\":1")), "UNKNOWN_TYPE");
+  // A bad line is INVALID whatever the device supports (the decoder answers).
+  assertNack(plain->ask("SET_GAINS", gains(0, "\"kp\":-1")), "INVALID");
+
+  // pid_tuning, but this channel has no gains: INVALID.
+  std::unique_ptr<Rig> mixed(new Rig(0, 250, false));
+  TEST_ASSERT_TRUE(mixed->device.addChannel(mixed->axes[0].channel, ChannelInfo::pidDefaults()));
+  TEST_ASSERT_TRUE(mixed->device.addChannel(mixed->axes[1].channel));
+  TEST_ASSERT_TRUE(mixed->device.begin(mixed->link, mixed->board));
+  mixed->channels = 2;
+  r = mixed->ask("SET_GAINS", gains(1, "\"kp\":1"));
+  assertNack(r, "INVALID");
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, r.msg.find("no gains"));
+  assertAck(mixed->ask("SET_GAINS", gains(0, "\"kp\":1")));
+}
+
+void test_set_up_rejects_bad_gain_lists() {
+  std::unique_ptr<Rig> rig(new Rig(0, 250, false));
+  static const char* const kNine[] = {"a", "b", "c", "d", "e", "f", "g", "h", "i"};
+  static const char* const kEmptyName[] = {"kp", ""};
+  static const char* const kLongName[] = {"abcdefghijklmnopqrstuvwx"};  // 24 bytes
+  static const char* const kRepeat[] = {"kp", "ki", "kp"};
+  static const char* const kOdrive[] = {"pos_gain", "vel_gain", "vel_integrator_gain"};
+  ChannelInfo info = ChannelInfo::defaults();
+  info.gains = {kNine, 9};
+  TEST_ASSERT_FALSE(rig->device.addChannel(rig->axes[0].channel, info));
+  info.gains = {kEmptyName, 2};
+  TEST_ASSERT_FALSE(rig->device.addChannel(rig->axes[0].channel, info));
+  info.gains = {kLongName, 1};
+  TEST_ASSERT_FALSE(rig->device.addChannel(rig->axes[0].channel, info));
+  info.gains = {kRepeat, 3};
+  TEST_ASSERT_FALSE(rig->device.addChannel(rig->axes[0].channel, info));
+  info.gains = {nullptr, 2};
+  TEST_ASSERT_FALSE(rig->device.addChannel(rig->axes[0].channel, info));
+  TEST_ASSERT_EQUAL(0, rig->device.channelCount());
+  info.gains = {kNine, 8};  // 8 is the most
+  TEST_ASSERT_TRUE(rig->device.addChannel(rig->axes[0].channel, info));
+  info.gains = {kOdrive, 3};
+  TEST_ASSERT_TRUE(rig->device.addChannel(rig->axes[1].channel, info));
+}
+
+void test_driver_fault() {
+  Fault f = Fault::None;
+  TEST_ASSERT_TRUE(faultFromCode("DRIVER", &f));
+  TEST_ASSERT_EQUAL(Fault::Driver, f);
+  auto rig = makeRig(2);
+  rig->enableAll();
+  rig->take();
+  TEST_ASSERT_TRUE(rig->inject(Fault::Driver, 1));
+  std::vector<Reply> rs = rig->take();
+  TEST_ASSERT_EQUAL(1, rs.size());
+  TEST_ASSERT_EQUAL_STRING("FAULT", rs[0].t.c_str());
+  TEST_ASSERT_EQUAL_STRING("DRIVER", rs[0].code.c_str());
+  TEST_ASSERT_EQUAL(1, rs[0].ch);
+  TEST_ASSERT_FALSE(rig->axes[1].channel.enabled());  // §6: disable, latch
+  TEST_ASSERT_TRUE(rig->axes[0].channel.enabled());
+  const Reply st = rig->ask("GET_STATUS");
+  TEST_ASSERT_EQUAL_STRING("DRIVER", st.status[1].fault.c_str());
+  assertNack(rig->ask("SET_POSITION", setPosition(1, 0.1)), "DRIVER");
+  assertNack(rig->ask("ENABLE", ",\"ch\":1"), "DRIVER");
+  assertAck(rig->ask("CLEAR_FAULT", ",\"ch\":1"));
+  assertAck(rig->ask("ENABLE", ",\"ch\":1"));
+}
+
+// ---- A channel whose loop runs elsewhere (P5-T11's hook) ----------------------------------
+
+namespace {
+
+/// An IChannel that isn't a Channel: it forwards commands to a "drive" and
+/// reports what the drive last said, like an ODrive over CAN would.
+struct RemoteChannel : IChannel {
+  bool begun = false, enabled = false, homed = false, fresh = false;
+  Fault fault = Fault::None;
+  int configured = 0, updates = 0;
+  bool got_pid = false;
+  double pos_cmd = 0.0, vel_cmd = 0.0;
+  StopMode last_stop = StopMode::Decel;
+  float pos = 0.25f;
+  std::vector<std::pair<std::string, double>> gains_sent;
+
+  bool begin() override {
+    begun = true;
+    enabled = false;
+    return true;
+  }
+  Result configure(const Limits&, const PidGains* pid, StopMode) override {
+    if (enabled) return Result::Config;
+    ++configured;
+    got_pid = pid != nullptr;
+    return Result::Ok;
+  }
+  Result enable() override {
+    if (fault != Fault::None) return Result::Faulted;
+    enabled = true;
+    return Result::Ok;
+  }
+  Result setPosition(double p, double) override {
+    if (fault != Fault::None) return Result::Faulted;
+    if (!enabled) return Result::NotEnabled;
+    pos_cmd = p;
+    return Result::Ok;
+  }
+  Result setVelocity(double v) override {
+    if (fault != Fault::None) return Result::Faulted;
+    if (!enabled) return Result::NotEnabled;
+    vel_cmd = v;
+    return Result::Ok;
+  }
+  void stop(StopMode mode) override {
+    last_stop = mode;
+    if (mode == StopMode::Disable) enabled = false;
+  }
+  void update(float) override { ++updates; }
+  Result setZero(float p) override {
+    pos = p;
+    homed = true;
+    return Result::Ok;
+  }
+  void raiseFault(Fault code) override {
+    if (fault == Fault::None) {
+      fault = code;
+      fresh = true;
+    }
+    enabled = false;
+  }
+  void clearFault() override {
+    fault = Fault::None;
+    fresh = false;
+  }
+  bool takeNewFault(Fault& code) override {
+    if (!fresh) return false;
+    fresh = false;
+    code = fault;
+    return true;
+  }
+  ChannelState state() const override { return {enabled, homed, fault}; }
+  float telemetry(Signal s) const override {
+    switch (s) {
+      case Signal::Position:
+        return pos;
+      case Signal::Velocity:
+        return 0.5f;
+      case Signal::Current:
+        return 1.5f;
+      default:
+        return 0.0f;
+    }
+  }
+  Result setGains(const GainSetting* g, uint8_t n) override {
+    for (uint8_t i = 0; i < n; ++i) gains_sent.emplace_back(g[i].name, g[i].value);
+    return Result::Ok;
+  }
+};
+
+}  // namespace
+
+void test_device_drives_any_ichannel() {
+  static const char* const kOdrive[] = {"pos_gain", "vel_gain", "vel_integrator_gain"};
+  ChannelInfo info = ChannelInfo::defaults();
+  info.gains = {kOdrive, 3};
+  RemoteChannel remote;
+  std::unique_ptr<Rig> rig(new Rig(0, 250, false));
+  TEST_ASSERT_TRUE(rig->device.addChannel(remote, info));
+  TEST_ASSERT_TRUE(rig->device.begin(rig->link, rig->board));
+  TEST_ASSERT_TRUE(remote.begun);
+
+  rig->enableAll();
+  TEST_ASSERT_TRUE(remote.enabled);
+  const Reply caps = rig->ask("GET_CAPABILITIES");
+  TEST_ASSERT_EQUAL_STRING("pid_tuning", caps.features[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("vel_integrator_gain", caps.cap_gains[0][2].c_str());
+
+  assertNack(rig->ask("CONFIGURE_JOINT", configureWithoutPid(0)), "CONFIG");  // enabled
+  assertAck(rig->ask("SET_POSITION", setPosition(0, 1.0)));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 1.0, remote.pos_cmd);
+  assertAck(rig->ask("SET_VELOCITY", ",\"ch\":0,\"vel\":-0.5"));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, -0.5, remote.vel_cmd);
+
+  const Reply fb = rig->ask("GET_FEEDBACK", ",\"ch\":0");
+  TEST_ASSERT_DOUBLE_WITHIN(1e-6, 0.25, fb.pos);
+  TEST_ASSERT_DOUBLE_WITHIN(1e-6, 0.5, fb.vel);
+  TEST_ASSERT_DOUBLE_WITHIN(1e-6, 1.5, fb.cur);
+  assertAck(rig->ask("SET_TELEMETRY", ",\"rate_hz\":100,\"fields\":[\"cur\",\"pos\"]"));
+  runWithHeartbeats(*rig, 20);
+  TEST_ASSERT_EQUAL(20, remote.updates);  // controlTick reaches it
+  std::vector<Reply> rs = rig->take();
+  TEST_ASSERT_TRUE(countType(rs, "TELEMETRY") >= 1);
+  for (const Reply& r : rs) {
+    if (r.t != "TELEMETRY") continue;
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, 1.5, r.d[0][0]);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, 0.25, r.d[0][1]);
+  }
+
+  // SET_GAINS reaches it with its own names, in the order sent.
+  assertAck(rig->ask("SET_GAINS", gains(0, "\"vel_gain\":0.2,\"pos_gain\":25")));
+  TEST_ASSERT_EQUAL(2, remote.gains_sent.size());
+  TEST_ASSERT_EQUAL_STRING("vel_gain", remote.gains_sent[0].first.c_str());
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 0.2, remote.gains_sent[0].second);
+  TEST_ASSERT_EQUAL_STRING("pos_gain", remote.gains_sent[1].first.c_str());
+  assertNack(rig->ask("SET_GAINS", gains(0, "\"kp\":1")), "INVALID");
+  TEST_ASSERT_EQUAL(2, remote.gains_sent.size());
+
+  // A fault the drive reports is sent as FAULT once, then refuses motion.
+  remote.raiseFault(Fault::Driver);
+  rig->tick();
+  rs = rig->take();
+  TEST_ASSERT_EQUAL(1, countType(rs, "FAULT"));
+  for (const Reply& r : rs) {
+    if (r.t == "FAULT") TEST_ASSERT_EQUAL_STRING("DRIVER", r.code.c_str());
+  }
+  assertNack(rig->ask("SET_POSITION", setPosition(0, 0.0)), "DRIVER");
+  assertAck(rig->ask("STOP", ",\"mode\":\"hold\""));
+  TEST_ASSERT_EQUAL(StopMode::Hold, remote.last_stop);
+  assertAck(rig->ask("CLEAR_FAULT"));
+  assertAck(rig->ask("DISABLE"));
+  TEST_ASSERT_EQUAL(StopMode::Disable, remote.last_stop);
+  assertAck(rig->ask("CONFIGURE_JOINT", configureWithoutPid(0)));
+  TEST_ASSERT_EQUAL(1, remote.configured);
+  TEST_ASSERT_FALSE(remote.got_pid);
+  assertAck(rig->ask("SET_ZERO", ",\"ch\":0,\"pos\":0.0"));
+  TEST_ASSERT_TRUE(rig->ask("GET_STATUS").status[0].homed);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_hello_ack);
@@ -896,5 +1319,13 @@ int main() {
   RUN_TEST(test_a_full_queue_is_handled_in_order);
   RUN_TEST(test_lock_is_taken_by_control_tick_and_never_across_writes);
   RUN_TEST(test_set_up_rules);
+  RUN_TEST(test_capabilities_list_gains_and_pid_tuning);
+  RUN_TEST(test_capabilities_with_gains_span_lines_for_seven_channels);
+  RUN_TEST(test_set_gains_while_enabled);
+  RUN_TEST(test_set_gains_rules);
+  RUN_TEST(test_set_gains_needs_pid_tuning_and_gains);
+  RUN_TEST(test_set_up_rejects_bad_gain_lists);
+  RUN_TEST(test_driver_fault);
+  RUN_TEST(test_device_drives_any_ichannel);
   return UNITY_END();
 }

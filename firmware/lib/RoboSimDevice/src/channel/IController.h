@@ -14,7 +14,9 @@ class IController {
   virtual float update(float target, float measured, float dt) = 0;
   /// Forget all history (integral, previous measurement). Called on enable and disable.
   virtual void reset() = 0;
-  /// New gains from CONFIGURE_JOINT. A controller without gains ignores them.
+  /// New gains from CONFIGURE_JOINT (disabled) or SET_GAINS (also while
+  /// running: keep the loop's state, e.g. the integral, clamped to the new
+  /// limits). A controller without gains ignores them.
   virtual void setGains(const PidGains& /*gains*/) {}
   /// |u| is clamped to this (the motor's max_output).
   virtual void setOutputLimit(float /*limit*/) {}

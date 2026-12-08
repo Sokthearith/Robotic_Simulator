@@ -23,8 +23,7 @@
           <!-- hw-compact: hidden in hardware mode below 1536 px, where Enable motors and STOP need the room. -->
           <p class="hw-compact text-xs text-muted">World frame: Z up, X right, Y away from you (metres)</p>
           <!-- Phase 6 builds the page (ADR-0016); the link is here from P5-T1 so Phase 6 never edits this file. -->
-          <!-- Hidden until /editor.html exists: P6-T1 swaps "hidden" for "inline-flex". -->
-          <a id="link-editor" href="/editor.html" class="hw-compact hidden items-center gap-1 text-xs font-semibold text-primary underline-offset-2 hover:underline">
+          <a id="link-editor" href="/editor.html" class="hw-compact inline-flex items-center gap-1 text-xs font-semibold text-primary underline-offset-2 hover:underline">
             <i data-lucide="pencil-ruler" class="h-3.5 w-3.5" aria-hidden="true"></i> Robot editor
           </a>
         </div>
@@ -52,6 +51,13 @@
         <button id="btn-stop" type="button" class="stop-button" hidden aria-keyshortcuts="Space"
           title="Stop every motor now (Space)">
           <i data-lucide="octagon-x" class="h-5 w-5"></i> STOP
+        </button>
+
+        <!-- Basic / Advanced (UI_DESIGN.md §1): Advanced shows the telemetry dock and the tuning panel (P5-T7).
+             Below 1536 px the top bar is full: the word hides, the name stays (aria-label, tooltip). -->
+        <button id="btn-view" type="button" aria-pressed="false" aria-label="Advanced"
+          class="panel flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold aria-pressed:border-primary aria-pressed:text-primary">
+          <i data-lucide="chart-spline" class="icon"></i> <span class="hidden 2xl:inline">Advanced</span>
         </button>
 
         <button id="btn-theme-toggle" type="button" aria-label="Switch colour theme" title="Switch colour theme"

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 
@@ -22,6 +23,13 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1200, // three.js is ~700 kB minified; one chunk is fine offline
+    rollupOptions: {
+      // Two pages: the app, and the robot editor (Phase 6, ADR-0016).
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        editor: fileURLToPath(new URL('./editor.html', import.meta.url)),
+      },
+    },
   },
   test: {
     include: ['tests/unit/**/*.test.ts'],

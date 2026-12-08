@@ -224,6 +224,19 @@ export class Ui {
     byId('hud-error').innerText = '0.00 mm';
   }
 
+  /**
+   * A problem with the robot's drawing (a GLB mesh that didn't load, P6-T5), in
+   * the toast the hardware shell also uses. It stays until it is replaced.
+   */
+  showNotice(text: string): void {
+    const toast = byId('toast');
+    toast.textContent = text;
+    toast.dataset['tone'] = 'warn';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    toast.hidden = false;
+  }
+
   showInterference(result: InterferenceResult): void {
     const el = byId('hud-coll');
     const detail = byId('hud-coll-detail');

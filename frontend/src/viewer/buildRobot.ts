@@ -16,12 +16,42 @@
  * gets a fixed local turn from the spec's frame: cylinder Z -> Y, hull X -> Y.
  * Every mesh carries its analytic shape, so the interference checker tests
  * the geometry that is drawn.
+ *
+ * GLB mesh shapes (P6-T5, ADR-0018) are drawn only: they load in the
+ * background (`viewer/gltf.ts`), carry no collision shape, and while they load,
+ * or if they fail to, the link's collision primitives are drawn in their place.
+ * `rig.meshes` settles when every mesh has loaded or failed, with a plain-words
+ * problem for each failure.
  */
 import * as THREE from 'three';
+import { meshUrl } from '../api/rest';
 import type { JointJson, OriginJson, RobotModelJson, ShapeJson } from '../robots/description';
 import { movingJoints } from '../robots/description';
-import type { ModelRig } from '../robots/types';
+import type { MeshShape, ModelRig } from '../robots/types';
+import { isMesh } from '../robots/types';
+import { explainLoadError, meshCache, scaleVector, type GltfCache } from './gltf';
 import { PartBuilder } from './parts';
+
+export interface BuildOptions {
+  /** Where GLB meshes come from (tests pass their own). */
+  meshes?: GltfCache;
+}
+
+/** A robot drawn by `buildRobot`: the rig, and how its GLB meshes loaded. */
+export interface BuiltRobot extends ModelRig {
+  /** Settles once every mesh has loaded or failed: one plain-words problem per failure. */
+  meshes: Promise<string[]>;
+}
+
+/** One GLB mesh of a drawn robot, for tests: its state and its box in the model frame. */
+export interface MeshInfo {
+  robot: string;
+  link: string;
+  uri: string;
+  state: 'loading' | 'loaded' | 'failed';
+  /** Axis-aligned box in the robot's (Z-up) base frame, metres; null until loaded. */
+  box: { min: [number, number, number]; max: [number, number, number] } | null;
+}
 
 /** Z-up model -> three.js Y-up: (x, y, z) -> (x, z, -y), a -90° turn about X. */
 export const ZUP_TO_YUP = new THREE.Euler(-Math.PI / 2, 0, 0);
@@ -50,7 +80,8 @@ interface JointNode {
   axis: THREE.Vector3;
 }
 
-export function buildRobot(model: RobotModelJson): ModelRig {
+export function buildRobot(model: RobotModelJson, options: BuildOptions = {}): BuiltRobot {
+  const cache = options.meshes ?? meshCache;
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const material = (name: string | null): THREE.MeshStandardMaterial => {
     const key = name ?? '';
@@ -66,6 +97,7 @@ export function buildRobot(model: RobotModelJson): ModelRig {
   const P = new PartBuilder();
   const root = P.root;
   root.name = model.name;
+  root.userData['robotRoot'] = true;
   root.rotation.copy(ZUP_TO_YUP);
 
   const linkFrames: Record<string, THREE.Object3D> = {};
@@ -76,11 +108,34 @@ export function buildRobot(model: RobotModelJson): ModelRig {
   // Walk the tree from the base link, adding a link's shapes before its
   // children, so parts come out in the same order as v4's builders.
   const nodes = new Map<string, JointNode>();
+  const meshLoads: Promise<string[]>[] = [];
   const addLink = (name: string, frame: THREE.Object3D) => {
     linkFrames[name] = frame;
     const link = model.links.find((l) => l.name === name)!;
-    for (const shape of link.visuals) addShape(P, frame, link.name, shape, material(shape.material), true);
-    for (const shape of link.collisions) addShape(P, frame, link.name, shape, material(shape.material), false);
+    const meshes: MeshShape[] = [];
+    for (const shape of link.visuals) {
+      if (isMesh(shape)) meshes.push(shape);
+      else addShape(P, frame, link.name, shape, material(shape.material), true);
+    }
+    // The loader refuses a mesh under collisions (meshes are drawn only).
+    const standIns = link.collisions
+      .filter((shape) => !isMesh(shape))
+      .map((shape) =>
+        addShape(P, frame, link.name, shape as Exclude<ShapeJson, MeshShape>, material(shape.material), false),
+      );
+    if (meshes.length) {
+      const loads = meshes.map((shape) =>
+        addMesh(cache, model.name, frame, link.name, shape, material(shape.material), standIns.length > 0),
+      );
+      for (const m of standIns) m.visible = true; // drawn while the meshes load
+      meshLoads.push(
+        Promise.all(loads).then((problems) => {
+          const failed = problems.filter((p): p is string => p !== null);
+          if (!failed.length) for (const m of standIns) m.visible = false;
+          return failed;
+        }),
+      );
+    }
     for (const joint of model.joints) {
       if (joint.parent !== name) continue;
       const origin = new THREE.Group();
@@ -126,7 +181,124 @@ export function buildRobot(model: RobotModelJson): ModelRig {
     endEffectors,
     tcp: endEffectors[model.end_effectors[0]!.name]!,
     setJointPositions,
+    meshes: Promise.all(meshLoads).then((lists) => lists.flat()),
   };
+}
+
+/** Every GLB mesh drawn in a scene now (not the ghost's), for Playwright. */
+export function meshInfo(): MeshInfo[] {
+  const out: MeshInfo[] = [];
+  for (const ref of HOLDERS) {
+    const holder = ref.deref();
+    if (!holder) {
+      HOLDERS.delete(ref);
+      continue;
+    }
+    let root: THREE.Object3D = holder;
+    let robot: THREE.Object3D | null = null;
+    while (root.parent) {
+      if (root.userData['robotRoot']) robot = root;
+      root = root.parent;
+    }
+    if (!(root as THREE.Scene).isScene || !robot || robot.name.endsWith('(ghost)')) continue;
+    const data = holder.userData as {
+      link: string;
+      uri: string;
+      state: MeshInfo['state'];
+    };
+    let box: MeshInfo['box'] = null;
+    if (data.state === 'loaded') {
+      robot.updateWorldMatrix(true, true);
+      const world = new THREE.Box3().setFromObject(holder, true);
+      const toModel = robot.matrixWorld.clone().invert();
+      const local = new THREE.Box3();
+      for (const x of [world.min.x, world.max.x])
+        for (const y of [world.min.y, world.max.y])
+          for (const z of [world.min.z, world.max.z]) local.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(toModel));
+      box = { min: local.min.toArray(), max: local.max.toArray() };
+    }
+    out.push({
+      robot: robot.name,
+      link: data.link,
+      uri: data.uri,
+      state: data.state,
+      box,
+    });
+  }
+  return out;
+}
+
+/** Holders of the meshes built so far; weak, so dropped robots are forgotten. */
+const HOLDERS = new Set<WeakRef<THREE.Object3D>>();
+
+declare global {
+  interface Window {
+    /** The GLB meshes drawn now, for Playwright (tests/e2e/meshes.spec.ts). */
+    __robotMeshes?: () => MeshInfo[];
+  }
+}
+if (typeof window !== 'undefined') window.__robotMeshes = meshInfo;
+
+/**
+ * One GLB mesh shape: a holder at the shape's origin and scale, filled when the
+ * file has loaded. Resolves to null, or to a plain-words problem if it failed.
+ *
+ * Until then the holder holds a hidden "carrier" mesh with the shape's
+ * material. Whatever later changes it (the ghost robot swaps every material
+ * for its glass) is copied onto the loaded meshes, so they match the rest of
+ * their robot.
+ */
+function addMesh(
+  cache: GltfCache,
+  robot: string,
+  frame: THREE.Object3D,
+  link: string,
+  shape: MeshShape,
+  mat: THREE.Material,
+  hasStandIns: boolean,
+): Promise<string | null> {
+  const uri = shape.params.uri;
+  const holder = new THREE.Group();
+  holder.name = shape.name ?? `${link} mesh`;
+  holder.userData = { link, uri, state: 'loading' };
+  applyOrigin(holder, shape.origin);
+  const scaled = new THREE.Group();
+  scaled.scale.copy(scaleVector(shape.params.scale));
+  holder.add(scaled);
+  const carrier = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+  carrier.name = `${holder.name} (loading)`;
+  carrier.visible = false;
+  carrier.castShadow = true;
+  carrier.receiveShadow = true;
+  scaled.add(carrier);
+  frame.add(holder);
+  HOLDERS.add(new WeakRef(holder));
+  const path = uri.startsWith('meshes/') ? uri.slice('meshes/'.length) : uri;
+  return cache.instance(meshUrl(robot, path)).then(
+    (scene) => {
+      const ownMaterial = shape.material !== null || carrier.material !== mat;
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        if (ownMaterial) m.material = carrier.material;
+        m.castShadow = carrier.castShadow;
+        m.receiveShadow = carrier.receiveShadow;
+        m.renderOrder = carrier.renderOrder;
+        m.raycast = carrier.raycast;
+        m.userData = { ...carrier.userData }; // no collision shape: never checked
+      });
+      scaled.remove(carrier);
+      carrier.geometry.dispose();
+      scaled.add(scene);
+      holder.userData['state'] = 'loaded';
+      return null;
+    },
+    (err: unknown) => {
+      holder.userData['state'] = 'failed';
+      const instead = hasStandIns ? 'its collision shapes are drawn instead' : 'it has no collision shapes to draw instead';
+      return `Link '${link}': the mesh ${uri} couldn't be loaded: ${explainLoadError(err)}. The link is drawn without it: ${instead}.`;
+    },
+  );
 }
 
 /** One spec §3 shape as a mesh with its collision shape, in the link frame. */
@@ -134,10 +306,10 @@ function addShape(
   P: PartBuilder,
   frame: THREE.Object3D,
   body: string,
-  shape: ShapeJson,
+  shape: Exclude<ShapeJson, MeshShape>,
   mat: THREE.Material,
   visible: boolean,
-): void {
+): THREE.Mesh {
   const name = shape.name ?? `${body} ${shape.shape}`;
   const opts = { noCollide: !shape.collide };
   let mesh: THREE.Mesh;
@@ -174,10 +346,10 @@ function addShape(
       break;
     }
     default:
-      // 'mesh' is rejected by the loader until Phase 6.
-      throw new Error(`${body}/${name}: shape '${shape.shape}' is not supported by the viewer yet`);
+      throw new Error(`${body}/${name}: shape '${(shape as ShapeJson).shape}' is not supported by the viewer`);
   }
   applyOrigin(mesh, shape.origin);
   if (turn) mesh.quaternion.multiply(turn);
   mesh.visible = visible;
+  return mesh;
 }

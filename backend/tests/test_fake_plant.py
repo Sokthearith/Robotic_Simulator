@@ -15,10 +15,13 @@ import math
 import numpy as np
 import pytest
 
-from robotic_simulator.hardware.devices.client import DeviceClient
+from robotic_simulator.hardware.devices.client import DeviceClient, Nacked
 from robotic_simulator.hardware.devices.fake import (
+    DEFAULT_LIMITS,
     FEATURES,
+    OVERSPEED_FACTOR,
     FakeDevice,
+    SimChannel,
     _parse,
     device_options,
     start_fake_device,
@@ -253,6 +256,67 @@ async def test_out_and_cur_follow_the_controller() -> None:
         await client.request(m.SetZero, ch=0, pos=1.0)  # enabled or not, the reading moves
         await asyncio.sleep(0.6)
         assert c.sim.position == pytest.approx(c.pos)
+    finally:
+        await client.close()
+        await device.close()
+
+
+# ---------------------------------------------------------------------------
+# Overspeed (P5-H1): like the firmware's Channel::kOverspeedFactor
+# ---------------------------------------------------------------------------
+WILD_GAINS = {"kp": 20.0, "ki": 2000.0, "kd": 0.0, "i_max": 1.0}
+"""Gains that make the loop run away: the motor overshoots far past the speed limit."""
+
+
+def _run(gains: dict[str, float] | None, target: float = 0.5) -> tuple[str | None, float, float]:
+    """(fault, when, the fastest |vel| seen) for a move to ``target`` in simulated time."""
+    sim = MotorSim() if gains is None else MotorSim(pid=PidController(**gains))
+    c = SimChannel(ch=0, limits=DEFAULT_LIMITS, sim=sim, enabled=True)
+    c.mode, c.target = "position", target
+    fastest = 0.0
+    for i in range(3000):
+        fault = c.step(DT, following_error_limit=0.5)
+        fastest = max(fastest, abs(c.vel))
+        if fault:
+            return fault, i * DT, fastest
+    return None, 3.0, fastest
+
+
+def test_a_runaway_loop_latches_limit_once_it_passes_1_2_times_the_speed_limit() -> None:
+    assert OVERSPEED_FACTOR == 1.2  # firmware Channel.h: kOverspeedFactor = 1.2f
+    fault, when, fastest = _run(WILD_GAINS)
+    assert fault == "LIMIT"
+    assert when < 0.5
+    assert fastest > OVERSPEED_FACTOR * DEFAULT_LIMITS.vel
+
+
+def test_the_default_gains_never_trip_overspeed() -> None:
+    fault, _, fastest = _run(None)
+    assert fault is None
+    assert fastest < DEFAULT_LIMITS.vel
+
+
+async def test_overspeed_is_reported_and_stops_the_channel_over_the_protocol() -> None:
+    transport, device = await start_fake_device(channels=1, plant=True)
+    faults: list[m.Fault] = []
+    client = DeviceClient(transport, on_fault=faults.append)
+    try:
+        await client.connect()
+        await client.request(m.ConfigureJoint, ch=0, motor={}, encoder={}, limits=DEFAULT_LIMITS)
+        await client.request(m.SetGains, ch=0, gains=WILD_GAINS)
+        await client.request(m.Enable, ch=0)
+        await client.request(m.SetPosition, ch=0, pos=0.5)
+        for _ in range(200):
+            if faults:
+                break
+            await asyncio.sleep(0.01)
+        assert [(f.ch, f.code) for f in faults] == [(0, "LIMIT")]
+        channel = device.channels[0]
+        assert channel.fault == "LIMIT"
+        assert channel.enabled  # LIMIT is a decel stop, not a disable
+        with pytest.raises(Nacked) as refused:
+            await client.request(m.SetPosition, ch=0, pos=0.0)
+        assert refused.value.nack.code == "LIMIT"
     finally:
         await client.close()
         await device.close()

@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A generic 6-axis industrial arm (about 1.2 m reach), written for the URDF
+  import tests (P6-T3). Laid out like the ROS-Industrial support packages:
+  joint frames turned with rpy, axes along local Z (joint_1 points down),
+  asymmetric limits, a flange and a tool0 frame on fixed joints.
+  Primitives only, so it loads as it is.
+-->
+<robot name="industrial_6axis">
+  <material name="orange">
+    <color rgba="1.0 0.45 0.0 1.0"/>
+  </material>
+  <material name="grey">
+    <color rgba="0.3 0.3 0.32 1.0"/>
+  </material>
+
+  <link name="base_link">
+    <visual name="pedestal">
+      <origin xyz="0 0 0.1" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.16" length="0.2"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.1"/>
+      <geometry><cylinder radius="0.17" length="0.2"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link_1">
+    <visual name="turret">
+      <origin xyz="0.05 0 -0.1" rpy="0 0 0"/>
+      <geometry><box size="0.32 0.26 0.2"/></geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin xyz="0.05 0 -0.1"/>
+      <geometry><box size="0.34 0.28 0.22"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link_2">
+    <visual name="lower arm">
+      <origin xyz="0 0.28 -0.09" rpy="1.5707963267948966 0 0"/>
+      <geometry><cylinder radius="0.07" length="0.56"/></geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0.28 -0.09" rpy="1.5707963267948966 0 0"/>
+      <geometry><cylinder radius="0.08" length="0.6"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link_3">
+    <visual name="elbow">
+      <origin xyz="0.12 0.035 0" rpy="0 0 0"/>
+      <geometry><box size="0.3 0.16 0.18"/></geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin xyz="0.12 0.035 0"/>
+      <geometry><box size="0.32 0.18 0.2"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link_4">
+    <visual name="forearm">
+      <origin xyz="0 0 -0.2" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.055" length="0.38"/></geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.2"/>
+      <geometry><cylinder radius="0.06" length="0.4"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link_5">
+    <visual name="wrist">
+      <geometry><sphere radius="0.06"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision>
+      <geometry><sphere radius="0.065"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link_6">
+    <visual name="tool plate">
+      <origin xyz="0 0 0.005" rpy="0 0 0.7853981633974483"/>
+      <geometry><cylinder radius="0.04" length="0.01"/></geometry>
+      <material name="grey"/>
+    </visual>
+  </link>
+
+  <link name="flange"/>
+  <link name="tool0"/>
+
+  <joint name="joint_1" type="revolute">
+    <parent link="base_link"/>
+    <child link="link_1"/>
+    <origin xyz="0 0 0.45" rpy="0 0 0"/>
+    <axis xyz="0 0 -1"/>
+    <limit lower="-2.9670597283903604" upper="2.9670597283903604" effort="0" velocity="2.6179938779914944"/>
+  </joint>
+
+  <joint name="joint_2" type="revolute">
+    <parent link="link_1"/>
+    <child link="link_2"/>
+    <origin xyz="0.15 0 0" rpy="1.5707963267948966 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.3161255787892263" upper="0.7853981633974483" effort="0" velocity="2.0943951023931953"/>
+  </joint>
+
+  <joint name="joint_3" type="revolute">
+    <parent link="link_2"/>
+    <child link="link_3"/>
+    <origin xyz="0 0.56 0" rpy="0 0 -1.5707963267948966"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.0943951023931953" upper="2.722713633111154" effort="0" velocity="2.9670597283903604"/>
+  </joint>
+
+  <joint name="joint_4" type="revolute">
+    <parent link="link_3"/>
+    <child link="link_4"/>
+    <origin xyz="0.035 0.515 0" rpy="-1.5707963267948966 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.2288591161895095" upper="3.2288591161895095" effort="0" velocity="5.235987755982989"/>
+  </joint>
+
+  <joint name="joint_5" type="revolute">
+    <parent link="link_4"/>
+    <child link="link_5"/>
+    <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.0943951023931953" upper="2.0943951023931953" effort="0" velocity="5.235987755982989"/>
+  </joint>
+
+  <joint name="joint_6" type="revolute">
+    <parent link="link_5"/>
+    <child link="link_6"/>
+    <origin xyz="0 -0.08 0" rpy="-1.5707963267948966 0 3.141592653589793"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-6.1086523819801535" upper="6.1086523819801535" effort="0" velocity="6.981317007977318"/>
+  </joint>
+
+  <joint name="link_6_flange" type="fixed">
+    <parent link="link_6"/>
+    <child link="flange"/>
+    <origin xyz="0 0 0.01" rpy="0 0 0"/>
+  </joint>
+
+  <joint name="flange_tool0" type="fixed">
+    <parent link="flange"/>
+    <child link="tool0"/>
+    <origin xyz="0.0 0.02 0.12" rpy="0.1 -0.2 0.3"/>
+  </joint>
+</robot>

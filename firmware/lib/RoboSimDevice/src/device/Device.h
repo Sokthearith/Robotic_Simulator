@@ -5,7 +5,7 @@
 // (backend/.../hardware/devices/fake.py), the protocol reference.
 //
 //     RoboSimDevice device("esp32-stepper", "custom-pcb-r1", "0.3.1");
-//     device.addChannel(ch0);                 // a Channel, + ChannelInfo
+//     device.addChannel(ch0);                 // an IChannel (a Channel), + ChannelInfo
 //     device.begin(transport, board);         // ITransport, IBoard
 //     loop:     device.poll();                // protocol, watchdog, faults, telemetry
 //     1 kHz:    device.controlTick(0.001f);   // Channel::update on every channel
@@ -19,6 +19,12 @@
 // - Both on one thread (the PC build, tests): leave lock()/unlock() as no-ops.
 // - Never call either from an ISR, and don't touch the channels from other
 //   threads without the lock.
+//
+// Channels: the device drives each one through IChannel (channel/IChannel.h).
+// Channel, with its loop on this board, is one; a channel whose loop runs in
+// a drive (an ODrive over CAN) is another. Live gain tuning (SET_GAINS,
+// ADR-0011) is offered for a channel whose ChannelInfo lists `gains`; the
+// device then adds "pid_tuning" to CAPABILITIES `features` by itself.
 //
 // Memory: no heap at all. Everything lives in the object, about 38 KB with
 // the defaults: the receive queue, kQueueDepth × sizeof(protocol::HostMessage)
@@ -37,6 +43,7 @@
 #include <stdint.h>
 
 #include "channel/Channel.h"
+#include "channel/IChannel.h"
 #include "config.h"
 #include "device/ChannelInfo.h"
 #include "device/IBoard.h"
@@ -76,6 +83,8 @@ class RoboSimDevice {
   static constexpr size_t kMaxBytesPerPoll = 8192;
   static constexpr uint32_t kDefaultWatchdogMs = 250;
   static constexpr uint32_t kDefaultMaxTelemetryHz = 500;
+  /// CAPABILITIES `features` entries sent, "pid_tuning" included.
+  static constexpr size_t kMaxFeatures = 16;
 
   /// `name`, `board` and `fw` go into HELLO_ACK (`device`, `board`, `fw`).
   /// The strings must outlive the device.
@@ -85,14 +94,17 @@ class RoboSimDevice {
 
   // --- set-up, before begin() --------------------------------------------------
   /// Add the next channel (`ch` = 0, 1, ... in call order). false: begin()
-  /// was called, the table is full, or STATUS / TELEMETRY wouldn't fit one
-  /// line with one more channel.
-  bool addChannel(Channel& channel, const ChannelInfo& info = ChannelInfo::defaults());
+  /// was called, the table is full, STATUS / TELEMETRY wouldn't fit one
+  /// line with one more channel, or `info.gains` breaks its rules
+  /// (ChannelInfo.h). The channel must outlive the device.
+  bool addChannel(IChannel& channel, const ChannelInfo& info = ChannelInfo::defaults());
   /// CAPABILITIES `watchdog_ms` (> 0). Default 250.
   void setWatchdogMs(uint32_t ms);
   /// CAPABILITIES `max_telemetry_hz` (> 0). Default 500.
   void setMaxTelemetryHz(uint32_t hz);
-  /// CAPABILITIES `features`. Default {"set_zero"}. The list must outlive the device.
+  /// CAPABILITIES `features`. Default {"set_zero"}. The list must outlive the
+  /// device. "pid_tuning" is added when a channel lists `gains` (up to
+  /// kMaxFeatures in all), and SET_GAINS is answered when it is there.
   void setFeatures(protocol::StringList features);
   /// Start: Channel::begin() on every channel (motors off, SAFETY.md rule 1),
   /// the clock starts (uptime_ms, t_us). false: no channel, or called twice.
@@ -124,7 +136,10 @@ class RoboSimDevice {
   // --- state (protocol thread) ---------------------------------------------------
   size_t channelCount() const { return count_; }
   /// Take the board lock around calls on it if controlTick() runs elsewhere.
-  Channel& channel(size_t i) { return *channels_[i].channel; }
+  IChannel& channel(size_t i) { return *channels_[i].channel; }
+  /// Whether SET_GAINS is answered: `features` lists "pid_tuning", given or
+  /// added because a channel lists `gains`.
+  bool pidTuning() const;
   /// The E-stop input as of the last poll().
   bool estopActive() const { return estop_; }
   /// idle / enabled / fault / estop, as STATUS reports it.
@@ -138,7 +153,7 @@ class RoboSimDevice {
 
  private:
   struct Slot {
-    Channel* channel;
+    IChannel* channel;
     ChannelInfo info;
   };
 
@@ -164,6 +179,7 @@ class RoboSimDevice {
   void onStop(const protocol::HostMessage& m);
   void onClearFault(const protocol::HostMessage& m);
   void onSetZero(const protocol::HostMessage& m);
+  void onSetGains(const protocol::HostMessage& m);
 
   // Periodic work
   void checkEstop();
@@ -201,7 +217,6 @@ class RoboSimDevice {
 
   Slot channels_[kMaxChannels] = {};
   size_t count_ = 0;
-  protocol::ChannelCapabilities caps_[kMaxChannels] = {};
   uint32_t watchdog_ms_ = kDefaultWatchdogMs;
   uint32_t max_telemetry_hz_ = kDefaultMaxTelemetryHz;
   protocol::StringList features_;

@@ -61,7 +61,7 @@ and each one leaves the app working.
 | 3 | What is a step test? | [ADR-0013](adr/0013-step-test-through-the-motion-path.md): `hw.step` = a jog through the normal motion path (all SAFETY.md checks) with a recording; metrics against the target and the device's setpoint. No raw device-side step (it would bypass SAFETY.md rule 2) |
 | 4 | How does the ESP32 drive an ODrive? | [ADR-0014](adr/0014-odrive-can-channel.md): an `ODriveChannel` whose loop runs on the ODrive; `ICanBus` with `TwaiCanBus` and `Mcp2515CanBus`; `SimCanBus` + `SimODrive` for tests; new fault code `DRIVER` |
 | 5 | Graph library | **uPlot**, already chosen in [UI_DESIGN.md](UI_DESIGN.md) §7; installed with npm (no CDN) |
-| 6 | Binary protocol v1 | **Decided by measurement** (P5-T9). v1 goes into the Phase 6 plan only if v0 can't carry **500 Hz × 2 channels × `pos, vel, err`** in ≤ 50 % of a 921,600 baud link; otherwise it stays 🔮 |
+| 6 | Binary protocol v1 | **Decided by measurement** (P5-T9). v1 goes into the Phase 6 plan only if v0 can't carry **500 Hz × 2 channels × `pos, vel, err`** in ≤ 50 % of a 921,600 baud link; otherwise it stays 🔮. **Measured (P5-T9): 73 %**, so v1 is in Phase 6, Step 7 ([ADR-0020](adr/0020-binary-protocol-v1.md)) |
 | 7 | A simple Arduino API like DCLabRobot's | [ADR-0015](adr/0015-simple-arduino-api.md): **Phase 5** (owner, 2026-12-08). A thin builder over `RoboSimDevice` (`RoboSim.h`, `robot.addJoint`, `robot.update`); gear ratio and limits stay on the host (robot file, mapping), so there is one place for each |
 | 8 | Per-joint hardware setup UI, D-H parameters, kinematic diagram, robot editor | **Phase 6** ([PLAN-phase-6.md](PLAN-phase-6.md)), in parallel. Phase 5 adds an example hardware profile for the owner's bench |
 
@@ -179,7 +179,7 @@ profiles/esp32_odrive_can.example.yaml
 ## Step 2: Analysis math
 
 ### Tasks
-- [ ] **P5-T2** `analysis/step.py`: `step_metrics(t, y, target, start, *,
+- [x] **P5-T2** `analysis/step.py`: `step_metrics(t, y, target, start, *,
   band=0.02)` → rise time (10–90 %), overshoot %, settling time (2 % band),
   steady-state error, peak time; `analysis/tracking.py`: tracking error
   (RMS, max, mean absolute) between the device setpoint (`pos + err`) and
@@ -233,7 +233,7 @@ profiles/esp32_odrive_can.example.yaml
   `pid_tuning`), run against FakeDevice by `test_fake_gains.py`; they don't
   touch `device_conformance.py`, which P4-T10 is moving into
   `conformance/` (folding them into the conformance tool is a follow-up).
-- [ ] **P5-T9** Firmware `SET_GAINS` and the bandwidth measurement:
+- [x] **P5-T9** Firmware `SET_GAINS` and the bandwidth measurement:
   decoder and handler in the library (`protocol/`, `device/`, `channel/`),
   the `DRIVER` fault code in the firmware enum, `ChannelInfo` gains names,
   `pid_tuning` in `features` when at least one channel has a tunable controller
@@ -269,7 +269,7 @@ profiles/esp32_odrive_can.example.yaml
 ## Step 4: Recordings, CSV and the tuning API
 
 ### Tasks
-- [ ] **P5-T5** `telemetry/recorder.py`: a per-device ring buffer (60 s,
+- [x] **P5-T5** `telemetry/recorder.py`: a per-device ring buffer (60 s,
   numpy-backed, appends in O(1)), recordings cut from it (the last 20 kept,
   ≤ 60 s each), with joint names, mapping, gains and rate. `telemetry/csv.py`
   and `api/recordings.py`: `GET /api/recordings/{id}.csv` in the ADR-0012
@@ -440,7 +440,7 @@ The owner records each result as `HW_OK HT-n <board>` or
 
 - Per-joint hardware setup in the UI, D-H parameters, the kinematic diagram
   and the robot editor: Phase 6, in parallel.
-- Binary protocol v1: Phase 6 only if P5-T9's measurement says so.
+- Binary protocol v1: in Phase 6 (Step 7, ADR-0020), as P5-T9's measurement required.
 - Fold `gains_checks.py` into the conformance tool (`conformance/`).
 - Automatic log files on disk; frequency-response (chirp) identification.
 - ODrive firmware 0.6 (a different CAN protocol).

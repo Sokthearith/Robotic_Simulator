@@ -165,9 +165,9 @@ bool runCommand(Hooks& h, const std::string& line, std::string* reply) {
     h.settle(h.context);
     *reply = std::string("ok estop=") + (h.board.estop ? "on" : "off");
     for (size_t i = 0; i < h.device.channelCount(); ++i) {
-      const robosim::Channel& c = h.device.channel(i);
-      *reply += " ch" + std::to_string(i) + "=" + (c.enabled() ? "enabled" : "disabled");
-      if (c.fault() != Fault::None) *reply += std::string(",") + robosim::faultCode(c.fault());
+      const robosim::ChannelState c = h.device.channel(i).state();
+      *reply += " ch" + std::to_string(i) + "=" + (c.enabled ? "enabled" : "disabled");
+      if (c.fault != Fault::None) *reply += std::string(",") + robosim::faultCode(c.fault);
     }
     return true;
   }

@@ -103,7 +103,7 @@ The backend's mapping converts joint values to actuator values
 | `STOP` | `ch?`, `mode: "decel" \| "hold" \| "disable"` | `ACK` (always processed first) |
 | `CLEAR_FAULT` | `ch?` | `ACK` / `NACK` |
 | `SET_ZERO` | `ch`, `pos` | `ACK`: sets the current encoder reading to `pos` |
-| `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); 📋 FakeDevice P5-T4, firmware P5-T9 |
+| `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); ✅ FakeDevice (P5-T4, `plant=True`) and the firmware library (P5-T9, a board opts in per channel with `ChannelInfo.gains`) |
 
 ### Device → host
 
@@ -249,9 +249,89 @@ The CRCs are real: `backend/tests/test_protocol_json0.py` decodes every
 complete line on this page. The `CAPABILITIES` line is shortened; §4 has a
 full one.
 
-## 8. v1 binary (🔮 future)
+## 8. v1 binary (🔮 future) and the v0 bandwidth
 
-The same messages, encoded as **COBS** frames: `[ver][type][seq][payload…][CRC-16]`,
-with the payload in CBOR or fixed structs per message type. It's negotiated
-through `encodings` in `HELLO_ACK`. Required for 8-bit boards and for
-telemetry above ~300 Hz × 6 channels.
+v1 is the same messages, encoded as **COBS** frames:
+`[ver][type][seq][payload…][CRC-16]`, with the payload in CBOR or fixed
+structs per message type. It's negotiated through `encodings` in
+`HELLO_ACK`. It isn't designed or built: 🔮 until a phase plan lists it.
+
+Whether it is needed is decided by measuring v0 (decision 6 of
+[PLAN-phase-5.md](PLAN-phase-5.md), P5-T9): v1 goes into the Phase 6 plan
+only if v0 can't carry **500 Hz × 2 channels × `pos`, `vel`, `err`** in at
+most 50 % of a 921,600 baud serial link.
+
+**How it is measured** (`tools/measure_bandwidth.py`; `backend/tests/test_bandwidth.py`
+checks the tables against the Python codec and keeps them current):
+
+- **Bytes per line:** a whole `TELEMETRY` line, payload + `*XXXX` + `\n`, as the
+  Python codec writes it; the firmware's encoder writes the same bytes. The
+  table is the **worst case**: `s` = 65535, `t_us` with 12 digits (up to
+  11.5 days of uptime), and every value 10 characters (`-12.345678`). The
+  device rounds telemetry to 6 decimals, so that holds for any value with
+  |value| < 100 (rad, rad/s, A; `out` is within −1..1).
+- **Serial:** 921,600 baud at 10 bits per byte (8N1) is 92,160 bytes/s; half of
+  it is 46,080 bytes/s for telemetry, the rest for replies and headroom.
+- **TCP** (a Wi-Fi board, [ADR-0010](adr/0010-tcp-transport.md)): an
+  *assumed* 2 Mbit/s of usable TCP throughput, which is conservative for an
+  ESP32 station; half of it, 125,000 bytes/s, with 40 bytes of IPv4 + TCP
+  headers counted on every line, as if each were its own segment.
+- The device caps every rate at its `max_telemetry_hz` (500 by default), so a
+  figure above that is headroom, not a rate it will send.
+
+**Realistic values**, for comparison: `native_device` (the firmware's PC
+build), streaming while every channel moves at 1–5 rad/s a few seconds after
+start, sent lines 12–16 % shorter than the worst case (2 channels × 3 fields:
+116 bytes at most, 112 on average; 7 × 5: 397 at most). Measured on
+2026-12-08 with `tools/measure_bandwidth.py --native`. Even those don't fit:
+500 Hz × 116 bytes is 58,000 bytes/s, 63 % of the link.
+
+<!-- bandwidth-table:start (tools/measure_bandwidth.py --write) -->
+
+**Bytes per TELEMETRY line (worst case)**
+
+| Channels | 1 field | 2 fields | 3 fields | 4 fields | 5 fields |
+|---|---|---|---|---|---|
+| 1 | 78 | 89 | 100 | 111 | 122 |
+| 2 | 91 | 113 | 135 | 157 | 179 |
+| 3 | 104 | 137 | 170 | 203 | 236 |
+| 4 | 117 | 161 | 205 | 249 | 293 |
+| 5 | 130 | 185 | 240 | 295 | 350 |
+| 6 | 143 | 209 | 275 | 341 | 407 |
+| 7 | 156 | 233 | 310 | 387 | 464 |
+
+**Highest rate in 50 % of 921,600 baud serial (46,080 bytes/s), Hz**
+
+| Channels | 1 field | 2 fields | 3 fields | 4 fields | 5 fields |
+|---|---|---|---|---|---|
+| 1 | 590 | 517 | 460 | 415 | 377 |
+| 2 | 506 | 407 | 341 | 293 | 257 |
+| 3 | 443 | 336 | 271 | 226 | 195 |
+| 4 | 393 | 286 | 224 | 185 | 157 |
+| 5 | 354 | 249 | 192 | 156 | 131 |
+| 6 | 322 | 220 | 167 | 135 | 113 |
+| 7 | 295 | 197 | 148 | 119 | 99 |
+
+**Highest rate in 50 % of a 2 Mbit/s TCP link (125,000 bytes/s, +40 bytes per line), Hz**
+
+| Channels | 1 field | 2 fields | 3 fields | 4 fields | 5 fields |
+|---|---|---|---|---|---|
+| 1 | 1,059 | 968 | 892 | 827 | 771 |
+| 2 | 954 | 816 | 714 | 634 | 570 |
+| 3 | 868 | 706 | 595 | 514 | 452 |
+| 4 | 796 | 621 | 510 | 432 | 375 |
+| 5 | 735 | 555 | 446 | 373 | 320 |
+| 6 | 683 | 502 | 396 | 328 | 279 |
+| 7 | 637 | 457 | 357 | 292 | 248 |
+
+**Decision 6:** 500 Hz × 2 channels × `pos`, `vel`, `err` is 135 bytes a line, 67,500 bytes/s against a budget of 46,080 bytes/s (73 % of the link); the most that fits is 341 Hz. **v0 can't carry it**, so by decision 6 binary v1 goes into the Phase 6 plan.
+
+<!-- bandwidth-table:end -->
+
+So on a 921,600 baud link, v0 at 500 Hz fits the 50 % budget only for one
+channel with one or two fields, or two channels with one. Below that, a board can still stream: two
+channels × 3 fields at up to about 340 Hz, or the full 500 Hz at about 73 % of
+the link if nothing else needs it. Over TCP, with the assumption above, 500 Hz
+fits up to 2 channels × 5 fields, 3 × 4 or 4 × 3. The plan change itself (adding
+v1 to [PLAN-phase-6.md](PLAN-phase-6.md)) belongs to the coordinator; until
+then v1 stays 🔮 here.

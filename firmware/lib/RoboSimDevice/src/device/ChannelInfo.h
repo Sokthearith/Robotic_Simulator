@@ -41,10 +41,23 @@ struct ChannelInfo {
   uint32_t max_rate_hz;
   /// Optional: receives CONFIGURE_JOINT's driver settings.
   IDriverSettings* settings;
+  /// Optional: the gain names SET_GAINS takes for this channel, sent in
+  /// CAPABILITIES (`gains`, ADR-0011), e.g. {Channel::kGainNames,
+  /// Channel::kGainCount} = kp, ki, kd, i_max for a Channel. They must be
+  /// names the channel's IChannel::setGains() takes. Empty (the default): the
+  /// channel's gains can't be changed while it runs, and it lists no `gains`.
+  /// At most protocol::kMaxGains names, each 1 to protocol::kMaxGainName
+  /// bytes, no repeats. A device with at least one such channel lists
+  /// "pid_tuning" in `features`.
+  protocol::StringList gains = {nullptr, 0};
 
   /// FakeDevice's channel: stepper_closed_loop; quadrature or as5047_spi;
-  /// position and velocity control; all five telemetry fields; 1 kHz.
+  /// position and velocity control; all five telemetry fields; 1 kHz; no
+  /// live gains (FakeDevice's default first-order lag has none).
   static ChannelInfo defaults();
+  /// The same, with live gains: Channel's kp, ki, kd, i_max (as FakeDevice
+  /// with a PID plant, P5-T4).
+  static ChannelInfo pidDefaults();
 };
 
 }  // namespace robosim

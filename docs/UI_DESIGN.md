@@ -210,14 +210,59 @@ suggests.
 
 ## 7. Telemetry graphs (Advanced · Phase 5)
 
-- Library: **uPlot** (canvas, handles 100–1000 Hz streams easily).
-- A streaming line chart per selected signal with a 10 s window. Target is a
-  dashed line, actual is solid, and error is drawn in its own small chart.
-  Each signal has a distinct dash style as well as colour.
-- **Pause / Resume** (`P`), zoom, and **Export CSV**. When paused, hovering or
-  focusing shows exact values.
-- The current value is always shown as text next to the legend, so values are
-  accessible without the chart.
+✅ Built in P5-T7 (`frontend/src/ui/graphs/`), checked with axe in both themes
+in `frontend/tests/e2e/telemetry-graphs.spec.ts`.
+
+- ✅ **Basic / Advanced switch:** the **Advanced** button in the top bar, next
+  to the theme button (`#btn-view`, `aria-pressed`, a chart icon; the word
+  shows from 1536 px wide, below that it is the button's name and tooltip
+  only, as the top bar is full). Basic is the default; the
+  choice is remembered (`localStorage` `robosim.ui.advanced`) and mirrored on
+  `<html data-view="basic|advanced">`. The dock (and the tuning panel, P5-T8)
+  show only in Advanced (`ui/viewMode.ts`, which both subscribe to).
+- ✅ **The dock:** at the bottom, between the side panel and the HUD. It starts
+  collapsed: a **Telemetry graphs** header button (`aria-expanded`) and a
+  one-line summary (live, paused, waiting). Open, it is resizable: drag its top
+  edge, or focus the handle (`role="separator"`) and use ↑ ↓ (Shift for bigger
+  steps, Home / End).
+- ✅ **Charts:** library **uPlot** (canvas, from npm). One card per joint ticked
+  under *Joints* (default: the first mapped joint), with a 10 s window on the
+  device clock: target **dashed** and position **solid** in the main chart,
+  the error in its own small chart below. *More signals* adds velocity,
+  current and controller output, each in its own small chart. Every signal has
+  its own colour **and** dash style (target amber dashed, position primary
+  solid, error red dotted, velocity green dash-dot, current blue long-dash,
+  output grey dash-dot-dot), and the legend swatches draw the same.
+- ✅ **Only what the device streams** (`hw.device` `telemetry`): without `err`
+  there is no target line and no error chart, and the dock says so; `cur` is
+  offered only when listed. Values arrive on the channel side and are turned
+  into joint values with the session mapping exactly as the backend does
+  (`joint = actuator / (direction × gear_ratio) − zero_offset`; velocity and
+  error divided by `direction × gear_ratio` only; target = position + error).
+- ✅ **Values as text** beside the legend, in the joint's display unit (° or mm,
+  as the rest of the UI writes them): the latest sample, or the one under the
+  pointer ("at 12.34 s"), so values are accessible without the chart.
+- ✅ **Pause / Resume** (button or `P`; `P` is ignored while typing in a text
+  field or inside a dialog): the charts and values freeze and stay readable;
+  data keeps arriving underneath. **Zoom:** drag across a chart (time only), or
+  **Zoom in** from the keyboard (the newest half); zooming pauses. **Reset
+  zoom** goes back to the 10 s window; **Resume** follows live again.
+- ✅ **Export CSV** of what is visible (the zoomed span, if zoomed), made in the
+  browser: the ADR-0012 columns `t,joint,channel,pos,vel,cur,err,out,target`,
+  SI units on the joint side, empty cells for fields not streamed, after a short
+  `#` header (window, devices, mapping, units). The dock says how many rows it
+  wrote. It holds what the browser received (≤ 100 frames/s per device); full
+  rate recordings come from the backend (`GET /api/recordings/{id}.csv`).
+- ✅ **Empty states**, each with its next action: no device → *Connect a
+  device* (opens the connect wizard); connected but nothing mapped → *Open the
+  connect wizard*; nothing ticked → "Tick a joint above"; a device that streams
+  nothing says so. Simulated joints have no telemetry, so the dock offers none.
+- ✅ **Keyboard:** every control is in the Tab order (handle, header, joint and
+  signal boxes, Pause, Zoom in, Reset zoom, Export CSV, the scrolling chart
+  area). While a device is connected `Space` is STOP, so **Enter** ticks a box.
+- ✅ **Speed:** redraws are throttled to animation frames; the median chart
+  update (`setData` with uPlot's draw) is well under 8 ms, measured in the e2e
+  test through `window.__robosimGraphStats`.
 
 ---
 
