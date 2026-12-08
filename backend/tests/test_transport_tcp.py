@@ -351,9 +351,10 @@ async def test_the_device_manager_connects_and_explains_failures(
     try:
         dev = await manager.connect("A", ConnectSpec("tcp", host=LOCAL, port=server.port))
         assert dev.client.ack_timeout == 0.3  # DEVICE_PROTOCOL.md §5, over Wi-Fi
-        assert [x.message.t for x in device.received[:5]] == [
+        assert [x.message.t for x in device.received[:6]] == [
             "HELLO",
             "GET_CAPABILITIES",
+            "SET_ENCODING",  # the fake offers bin1 (DEVICE_PROTOCOL.md §8)
             "STOP",
             "GET_STATUS",
             "SET_TELEMETRY",

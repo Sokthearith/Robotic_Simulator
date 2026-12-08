@@ -249,7 +249,7 @@ async def test_a_commanded_pose_is_reached_and_read_matches_the_device(
     await until(lambda: rig.hj.read().t > t)  # a frame sent after settling
     state = rig.hj.read()
     for got, want in zip(state.q, as_joints(mapping, rig.fake), strict=True):
-        assert got == pytest.approx(want, abs=1e-9)
+        assert got == pytest.approx(want, abs=1e-6)  # bin1 telemetry is float32
     assert state.q_cmd == target
     assert state.qd == (0.0, 0.0)
     assert not rig.hj.stale

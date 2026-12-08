@@ -171,7 +171,7 @@ async def test_handshake_is_fast_and_reports_identity_and_capabilities() -> None
         caps = await host.request(m.GetCapabilities)
         assert time.monotonic() - t0 < 0.05  # plan acceptance: < 50 ms over loopback
         assert isinstance(hello, m.HelloAck)
-        assert (hello.protocol, hello.channels, hello.encodings) == (0, 2, ["json0"])
+        assert (hello.protocol, hello.channels, hello.encodings) == (0, 2, ["json0", "bin1"])
         assert (hello.device, hello.board) == ("fake-device", "fake")
         assert isinstance(caps, m.Capabilities)
         assert [c.ch for c in caps.channels] == [0, 1]
@@ -823,6 +823,7 @@ def test_the_command_line_describes_a_smaller_device() -> None:
         "control": ("position", "velocity"),
         "encoder": ("quadrature",),
         "channel_support": {1: {"control": ("velocity",)}, 0: {"telemetry": ("pos", "vel")}},
+        "encodings": ("json0", "bin1"),
     }
     # The defaults are today's device.
     assert device_options(_parse(["--tcp", "0"])) == {
@@ -830,6 +831,7 @@ def test_the_command_line_describes_a_smaller_device() -> None:
         "watchdog_ms": 250,
         "max_telemetry_hz": 500,
         "features": FEATURES,
+        "encodings": ("json0", "bin1"),
     }
 
 

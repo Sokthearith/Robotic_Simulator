@@ -18,7 +18,8 @@ from typing import Any
 
 from robotic_simulator.hardware.devices.client import DeviceClient, Nacked
 from robotic_simulator.hardware.protocol import messages as m
-from robotic_simulator.hardware.protocol.json0 import Json0Decoder, Received, encode
+from robotic_simulator.hardware.protocol.bin1 import SwitchingDecoder, encode_as
+from robotic_simulator.hardware.protocol.json0 import Event, Received
 from robotic_simulator.hardware.transports import Transport, TransportClosed
 
 FAST = m.JointLimits(min=-3.0, max=3.0, vel=8.0, acc=80.0)
@@ -30,12 +31,21 @@ TELEMETRY_FIELDS = ["pos", "vel", "cur", "err", "out"]
 
 
 class RawHost:
-    """Protocol lines in and out, no ``DeviceClient`` behaviour in between."""
+    """Protocol lines in and out, no ``DeviceClient`` behaviour in between.
+
+    It starts in v0. ``use_encoding("bin1")`` switches it as ``SET_ENCODING``
+    does (ADR-0020); after a ``FAULT WATCHDOG`` received in bin1 it is back in
+    v0, like the device. ``encode`` and ``send`` use the encoding in use.
+    """
 
     def __init__(self, transport: Transport, watchdog_ms: int = 250) -> None:
         self.transport = transport
         self.watchdog_ms = watchdog_ms
-        self.decoder = Json0Decoder("device")
+        self.decoder = SwitchingDecoder("device")
+        self.encoding = "json0"
+        """The encoding this host writes."""
+        self._prefix = b""
+        self._switch_on_ack: int | None = None
         self.seq = m.SequenceCounter(1)
         self.inbox: list[tuple[float, m.Message]] = []
         self.write_started = 0.0
@@ -66,25 +76,56 @@ class RawHost:
     async def _read(self) -> None:
         with contextlib.suppress(TransportClosed):
             while True:
-                for event in self.decoder.feed(await self.transport.read()):
+                data = await self.transport.read()
+                for event in self.decoder.feed(data, after=self._switch_after):
                     if isinstance(event, Received):
                         self.inbox.append((time.monotonic(), event.message))
                         self._changed.set()
 
+    def _switch_after(self, event: Event) -> str | None:
+        if not isinstance(event, Received):
+            return None
+        msg = event.message
+        if isinstance(msg, m.Ack) and msg.re == self._switch_on_ack:
+            self._switch_on_ack = None
+            self.encoding, self._prefix = "bin1", b"\x00"
+            return "bin1"
+        if isinstance(msg, m.Fault) and msg.code == "WATCHDOG" and self.decoder.encoding == "bin1":
+            self.encoding, self._prefix = "json0", b"\n"  # the device went back to v0
+            return "json0"
+        return None
+
+    async def use_encoding(self, encoding: str) -> None:
+        """``SET_ENCODING``: the device must ACK it; from then on both sides use ``encoding``."""
+        msg = self.make(m.SetEncoding, encoding=encoding)
+        if encoding != self.encoding:
+            self._switch_on_ack = msg.s
+        start = len(self.inbox)
+        await self.send(msg)
+        _, reply = await self.wait(lambda r: getattr(r, "re", None) == msg.s, 1.0, start)
+        assert isinstance(reply, m.Ack), f"SET_ENCODING {encoding} answered {reply!r}"
+        assert self.encoding == encoding, f"still {self.encoding} after the ACK"
+
     def make(self, cls: type[m.Message], **fields: object) -> m.Message:
         return cls(s=self.seq.next(), **fields)
+
+    def encode(self, msg: m.Message) -> bytes:
+        """``msg`` in the encoding in use."""
+        return encode_as(self.encoding, msg)
 
     async def write(self, data: bytes) -> None:
         # Both ends of the write: the device can't have seen the bytes before it started
         # (lower bounds on timing are measured from here) and has them once it returned
         # (upper bounds). Under load the two can be several ms apart.
+        if self._prefix:  # the first write after a switch: the device's buffer starts clean
+            data, self._prefix = self._prefix + data, b""
         self.write_started = time.monotonic()
         await self.transport.write(data)
         self.last_write = time.monotonic()
 
     async def send(self, *messages: m.Message) -> None:
         """All in one write, so the device decodes them in one go."""
-        await self.write(b"".join(encode(msg) for msg in messages))
+        await self.write(b"".join(self.encode(msg) for msg in messages))
 
     async def wait(
         self, match: Callable[[m.Message], bool], timeout: float = 1.0, start: int = 0

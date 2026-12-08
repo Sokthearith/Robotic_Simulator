@@ -89,7 +89,15 @@ async def test_connect_handshakes_disables_the_motors_and_starts_telemetry(
     fake = fake_of(dev)
 
     types = [m.t for m in sent_to(fake)]
-    assert types[:5] == ["HELLO", "GET_CAPABILITIES", "STOP", "GET_STATUS", "SET_TELEMETRY"]
+    # SET_ENCODING: the fake offers bin1 (DEVICE_PROTOCOL.md §8)
+    assert types[:6] == [
+        "HELLO",
+        "GET_CAPABILITIES",
+        "SET_ENCODING",
+        "STOP",
+        "GET_STATUS",
+        "SET_TELEMETRY",
+    ]
     assert stops(fake) == ["disable"]  # SAFETY rule 1: reconnecting always disables
     assert dev.controller == "A"
 

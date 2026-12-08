@@ -1,4 +1,4 @@
-"""Export protocol v0 test vectors from the Python codec for the firmware tests.
+"""Export protocol test vectors (v0 and binary v1) from the Python codec for the firmware tests.
 
 The Python codec (``backend/src/robotic_simulator/hardware/protocol/``) is the
 reference. This script feeds it thousands of lines and writes what it decided
@@ -18,15 +18,35 @@ into ``firmware/test/vectors/protocol_vectors.h``, which the Unity tests in
 - **float vectors:** doubles and their ``repr()``, for ``formatDouble()``.
 - **CRC vectors:** random byte strings and their CRC-16/CCITT-FALSE.
 
+Binary protocol v1 (``bin1``, ADR-0020, DEVICE_PROTOCOL.md §8) has its own
+header, ``firmware/test/vectors/protocol_vectors_bin1.h``, for the firmware's
+bin1 codec (P6-T13):
+
+- **COBS vectors:** byte strings and their COBS encoding.
+- **bin1 decode vectors:** frames a host could send and the events the Python
+  ``Bin1Decoder("host")`` produces, fed one byte at a time, summarized exactly
+  as the v0 ones. First the **twin** of every v0 decode vector that is a valid
+  message: the same message in bin1, with the same summary. Then bit flips,
+  truncated frames, wrong lengths, versions and types, bad fields, the
+  512/513-byte limit, runaway frames and garbage.
+- **bin1 encode vectors:** the twin of every v0 encode vector: the same C++
+  (with the encoder as a template parameter) and the bytes the Python bin1
+  encoder writes.
+- **SET_ENCODING lines:** v0 lines with the new message, and what the v0
+  decoder makes of them (the v0 header leaves SET_ENCODING out until the
+  firmware decodes it: ``FIRMWARE_LATER``).
+
 The output is deterministic (fixed seeds). Run from the repository root:
 
-    python tools/make_protocol_vectors.py            # write the header
-    python tools/make_protocol_vectors.py --check    # fail if the header is stale
+    python tools/make_protocol_vectors.py            # write both headers
+    python tools/make_protocol_vectors.py --check    # fail if a header is stale
     python tools/make_protocol_vectors.py --verify FILE
+    python tools/make_protocol_vectors.py --verify-bin1 FILE
 
 ``--verify`` reads lines written by the firmware encoder (the Unity tests write
 them when ``ROBOSIM_REPLIES_FILE`` is set) and checks that the Python codec
-decodes every one and encodes it back to the same bytes.
+decodes every one and encodes it back to the same bytes. ``--verify-bin1``
+does the same for a file of bin1 frames (each ending with ``0x00``).
 """
 
 from __future__ import annotations
@@ -52,6 +72,8 @@ from robotic_simulator.hardware.protocol import (
     Json0Decoder,
     Received,
     SequenceCounter,
+    bin1,
+    cobs,
     crc16_ccitt_false,
     encode,
     split_capabilities,
@@ -62,6 +84,7 @@ from robotic_simulator.hardware.protocol.json0 import MAX_PAYLOAD, frame, payloa
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "DEVICE_PROTOCOL.md"
 OUT = ROOT / "firmware" / "test" / "vectors" / "protocol_vectors.h"
+OUT_BIN1 = ROOT / "firmware" / "test" / "vectors" / "protocol_vectors_bin1.h"
 
 MAX_HOST = 63  # HelloMessage::host keeps this many bytes
 MAX_T = 23  # DroppedLine::t keeps this many bytes
@@ -138,6 +161,8 @@ def summarize_message(msg: m.Message) -> str:
             return f"{head} ch={opt(msg.ch)} mode={msg.mode}"
         case m.SetZero():
             return f"{head} ch={msg.ch} pos={num(msg.pos)}"
+        case m.SetEncoding():
+            return f'{head} encoding="{esc(utf8(msg.encoding))}"'
         case m.SetGains():
             # The entries the firmware keeps: "name"=value, ".." after a cut
             # name, "+N" for the entries past MAX_GAINS.
@@ -291,7 +316,10 @@ HOST_FACTORIES: dict[str, Callable[[random.Random, int], m.Message]] = {
 # Host types the Python codec knows but the firmware decoder doesn't yet. They
 # stay out of the vectors until the firmware task that decodes them moves them
 # into HOST_FACTORIES and regenerates (SET_GAINS moved with P5-T9).
-FIRMWARE_LATER: dict[str, Callable[[random.Random, int], m.Message]] = {}
+FIRMWARE_LATER: dict[str, Callable[[random.Random, int], m.Message]] = {
+    # ADR-0020: the firmware decodes it with P6-T13; its v0 lines are in the bin1 header.
+    "SET_ENCODING": lambda r, s: m.SetEncoding(s=s, encoding=r.choice(["bin1", "json0", "bin2"])),
+}
 assert set(HOST_FACTORIES) | set(FIRMWARE_LATER) == HOST_TYPES
 assert not set(HOST_FACTORIES) & set(FIRMWARE_LATER)
 
@@ -1307,6 +1335,8 @@ class EncodeVector:
     label: str
     code: str
     expected: bytes
+    message: m.Message | None = None
+    seq: int = 0
 
 
 def encode_vectors() -> list[EncodeVector]:
@@ -1314,7 +1344,9 @@ def encode_vectors() -> list[EncodeVector]:
     vectors: list[EncodeVector] = []
 
     def add(label: str, message: m.Message, seq: int) -> None:
-        vectors.append(EncodeVector(label, cpp_for(message, seq), python_lines(message, seq)))
+        vectors.append(
+            EncodeVector(label, cpp_for(message, seq), python_lines(message, seq), message, seq)
+        )
 
     # The device lines in DEVICE_PROTOCOL.md, and the §4 CAPABILITIES block.
     for side, line in doc_lines():
@@ -1568,23 +1600,482 @@ def verify(path: Path) -> int:
     return 1 if bad or not lines else 0
 
 
+# ---------------------------------------------------------------------------
+# Binary protocol v1 (bin1, ADR-0020)
+# ---------------------------------------------------------------------------
+BIN1_REASONS = list(bin1.DROP_REASONS)
+
+
+def decode_bytewise_bin1(data: bytes) -> list[Received | DebugLine | Dropped]:
+    decoder = bin1.Bin1Decoder("host")
+    return [e for i in range(len(data)) for e in decoder.feed(data[i : i + 1])]
+
+
+def cobs_vectors() -> list[tuple[bytes, bytes]]:
+    rng = random.Random(11)
+    data = [
+        b"",
+        b"\x00",
+        b"\x00\x00",
+        b"\x11\x22\x00\x33",
+        b"\x11\x22\x33\x44",
+        b"\x11\x00\x00\x00",
+        bytes(range(1, 255)),  # 254 non-zero bytes: one full run, no code after it
+        bytes(range(0, 255)),
+        bytes(range(1, 256)),
+        bytes(range(2, 256)) + b"\x00",
+        bytes(range(3, 256)) + b"\x00\x01",
+    ]
+    for n in (253, 254, 255, 256, 507, 508, 509, 510, 511, 512):
+        data.append(bytes(rng.randrange(1, 256) for _ in range(n)))  # no zeros at all
+        data.append(b"\x00" * n)
+    for _ in range(150):
+        n = rng.randrange(0, 520)
+        zeros = rng.random()
+        data.append(
+            bytes(0 if rng.random() < zeros * 0.3 else rng.randrange(256) for _ in range(n))
+        )
+    return [(d, cobs.encode(d)) for d in data]
+
+
+def host_messages_from_v0(vectors: list[DecodeVector]) -> list[tuple[m.Message, str]]:
+    """The message and summary of every v0 decode vector that is one valid message.
+
+    Left out: the few whose message v0 itself can't send back unchanged (``NaN``
+    inside a ``motor`` or ``encoder`` object is accepted, but written as ``null``)."""
+    out = []
+    for v in vectors:
+        if v.chunk_dependent or "\n" in v.expected or not v.expected.startswith("msg "):
+            continue
+        events = Json0Decoder("host").feed(v.data)
+        assert len(events) == 1 and isinstance(events[0], Received), v
+        message = events[0].message
+        if summarize(Json0Decoder("host").feed(encode(message))[0]) == v.expected:
+            out.append((message, v.expected))
+    return out
+
+
+def frame_parts(message: m.Message) -> tuple[int, int, bytes]:
+    """A message's (type id, s, payload), to build frames that differ from it."""
+    raw = bin1.frame_of(message)
+    return raw[1], int.from_bytes(raw[2:4], "little"), raw[4:-2]
+
+
+def raw_bin1(type_id: int, s: int, payload: bytes, ver: int = 1) -> bytes:
+    return bin1.raw_frame(type_id, s, payload, ver=ver)
+
+
+def bin1_rule_frames() -> list[bytes]:
+    """Frames for each bin1 receiving rule (DEVICE_PROTOCOL.md §8)."""
+    ids = bin1.TYPE_IDS
+    f64 = struct.Struct("<d")
+    good = [
+        m.SetPosition(s=1, ch=0, pos=1.5708),
+        m.SetPosition(s=2, ch=255, pos=-6.0000001, vel_max=3.5, ack=False),
+        m.SetPosition(s=3, ch=7, pos=0.0, ack=True),
+        m.SetVelocity(s=4, ch=1, vel=-2.25, ack=False),
+        m.SetVelocity(s=5, ch=2, vel=12.0),
+        m.Heartbeat(s=6),
+        m.Stop(s=7),
+        m.Stop(s=8, ch=0, mode="hold"),
+        m.Stop(s=9, ch=255, mode="disable"),
+        m.Hello(s=10, host="robotic_simulator 0.2", protocols=[0]),
+        m.GetStatus(s=0),
+        m.GetStatus(s=65535),
+        m.SetEncoding(s=11, encoding="json0"),
+        m.SetEncoding(s=12, encoding="bin1"),
+    ]
+    frames = [bin1.encode(msg) for msg in good]
+    pos = f64.pack(1.0)
+    nan, inf = f64.pack(float("nan")), f64.pack(float("inf"))
+    sp = ids["SET_POSITION"]
+    sv = ids["SET_VELOCITY"]
+    st = ids["STOP"]
+    frames += [
+        # Fixed layouts: every flag, every wrong size, bad values.
+        raw_bin1(sp, 20, b"\x00\x00" + pos + f64.pack(0.0)),
+        raw_bin1(sp, 21, b"\x00\x00" + pos + f64.pack(0.5)),  # vel_max bytes without the flag
+        raw_bin1(sp, 22, b"\x00\x01" + pos + f64.pack(0.0)),  # vel_max given, 0: not > 0
+        raw_bin1(sp, 23, b"\x00\x01" + pos + f64.pack(-1.0)),
+        raw_bin1(sp, 24, b"\x00\x04" + pos + f64.pack(0.0)),  # ack true but not given
+        raw_bin1(sp, 25, b"\x00\x08" + pos + f64.pack(0.0)),  # an unknown flag
+        raw_bin1(sp, 26, b"\x00\x80" + pos + f64.pack(0.0)),
+        raw_bin1(sp, 27, b"\x00\x00" + nan + f64.pack(0.0)),
+        raw_bin1(sp, 28, b"\x00\x00" + inf + f64.pack(0.0)),
+        raw_bin1(sp, 29, b"\x00\x01" + pos + nan),
+        raw_bin1(sp, 30, b"\x00\x00" + pos + f64.pack(0.0) + b"\x00"),  # one byte too many
+        raw_bin1(sp, 31, b"\x00\x00" + pos + f64.pack(0.0)[:-1]),  # one too few
+        raw_bin1(sp, 32, b""),
+        raw_bin1(sv, 33, b"\x03\x06" + f64.pack(-1.0)),
+        raw_bin1(sv, 34, b"\x03\x01" + f64.pack(-1.0)),  # vel_max isn't a SET_VELOCITY flag
+        raw_bin1(sv, 35, b"\x03\x00" + nan),
+        raw_bin1(sv, 36, b"\x03\x00" + f64.pack(-1.0) + b"\x00"),
+        raw_bin1(sv, 37, b"\x03\x00" + f64.pack(-1.0)[:4]),
+        raw_bin1(st, 38, b"\x00\x00\x00"),
+        raw_bin1(st, 39, b"\x01\x00\x02"),
+        raw_bin1(st, 40, b"\x00\x05\x00"),  # ch bytes without the flag
+        raw_bin1(st, 41, b"\x00\x00\x03"),  # no stop mode 3
+        raw_bin1(st, 42, b"\x02\x00\x00"),
+        raw_bin1(st, 43, b"\x00\x00"),
+        raw_bin1(st, 44, b"\x00\x00\x00\x00"),
+        raw_bin1(ids["HEARTBEAT"], 45, b""),
+        raw_bin1(ids["HEARTBEAT"], 46, b"\x00"),
+        raw_bin1(ids["HEARTBEAT"], 47, b"{}"),
+        # JSON bodies.
+        raw_bin1(ids["GET_STATUS"], 50, b"{}"),
+        raw_bin1(ids["GET_STATUS"], 51, b""),
+        raw_bin1(ids["GET_STATUS"], 52, b"[]"),
+        raw_bin1(ids["GET_STATUS"], 53, b"null"),
+        raw_bin1(ids["GET_STATUS"], 54, b'{"x":1}'),
+        raw_bin1(ids["GET_STATUS"], 55, b'{"v":0}'),
+        raw_bin1(ids["GET_STATUS"], 56, b'{"s":56}'),
+        raw_bin1(ids["GET_STATUS"], 57, b'{"t":"GET_STATUS"}'),
+        raw_bin1(ids["GET_STATUS"], 58, b"{"),
+        raw_bin1(ids["GET_STATUS"], 59, b"{} "),
+        raw_bin1(ids["GET_STATUS"], 60, b" {}"),
+        raw_bin1(ids["ENABLE"], 61, b'{"ch":1}'),
+        raw_bin1(ids["ENABLE"], 62, b'{"ch":1,"ch":2}'),
+        raw_bin1(ids["ENABLE"], 63, b'{"ch":"1"}'),
+        raw_bin1(ids["ENABLE"], 64, b'{"ch":256}'),
+        raw_bin1(ids["ENABLE"], 65, b'{"ch":1.0}'),
+        raw_bin1(ids["HELLO"], 66, b'{"host":"caf\xc3\xa9","protocols":[0]}'),
+        raw_bin1(ids["HELLO"], 67, b'{"host":"caf\\u00e9","protocols":[0]}'),
+        raw_bin1(ids["HELLO"], 68, b'{"host":"x","protocols":[]}'),
+        raw_bin1(ids["SET_TELEMETRY"], 69, b'{"rate_hz":100,"fields":["pos","vel","err"]}'),
+        raw_bin1(ids["SET_TELEMETRY"], 70, b"{}"),
+        raw_bin1(ids["SET_TELEMETRY"], 71, b'{"rate_hz":NaN,"fields":["pos"]}'),
+        raw_bin1(ids["SET_ZERO"], 72, b'{"ch":0,"pos":1e999}'),
+        raw_bin1(ids["SET_ENCODING"], 73, b'{"encoding":"bin1"}'),
+        raw_bin1(ids["SET_ENCODING"], 74, b'{"encoding":""}'),
+        raw_bin1(ids["SET_ENCODING"], 75, b"{}"),
+        raw_bin1(ids["SET_ENCODING"], 76, b'{"encoding":1}'),
+        raw_bin1(ids["CLEAR_FAULT"], 77, b'{"ch":0}\x00'),
+        # Versions and types.
+        raw_bin1(ids["GET_STATUS"], 80, b"{}", ver=0),
+        raw_bin1(ids["GET_STATUS"], 81, b"{}", ver=2),
+        raw_bin1(ids["GET_STATUS"], 82, b"{}", ver=255),
+        raw_bin1(ids["STOP"], 83, b"\x00\x00\x00", ver=2),
+        raw_bin1(0x00, 84, b"{}"),
+        raw_bin1(0x11, 85, b"{}"),
+        raw_bin1(0x7F, 86, b"{}"),
+        raw_bin1(0x80, 87, b"{}"),
+        raw_bin1(0xFF, 88, b"{}"),
+        bin1.encode(m.Ack(s=89, re=1)),  # device messages aren't accepted from a host
+        bin1.encode(m.Telemetry(s=90, t_us=5, d=[[1.0, 2.0]])),
+        bin1.encode(
+            m.HelloAck(
+                s=91,
+                re=1,
+                device="d",
+                board="b",
+                fw="1",
+                protocol=0,
+                uid="u",
+                channels=1,
+                encodings=["json0", "bin1"],
+            )
+        ),
+        # Lengths around the header and the 512-byte limit.
+        cobs.encode(b"") + b"\x00",
+        b"\x00",
+        b"\x00\x00\x00",
+        cobs.encode(b"\x01") + b"\x00",
+        cobs.encode(b"\x01\x0b\x00\x00") + b"\x00",  # header, no CRC
+        cobs.encode(b"\x01\x0b\x00") + b"\x00",
+        raw_bin1(ids["HELLO"], 92, hello_body(512 - 6)),  # 512 bytes: the most there is
+        raw_bin1(ids["HELLO"], 93, hello_body(512 - 6 + 1)),  # 513
+        raw_bin1(ids["HELLO"], 94, hello_body(512 - 6 + 2)),
+        raw_bin1(ids["HELLO"], 95, hello_body(512 - 6 - 1)),
+        # COBS that can't be: a code that runs past the end.
+        b"\x05\x01\x02\x00",
+        b"\xff\x01\x00",
+        b"\x02\x01\x05\x00",
+        b"not a protocol frame\x00",
+        # Runaway: no 0x00 for longer than a frame can be, then a good frame.
+        b"\x07" * 515 + b"\x00",
+        b"\x07" * 516 + b"\x00",
+        b"\x07" * 517 + b"\x00",
+        b"\x07" * 3000 + b"\x00" + bin1.encode(m.Heartbeat(s=96)),
+        b"\x07" * 600 + bin1.encode(m.Heartbeat(s=97)),  # glued to junk: lost, then resync
+        # A v0 line on a bin1 link is junk until the next 0x00.
+        encode(m.GetStatus(s=98)) + bin1.encode(m.GetStatus(s=99)),
+        encode(m.GetStatus(s=100)) + b"\x00" + bin1.encode(m.GetStatus(s=101)),
+    ]
+    return frames
+
+
+def hello_body(n: int) -> bytes:
+    """A HELLO JSON object of exactly ``n`` bytes."""
+    head, tail = b'{"protocols":[0],"host":"', b'"}'
+    return head + b"x" * (n - len(head) - len(tail)) + tail
+
+
+def bin1_bit_flips(rng: random.Random, sources: list[m.Message], count: int) -> list[bytes]:
+    """Flips in the frame before COBS (the CRC's job) and after it (COBS and the CRC)."""
+    out = []
+    for i in range(count):
+        raw = bytearray(bin1.frame_of(rng.choice(sources)))
+        if i % 2 == 0:
+            for _ in range(1 if rng.random() < 0.8 else 2):
+                raw[rng.randrange(len(raw))] ^= 1 << rng.randrange(8)
+            out.append(cobs.encode(bytes(raw)) + b"\x00")
+        else:
+            block = bytearray(cobs.encode(bytes(raw)))
+            block[rng.randrange(len(block))] ^= 1 << rng.randrange(8)
+            out.append(bytes(block) + b"\x00")
+    return out
+
+
+def bin1_truncations(rng: random.Random, sources: list[m.Message], count: int) -> list[bytes]:
+    out = []
+    for _ in range(count):
+        block = cobs.encode(bin1.frame_of(rng.choice(sources)))
+        out.append(block[: rng.randrange(1, len(block))] + b"\x00")
+    return out
+
+
+def bin1_decode_vectors(
+    v0: list[DecodeVector],
+) -> tuple[list[DecodeVector], dict[str, int], int, int]:
+    """(vectors, stream counters, accepted, twins): the twins come first."""
+    rng = random.Random(20261208)
+    vectors: list[DecodeVector] = []
+    pairs = host_messages_from_v0(v0)
+    twins = [msg for msg, _ in pairs]
+    frames = [bin1.encode(msg) for msg in twins]
+    sources = twins + [HOST_FACTORIES[t](rng, a_seq(rng)) for t in sorted(HOST_FACTORIES)]
+    frames += bin1_rule_frames()
+    frames += bin1_bit_flips(rng, sources, 600)
+    frames += bin1_truncations(rng, sources, 200)
+    for _ in range(100):
+        frames.append(rng.randbytes(rng.randrange(1, 80)) + b"\x00")
+    stream = bin1.Bin1Decoder("host")
+    for data in frames:
+        events = [summarize(e) for e in decode_bytewise_bin1(data)]
+        whole = [summarize(e) for e in bin1.Bin1Decoder("host").feed(data)]
+        for i in range(len(data)):
+            stream.feed(data[i : i + 1])
+        vectors.append(DecodeVector(data, "\n".join(events), events != whole))
+    # Every twin decodes to the v0 vector's summary: the same message, either encoding.
+    for vector, (_, expected) in zip(vectors, pairs, strict=False):
+        assert vector.expected == expected, (vector, expected)
+    accepted = sum(v.expected.startswith("msg ") for v in vectors)
+    return vectors, dict(stream.stats), accepted, len(twins)
+
+
+def python_frames(message: m.Message, seq: int) -> bytes:
+    """What the Python bin1 encoder sends for ``message`` when its counter is at ``seq``.
+    CAPABILITIES is split as in v0 (ADR-0009), one frame per part."""
+    try:
+        if isinstance(message, m.Capabilities):
+            parts = split_capabilities(message, SequenceCounter(seq))
+            return b"".join(bin1.encode(p) for p in parts)
+        return bin1.encode(message.model_copy(update={"s": seq}))
+    except (FrameTooLong, ValueError):
+        return b""  # too long, not finite or beyond float32: nothing is sent
+
+
+def bin1_bytes_for(vector: EncodeVector) -> bytes:
+    """The bin1 twin of a v0 encode vector: the same message, as Python's bin1 frames."""
+    assert vector.message is not None
+    return python_frames(vector.message, vector.seq)
+
+
+def setencoding_lines() -> list[tuple[bytes, str]]:
+    """v0 lines with SET_ENCODING, and the v0 decoder's events (for P6-T13)."""
+    rng = random.Random(13)
+    lines = [
+        encode(m.SetEncoding(s=s, encoding=e))
+        for s, e in [(0, "bin1"), (7, "bin1"), (65535, "bin1"), (8, "json0"), (9, "bin2")]
+    ]
+    lines += [encode(FIRMWARE_LATER["SET_ENCODING"](rng, a_seq(rng))) for _ in range(10)]
+    lines += [
+        raw_frame(b'{"v":0,"s":10,"t":"SET_ENCODING"}'),
+        raw_frame(b'{"v":0,"s":11,"t":"SET_ENCODING","encoding":""}'),
+        raw_frame(b'{"v":0,"s":12,"t":"SET_ENCODING","encoding":1}'),
+        raw_frame(b'{"v":0,"s":13,"t":"SET_ENCODING","encoding":"bin1","x":1}'),
+        raw_frame(b'{"v":0,"s":14,"t":"SET_ENCODING","encoding":["bin1"]}'),
+    ]
+    out = []
+    for line in lines:
+        events = [summarize(e) for e in decode_bytewise(line)]
+        out.append((line, "\n".join(events)))
+    return out
+
+
+def render_bin1() -> str:
+    v0_decode, _, _ = decode_vectors()
+    decode, stats, accepted, twins = bin1_decode_vectors(v0_decode)
+    encode_v0 = encode_vectors()
+    cobs_ = cobs_vectors()
+    setenc = setencoding_lines()
+    out: list[str] = []
+    w = out.append
+    w("// Generated by tools/make_protocol_vectors.py from the Python protocol codec.")
+    w("// Do not edit. Regenerate with: python tools/make_protocol_vectors.py")
+    w("// Binary protocol v1 (bin1): ADR-0020, docs/DEVICE_PROTOCOL.md §8.")
+    w("#pragma once")
+    w("")
+    w("#include <math.h>")
+    w("#include <stddef.h>")
+    w("#include <stdint.h>")
+    w("")
+    w('#include "protocol/protocol.h"')
+    w("")
+    w("namespace vectors_bin1 {")
+    w("using namespace robosim::protocol;")
+    w("")
+    w("// ---- Type ids and layout constants (DEVICE_PROTOCOL.md §8) ------------------")
+    w(f"constexpr uint8_t kVersion = {bin1.VERSION};")
+    w(f"constexpr size_t kMaxFrame = {bin1.MAX_FRAME};  // before COBS: header, payload, CRC")
+    w(f"constexpr size_t kMaxBlock = {bin1.MAX_BLOCK};  // after COBS, without the 0x00")
+    w("struct TypeId {")
+    w("  const char* name;")
+    w("  uint8_t id;")
+    w("  bool fast;  // a fixed layout; else the v0 JSON object without v, s and t")
+    w("};")
+    w("static const TypeId kTypeIds[] = {")
+    for name, tid in bin1.TYPE_IDS.items():
+        w(f'    {{"{name}", 0x{tid:02X}, {str(name in bin1.FAST_TYPES).lower()}}},')
+    w("};")
+    w(f"constexpr size_t kTypeIdCount = {len(bin1.TYPE_IDS)};")
+    w("// Drop reasons, in this order: " + ", ".join(BIN1_REASONS))
+    w(f"constexpr size_t kBin1DropReasonCount = {len(BIN1_REASONS)};")
+    w("")
+    w("// ---- COBS ------------------------------------------------------------------")
+    w("struct CobsVector {")
+    w("  const char* data;")
+    w("  size_t length;")
+    w("  const char* encoded;  // without the 0x00 delimiter")
+    w("  size_t encoded_length;")
+    w("};")
+    w("")
+    w("static const CobsVector kCobs[] = {")
+    for data, enc in cobs_:
+        w(f"    {{{cpp_string(data)}, {len(data)}, {cpp_string(enc)}, {len(enc)}}},")
+    w("};")
+    w(f"constexpr size_t kCobsCount = {len(cobs_)};")
+    w("")
+    w("// ---- Decode: frames fed one byte at a time, and the Python decoder's events ---")
+    w("// The summaries are written as for v0 (test_protocol/summary.cpp); drop reasons")
+    w("// are the bin1 ones. The first kTwinCount vectors are the twins of the v0")
+    w("// decode vectors that are one valid message: the same message, the same summary.")
+    w("struct DecodeVector {")
+    w("  const char* data;")
+    w("  size_t length;")
+    w("  const char* expected;  // one summary line per event, joined by '\\n'")
+    w("  bool chunk_dependent;  // Python decides otherwise when fed the whole frame")
+    w("};")
+    w("")
+    w("static const DecodeVector kDecode[] = {")
+    for v in decode:
+        exp = cpp_string(v.expected.encode())
+        w(f"    {{{cpp_string(v.data)}, {len(v.data)}, {exp}, {str(v.chunk_dependent).lower()}}},")
+    w("};")
+    w(f"constexpr size_t kDecodeCount = {len(decode)};")
+    w(f"constexpr size_t kTwinCount = {twins};")
+    w(f"constexpr size_t kDecodeAccepted = {accepted};")
+    w("")
+    w("// The Python decoder's counters after all of kDecode, as one stream.")
+    w(f"constexpr uint32_t kStreamReceived = {stats.get('received', 0)};")
+    counts = ", ".join(str(stats.get(r, 0)) for r in BIN1_REASONS)
+    w(f"constexpr uint32_t kStreamDropped[kBin1DropReasonCount] = {{{counts}}};")
+    w("")
+    w("// ---- Encode: the twin of every v0 encode vector ------------------------------")
+    w("// The same C++ as in protocol_vectors.h, with the encoder a template parameter")
+    w("// (constructed with the first sequence number), and the frames Python writes.")
+    for i, v in enumerate(encode_v0):
+        w(f"// {v.label}")
+        w("template <typename Encoder, typename EncodeOut>")
+        w(f"void encode{i}(EncodeOut& out) {{")
+        w(v.code.replace("  Json0Encoder e(", "  Encoder e(", 1))
+        w("}")
+    w("")
+    w("template <typename Encoder, typename EncodeOut>")
+    w("struct EncodeVector {")
+    w("  void (*run)(EncodeOut&);")
+    w("  const char* expected;  // every frame, its 0x00 included; empty when nothing is sent")
+    w("  size_t length;")
+    w("};")
+    w("")
+    w("template <typename Encoder, typename EncodeOut>")
+    w("const EncodeVector<Encoder, EncodeOut>* encodeVectors() {")
+    w("  static const EncodeVector<Encoder, EncodeOut> table[] = {")
+    for i, v in enumerate(encode_v0):
+        expected = bin1_bytes_for(v)
+        w(f"      {{encode{i}<Encoder, EncodeOut>, {cpp_string(expected)}, {len(expected)}}},")
+    w("  };")
+    w("  return table;")
+    w("}")
+    w(f"constexpr size_t kEncodeCount = {len(encode_v0)};")
+    w("")
+    w("// ---- SET_ENCODING in v0 (the switch itself), and the v0 decoder's events ------")
+    w("struct LineVector {")
+    w("  const char* data;")
+    w("  size_t length;")
+    w("  const char* expected;")
+    w("};")
+    w("")
+    w("static const LineVector kSetEncodingLines[] = {")
+    for line, expected in setenc:
+        w(f"    {{{cpp_string(line)}, {len(line)}, {cpp_string(expected.encode())}}},")
+    w("};")
+    w(f"constexpr size_t kSetEncodingCount = {len(setenc)};")
+    w("")
+    w("}  // namespace vectors_bin1")
+    return "\n".join(out) + "\n"
+
+
+def verify_bin1(path: Path) -> int:
+    """Check frames written by the firmware's bin1 encoder: Python decodes them unchanged."""
+    data = path.read_bytes()
+    frames = [block + b"\x00" for block in data.split(b"\x00") if block]
+    decoder = bin1.Bin1Decoder("device")
+    bad = 0
+    types: Counter[str] = Counter()
+    for data_ in frames:
+        events = decoder.feed(data_)
+        if len(events) != 1 or not isinstance(events[0], Received):
+            print(f"not decoded: {data_!r} -> {events}", file=sys.stderr)
+            bad += 1
+            continue
+        types[events[0].message.t] += 1  # type: ignore[attr-defined]
+        if bin1.encode(events[0].message) != data_:
+            print(f"changed: {data_!r} -> {bin1.encode(events[0].message)!r}", file=sys.stderr)
+            bad += 1
+    print(f"{len(frames) - bad} of {len(frames)} firmware frames decode unchanged: {dict(types)}")
+    return 1 if bad or not frames else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--check", action="store_true", help="fail if the header is stale")
+    parser.add_argument("--check", action="store_true", help="fail if a header is stale")
     parser.add_argument("--verify", type=Path, metavar="FILE", help="check firmware lines")
+    parser.add_argument(
+        "--verify-bin1", type=Path, metavar="FILE", help="check firmware bin1 frames"
+    )
     args = parser.parse_args()
     if args.verify:
         return verify(args.verify)
-    text = render()
+    if args.verify_bin1:
+        return verify_bin1(args.verify_bin1)
+    outputs = [(OUT, render()), (OUT_BIN1, render_bin1())]
     if args.check:
-        if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
-            print(f"{OUT.relative_to(ROOT)} is stale: run tools/make_protocol_vectors.py")
-            return 1
-        print(f"{OUT.relative_to(ROOT)} is up to date")
-        return 0
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(text, encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)}")
+        stale = [
+            out
+            for out, text in outputs
+            if not out.exists() or out.read_text(encoding="utf-8") != text
+        ]
+        for out in stale:
+            print(f"{out.relative_to(ROOT)} is stale: run tools/make_protocol_vectors.py")
+        for out, _ in outputs:
+            if out not in stale:
+                print(f"{out.relative_to(ROOT)} is up to date")
+        return 1 if stale else 0
+    for out, text in outputs:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        print(f"wrote {out.relative_to(ROOT)}")
     return 0
 
 

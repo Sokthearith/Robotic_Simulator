@@ -9,7 +9,9 @@ every check, at both levels, runs against a device program:
 
 each over a pseudo-terminal and over TCP (``[pty]`` and ``[tcp]`` in the test
 ids), through the same ``run_check`` the tool uses: a fresh program per
-check, its stdin test hooks, motion allowed.
+check, its stdin test hooks, motion allowed. And each in both encodings
+(``[json0]``, ``[bin1]``, ADR-0020) when the program lists ``bin1``; for a
+v0-only program the ``[bin1]`` runs are skipped.
 
 The tests below the checks are about the *programs*, not about any device:
 their exact identity, the wording of their stdin hooks, their command line,
@@ -17,7 +19,9 @@ and the device manager connecting to them as the UI does.
 
 Use: subclass ``DeviceConformance`` in a ``test_*.py`` file and give it the
 fixtures ``device_command`` (the program's argv, without options) and
-``identity`` (what its ``HELLO_ACK`` says). Pseudo-terminals need Linux or macOS.
+``identity`` (what its ``HELLO_ACK`` says); override ``encodings`` (its
+``HELLO_ACK`` list, ``["json0"]`` by default) when it speaks ``bin1``.
+Pseudo-terminals need Linux or macOS.
 """
 
 from __future__ import annotations
@@ -57,6 +61,17 @@ class DeviceConformance:
         return request.param
 
     @pytest.fixture
+    def encodings(self) -> list[str]:
+        """What the program lists in ``HELLO_ACK``: v0 only, unless a subclass says more."""
+        return ["json0"]
+
+    @pytest.fixture(params=["json0", "bin1"])
+    def encoding(self, request: pytest.FixtureRequest, encodings: list[str]) -> str:
+        if request.param not in encodings:
+            pytest.skip(f"this program doesn't speak {request.param}")
+        return request.param
+
+    @pytest.fixture
     def target(self, device_command: list[str], link_kind: str) -> SpawnTarget:
         return SpawnTarget(device_command, link_kind, channels=2, watchdog_ms=WATCHDOG_MS)
 
@@ -84,22 +99,23 @@ class DeviceConformance:
     # ----------------------------------------------------------------------
     # The checks of robotic_simulator.conformance, every one, both levels
     @pytest.mark.parametrize("check", CHECKS, ids=lambda c: c.id)
-    async def test_check(self, check: Check, target: SpawnTarget) -> None:
-        result = await run_check(check, target, allow_motion=True)
+    async def test_check(self, check: Check, target: SpawnTarget, encoding: str) -> None:
+        result = await run_check(check, target, allow_motion=True, encoding=encoding)
         assert result.result == "pass", f"{check.id}: {check.title}\n{result.message}"
 
     # ----------------------------------------------------------------------
     # The programs
     async def test_identity_and_capabilities(
-        self, device: DeviceProcess, identity: dict[str, str]
+        self, device: DeviceProcess, identity: dict[str, str], encodings: list[str]
     ) -> None:
         client = DeviceClient(await device.open())
         try:
             info = await client.connect()
+            assert client.encoding == ("bin1" if "bin1" in encodings else "json0")
         finally:
             await client.close()
         hello, caps = info.hello, info.capabilities
-        assert (hello.protocol, hello.channels, hello.encodings) == (0, 2, ["json0"])
+        assert (hello.protocol, hello.channels, hello.encodings) == (0, 2, encodings)
         assert {k: getattr(hello, k) for k in identity} == identity
         assert hello.fw and hello.uid
         assert (caps.watchdog_ms, caps.max_telemetry_hz, caps.features) == (250, 500, ["set_zero"])

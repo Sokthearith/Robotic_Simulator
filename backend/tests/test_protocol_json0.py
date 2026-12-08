@@ -104,6 +104,7 @@ FACTORIES: dict[str, Callable[[random.Random, int], Message]] = {
         ch=_ch(r),
         gains={k: abs(_f(r)) for k in r.sample(["kp", "ki", "kd", "i_max"], r.randint(1, 4))},
     ),
+    "SET_ENCODING": lambda r, s: m.SetEncoding(s=s, encoding=r.choice(["bin1", "json0"])),
     "HELLO_ACK": lambda r, s: m.HelloAck(
         s=s,
         re=_seq(r),
