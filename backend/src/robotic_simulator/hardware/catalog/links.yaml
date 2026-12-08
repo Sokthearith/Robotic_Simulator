@@ -1,0 +1,10 @@
+# How the computer reaches a board (the profile's devices[].board.link).
+links:
+  - id: usb
+    title: USB cable
+    notes: The protocol over the board's USB serial port, 921600 baud by default.
+  - id: wifi
+    title: Wi-Fi
+    notes: >-
+      The board joins your network and listens on TCP port 5757; the USB serial
+      port shows its address. Anyone on the network can connect: use one you trust.
