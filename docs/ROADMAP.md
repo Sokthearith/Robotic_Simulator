@@ -108,7 +108,7 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 | More robots: `dh_6dof`, `cartesian_gantry`, `dclab_arm` | ✅ P6-T11; 🟡 `dclab_arm` on the real arm: HT-21 |
 | Binary protocol v1 (`bin1`): COBS frames, fixed structs for the fast messages, v0 fallback ([ADR-0020](adr/0020-binary-protocol-v1.md)) | 🟡 host side (P6-T12) and firmware (P6-T13), tested on the PC: 22.2 % of a 921,600 baud link for 2 channels × 3 fields at 500 Hz (v0: 73 %); not flashed yet, bench test HT-22 pending |
 
-## Phase 7: Parity with the owner's v7.4 prototype · 📋 planned ([detailed plan](PLAN-phase-7.md))
+## Phase 7: Parity with the owner's v7.4 prototype · 🟡 in progress ([detailed plan](PLAN-phase-7.md))
 
 Brings the owner's v7.4 prototype (`legacy/v7.4/`, reference only) into our
 architecture: math in Python, loops on the device, settings in the profile.

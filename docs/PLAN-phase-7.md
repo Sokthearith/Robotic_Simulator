@@ -1,6 +1,10 @@
 # 🧩 Phase 7: Parity with the owner's v7.4 prototype, the detailed plan
 
-> **Status: 🟡 in progress** (the owner said go on 2026-12-08). The hardware parts end in the owner's bench
+> **Status: 🟡 in progress** (the owner said go on 2026-12-08).
+> **Scope (owner, 2026-12-08):** copy **everything** v7.4 does, improved
+> where our architecture allows. The owner plans a **new UI after Phase 7**,
+> so the UI built here is functional, accessible and consistent with the
+> current style, without extra visual polish. The hardware parts end in the owner's bench
 > tests [HT-30…HT-39](#hardware-tests-owner-only). All work happens directly
 > on `main` in the main checkout, each builder in its own files; the
 > coordinator commits after the tests pass ([Task board](#task-board)).
