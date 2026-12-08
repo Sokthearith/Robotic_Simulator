@@ -60,11 +60,12 @@ constexpr size_t kMaxJoints = robosim::config::kMaxChannels;
 constexpr size_t kJointBytes = ROBOSIM_EASY_JOINT_BYTES;
 constexpr size_t kMaxCanBuses = ROBOSIM_EASY_MAX_CAN_BUSES;
 /// Bytes reserved per CAN bus. The PC build's SimCanBus keeps a frame log
-/// (~400 KB); a board's bus driver is small.
+/// (~400 KB); a board's bus driver is small: Mcp2515CanBus, the larger, is
+/// mostly its 32-frame transmit queue (CanTxFifo).
 #if ROBOSIM_EASY_PLATFORM == ROBOSIM_EASY_PLATFORM_NATIVE
 constexpr size_t kCanBusBytes = sizeof(SimCanBus) + 64;
 #else
-constexpr size_t kCanBusBytes = 512;
+constexpr size_t kCanBusBytes = 1024;
 #endif
 static_assert(kMaxCanBuses >= 1 && kMaxCanBuses <= 4, "ROBOSIM_EASY_MAX_CAN_BUSES must be 1 to 4");
 }  // namespace sizes

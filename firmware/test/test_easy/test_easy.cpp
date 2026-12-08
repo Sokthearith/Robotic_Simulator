@@ -462,6 +462,12 @@ void test_add_joint_refusals() {
   TEST_ASSERT_FALSE(r7.addJoint("a", easy::ODrive(easy::CanBus::mcp2515(-1), 2)));
   TEST_ASSERT_EQUAL_STRING("joint \"a\": CanBus: a pin, the bit rate or the crystal is missing",
                            r7.error());
+
+  static easy::Robot r8;
+  const easy::CanBus can = easy::CanBus::twai(5, 4);
+  TEST_ASSERT_FALSE(r8.addJoint("a", easy::ODrive(can, 2).currentLimit(0.0f)));
+  TEST_ASSERT_EQUAL_STRING("joint \"a\": ODrive: currentLimit() must be a current above 0 A",
+                           r8.error());
 }
 
 /// begin() before addJoint() works too (DCLabRobot's order): nothing runs

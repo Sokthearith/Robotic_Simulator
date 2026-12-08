@@ -37,6 +37,17 @@ const char* const kNoODrive =
     "ODrive needs the ODrive channel driver (odrive/ODriveChannel.h), not in this library";
 #endif
 
+#if ROBOSIM_EASY_ODRIVE
+/// The channel's settings from the sketch. The gains stay the 0.5.x defaults
+/// with gains_known false: the board doesn't know the drive's own (odrivetool),
+/// so a SET_GAINS must name every value its frame carries (ADR-0014).
+ODriveChannel::Config odriveConfig(const ODrive& d) {
+  ODriveChannel::Config c;
+  c.current_limit = d.current_limit;
+  return c;
+}
+#endif
+
 #if ROBOSIM_EASY_PLATFORM == ROBOSIM_EASY_PLATFORM_NATIVE
 
 /// The PC build: every CAN bus is a SimCanBus, whatever its pins.
@@ -59,9 +70,9 @@ static_assert(sizeof(SimBusParts) <= sizes::kCanBusBytes, "kCanBusBytes too smal
 /// same gains as the drive.
 class SimODriveParts : public JointParts {
  public:
-  SimODriveParts(SimBusParts& bus, uint8_t node)
-      : sim_(bus.sim(), node, driveConfig(), drivePlant()),
-        channel_(bus.bus(), node, channelConfig()) {}
+  SimODriveParts(SimBusParts& bus, const ODrive& d)
+      : sim_(bus.sim(), d.node_id, driveConfig(), drivePlant()),
+        channel_(bus.bus(), d.node_id, channelConfig(d)) {}
   IChannel& channel() override { return channel_; }
   ChannelInfo info() override { return channel_.channelInfo(); }
 
@@ -76,12 +87,13 @@ class SimODriveParts : public JointParts {
     p.friction = 2e-4f;
     return p;
   }
-  static ODriveChannel::Config channelConfig() {
+  static ODriveChannel::Config channelConfig(const ODrive& d) {
     const SimODrive::Config drive = driveConfig();
-    ODriveChannel::Config c;
+    ODriveChannel::Config c = odriveConfig(d);
     c.pos_gain = drive.pos_gain;
     c.vel_gain = drive.vel_gain;
     c.vel_integrator_gain = drive.vel_integrator_gain;
+    c.gains_known = true;  // the simulated drive starts with exactly these
     return c;
   }
 
@@ -119,7 +131,7 @@ static_assert(sizeof(Mcp2515Parts) <= sizes::kCanBusBytes, "kCanBusBytes too sma
 
 class ODriveParts : public JointParts {
  public:
-  ODriveParts(ICanBus& bus, uint8_t node) : channel_(bus, node) {}
+  ODriveParts(ICanBus& bus, const ODrive& d) : channel_(bus, d.node_id, odriveConfig(d)) {}
   IChannel& channel() override { return channel_; }
   ChannelInfo info() override { return channel_.channelInfo(); }
 
@@ -173,10 +185,14 @@ JointParts* buildODrive(void* mem, CanBusParts& bus, const ODrive& driver, const
     *error = "ODrive: the CAN node id must be 0 to 63";
     return nullptr;
   }
+  if (!(driver.current_limit > 0.0f) || driver.current_limit > 1000.0f) {
+    *error = "ODrive: currentLimit() must be a current above 0 A";
+    return nullptr;
+  }
 #if ROBOSIM_EASY_ODRIVE && ROBOSIM_EASY_PLATFORM == ROBOSIM_EASY_PLATFORM_NATIVE
-  return new (mem) SimODriveParts(static_cast<SimBusParts&>(bus), driver.node_id);
+  return new (mem) SimODriveParts(static_cast<SimBusParts&>(bus), driver);
 #elif ROBOSIM_EASY_ODRIVE
-  return new (mem) ODriveParts(bus.bus(), driver.node_id);
+  return new (mem) ODriveParts(bus.bus(), driver);
 #else
   (void)mem;
   (void)bus;

@@ -153,8 +153,20 @@ void setup() {
   SN65HVD230.
 - The ODrive (firmware 0.5.x) runs the motor's loop; the board keeps the
   limits, the watchdog, the faults and STOP ([ADR-0014](adr/0014-odrive-can-channel.md)).
-  Set the ODrive's node id, bit rate and its own current / velocity /
-  trajectory limits with odrivetool, no looser than the robot file's.
+- **Set up the ODrive with odrivetool first**, as in
+  [the ESP32 + ODrive board page](boards/esp32-can-odrive.md#set-up-the-odrive-odrivetool):
+  the node id, the bit rate, and two **required** safety settings: the
+  ODrive's own watchdog (it stops the motor if the ESP32 dies mid-move) and
+  `startup_closed_loop_control` off (after a power cut the motor comes back
+  off).
+- `.currentLimit(amps)`: at every Enable the board sets the ODrive's current
+  limit to this, **10 A** unless you say otherwise. It replaces the limit
+  set in odrivetool, so give your motor's, or lower:
+  `ODrive(can, 2).currentLimit(4.0)`. The speed limit comes from the robot
+  file (× 1.25).
+- Gains: the board doesn't know the gains set in odrivetool, so the app's
+  PID panel must send `vel_gain` and `vel_integrator_gain` together the first
+  time (the board refuses one alone).
 - Several ODrives on one bus share the same `can`. One bus per board.
 
 ---

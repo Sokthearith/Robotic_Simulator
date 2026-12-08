@@ -176,11 +176,23 @@ struct CanBus {
 /// a CAN bus, with its CAN node id (odrv0.axis0.config.can_node_id).
 /// The ODrive runs the motor's loop; the board keeps the limits, the
 /// watchdog, the faults and STOP (ADR-0014).
+///
+/// At every ENABLE the board sets the ODrive's current limit (Set_Limits) to
+/// currentLimit(), 10 A unless the sketch says otherwise: it replaces the
+/// drive's motor.config.current_lim, so set it no higher than the motor takes.
 struct ODrive {
   CanBus bus;
   uint8_t node_id;
+  float current_limit = 10.0f;  ///< A
 
   constexpr ODrive(const CanBus& can, uint8_t node) : bus(can), node_id(node) {}
+
+  /// The ODrive's current limit while enabled (A): your motor's, or lower.
+  constexpr ODrive currentLimit(float amps) const {
+    ODrive d = *this;
+    d.current_limit = amps;
+    return d;
+  }
 };
 
 }  // namespace easy
