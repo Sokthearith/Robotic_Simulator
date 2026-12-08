@@ -78,7 +78,9 @@ def step_metrics(
     - **overshoot**: how far its highest point goes past 1, in % (0 if it
       doesn't); **peak time**: when, from ``start``, or None without overshoot.
     - **settling time**: from ``start`` until it enters the band ``1 ± band``
-      for good; None if it is outside the band at the last sample.
+      for good; None if it is outside the band at the end, or came back
+      into it only within the last ``FINAL_FRACTION`` of the samples (too
+      little data to say it stays: an oscillation that just passes through).
     - **steady-state error**: ``target`` minus the final value (the mean of
       the last ``FINAL_FRACTION`` of the samples), in the signal's units.
 
@@ -113,10 +115,13 @@ def step_metrics(
     overshoot = max(0.0, float(x[k_peak]) - 1.0) * 100.0
     peak = float(ts[k_peak]) if overshoot > 0.0 else None
 
+    tail = yy[after]
+    n_final = max(1, int(round(len(tail) * FINAL_FRACTION)))
+
     outside = np.nonzero(np.abs(x - 1.0) > band)[0]
     if not len(outside):
         settling: float | None = 0.0
-    elif outside[-1] == len(x) - 1:
+    elif outside[-1] >= len(x) - 1 - n_final:
         settling = None
     else:
         # It leaves the band for the last time between samples k and k + 1:
@@ -126,8 +131,6 @@ def step_metrics(
         x0, x1 = x[k], x[k + 1]
         settling = float(ts[k] + (edge - x0) / (x1 - x0) * (ts[k + 1] - ts[k]))
 
-    tail = yy[after]
-    n_final = max(1, int(round(len(tail) * FINAL_FRACTION)))
     final = float(np.mean(tail[-n_final:]))
 
     return StepMetrics(

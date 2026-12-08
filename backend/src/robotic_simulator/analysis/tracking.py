@@ -18,6 +18,9 @@ from robotic_simulator.analysis.types import TrackingError
 def tracking_error(t: object, setpoint: object, position: object) -> TrackingError:
     """``setpoint − position``: RMS, largest absolute and mean absolute value (SI).
 
+    Averaged over the samples, not weighted by time: right for telemetry at
+    a steady rate (``t`` is checked, not used).
+
     ``ValueError`` with a plain reason for arrays of different lengths, missing
     values, times that don't increase, or no samples.
     """

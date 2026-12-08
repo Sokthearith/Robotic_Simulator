@@ -91,6 +91,14 @@ def test_a_response_that_never_settles_reports_none() -> None:
     assert m.overshoot == pytest.approx(100.0, abs=0.1)
 
 
+def test_an_oscillation_that_ends_in_the_band_has_not_settled() -> None:
+    """Undamped, and the recording happens to end as it passes the target."""
+    t = np.arange(0.0, 4.8695, SAMPLE)
+    y = 1.0 - np.cos(WN * t)
+    assert abs(y[-1] - 1.0) < 0.02  # the last sample is in the band
+    assert step_metrics(t, y, 1.0, 0.0).settling_time is None
+
+
 def test_a_response_that_falls_short() -> None:
     """Never reaches 90 %: no rise time, no peak, no settling, and the error says how short."""
     t = np.arange(0.0, 2.0, SAMPLE)
