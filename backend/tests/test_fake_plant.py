@@ -209,7 +209,7 @@ async def test_set_gains_over_the_protocol_changes_the_next_steps_overshoot() ->
         await device.close()
 
 
-async def test_configure_joint_sets_the_gains_and_the_encoder_resolution() -> None:
+async def test_configure_joint_sets_the_gains_or_keeps_them() -> None:
     transport, device = await start_fake_device(channels=1, plant=True)
     client = DeviceClient(transport)
     try:
@@ -224,11 +224,13 @@ async def test_configure_joint_sets_the_gains_and_the_encoder_resolution() -> No
         )
         sim = device.channels[0].sim
         assert sim is not None
-        assert sim.pid.gains == {**DEFAULT_GAINS, "kp": 1.5, "ki": 0.5, "kd": 0.02}
+        # pid sets every gain; i_max omitted is no bound, as on the firmware.
+        assert sim.pid.gains == {"kp": 1.5, "ki": 0.5, "kd": 0.02, "i_max": math.inf}
         assert sim.params.counts_per_rev == 4096
-        # Configured again without pid or cpr: the defaults again.
+        await client.request(m.SetGains, ch=0, gains={"kd": 0.03})
+        # Configured again without pid or cpr: the gains stay, the encoder is the default.
         await client.request(m.ConfigureJoint, ch=0, motor={}, encoder={}, limits=STEP_LIMITS)
-        assert sim.pid.gains == DEFAULT_GAINS
+        assert sim.pid.gains == {"kp": 1.5, "ki": 0.5, "kd": 0.03, "i_max": math.inf}
         assert sim.params == MotorParams()
     finally:
         await client.close()

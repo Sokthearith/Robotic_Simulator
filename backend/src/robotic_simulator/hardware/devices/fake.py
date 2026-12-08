@@ -828,10 +828,14 @@ class FakeDevice:
                 if isinstance(cpr, int) and not isinstance(cpr, bool) and cpr > 0
                 else self.plant
             )
-            gains = dict(DEFAULT_GAINS)
+            # `pid` sets every gain (i_max omitted: no bound), as the firmware
+            # does; without `pid` the channel keeps the gains it has (§3).
             if msg.pid is not None:
-                gains.update(msg.pid.model_dump(exclude_none=True))
-            c.sim.pid = PidController(**gains)
+                p = msg.pid
+                i_max = math.inf if p.i_max is None else p.i_max
+                c.sim.pid = PidController(kp=p.kp, ki=p.ki, kd=p.kd, i_max=i_max)
+            else:
+                c.sim.pid.reset()
         return self._ack(msg)
 
     def _on_enable(self, msg: m.Enable) -> list[m.Message]:
