@@ -265,7 +265,16 @@ struct Mcp2515Like : ICanBus {
     pump();
     return sim.receive(f);
   }
-  /// As Mcp2515CanBus: the queue, then the frame in the buffer (a reset).
+  bool sendFirst(const CanFrame& f) override {
+    if (!fifo.pushFront(f)) {
+      ++refused;
+      return false;
+    }
+    sent.push_back(f);
+    pump();
+    return true;
+  }
+  /// As Mcp2515CanBus: the queue, then the frame in the buffer (TXREQ cleared).
   uint8_t dropPending(uint32_t mask, uint32_t match) override {
     return static_cast<uint8_t>(fifo.removeMatching(mask, match) + sim.dropPending(mask, match));
   }
@@ -1473,6 +1482,116 @@ void test_two_moving_axes_on_an_mcp2515_drain_the_queue() {
   TEST_ASSERT_FLOAT_WITHIN(0.3f, -6.0f, b->ch1.velocity());
 }
 
+// ---- round 3 (PR #94) ---------------------------------------------------------------
+
+void test_stop_disable_on_a_one_axis_mcp2515_is_idle_at_the_drive_by_the_next_tick() {
+  // The owner's bench: every frame is node 2's, so the one in TXB0 is
+  // aborted (a register write, no reset) and IDLE takes its place at once.
+  auto b = soloBench<Mcp2515Like>(mcp2515());
+  TEST_ASSERT_TRUE(b->ch.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  int worst_ms = -1;
+  for (int k = 0; k < 20; ++k) {
+    TEST_ASSERT_TRUE(b->ch.enable() == Result::Ok);
+    TEST_ASSERT_TRUE(b->ch.setVelocity(6.0) == Result::Ok);
+    for (int i = 0; i < 53 + k; ++i) b->tick();  // STOPs at different points of the stream
+    b->ch.stop(StopMode::Disable);
+    int ms = 0;
+    while (b->drive.state() != cs::AxisState::Idle && ms < 50) {
+      b->tick();
+      ++ms;
+    }
+    if (ms > worst_ms) worst_ms = ms;
+  }
+  char msg[100];
+  snprintf(msg, sizeof(msg), "one axis, 20 STOP disables: IDLE at the drive after at most %d tick(s)",
+           worst_ms);
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_TRUE(worst_ms <= 1);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);
+}
+
+void test_stop_disable_while_moving_on_an_mcp2515_is_idle_within_two_ticks() {
+  // With a second axis on the bus its frame may hold TXB0 (not aborted:
+  // it isn't ours): IDLE, first in the queue, follows it about 0.5 ms later,
+  // loaded at the next pump. The other axis loses nothing.
+  std::unique_ptr<TwoOnMcp> b(new TwoOnMcp());
+  TEST_ASSERT_TRUE(b->ch0.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch1.configure(fast(), nullptr, StopMode::Decel) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch0.enable() == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch1.enable() == Result::Ok);
+  for (int i = 0; i < 100; ++i) b->tick();
+  TEST_ASSERT_TRUE(b->ch0.setVelocity(6.0) == Result::Ok);
+  TEST_ASSERT_TRUE(b->ch1.setVelocity(-6.0) == Result::Ok);
+  int worst_ms = -1;
+  for (int k = 0; k < 20; ++k) {  // STOPs at different points of the stream
+    for (int i = 0; i < 37; ++i) b->tick();
+    b->ch0.stop(StopMode::Disable);
+    int ms = 0;
+    while (b->drive0.state() != cs::AxisState::Idle && ms < 50) {
+      b->tick();
+      ++ms;
+    }
+    if (ms > worst_ms) worst_ms = ms;
+    TEST_ASSERT_TRUE(b->ch0.fault() == Fault::None);
+    TEST_ASSERT_TRUE(b->ch0.enable() == Result::Ok);
+    TEST_ASSERT_TRUE(b->ch0.setVelocity(6.0) == Result::Ok);
+  }
+  char msg[120];
+  snprintf(msg, sizeof(msg), "20 STOP disables while moving: IDLE at the drive after at most %d tick(s)",
+           worst_ms);
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_TRUE(worst_ms <= 2);
+  TEST_ASSERT_TRUE(b->ch1.fault() == Fault::None);  // the other axis streamed on
+  TEST_ASSERT_FLOAT_WITHIN(0.3f, -6.0f, b->ch1.velocity());
+}
+
+void test_a_drive_error_that_persists_after_clear_fault_is_reported_as_driver() {
+  // The reviewer's probe: CLEAR_FAULT, but the error comes straight back.
+  // After two heartbeats ENABLE says DRIVER with the error, not "again in 0.1 s".
+  auto b = soloBench<FlakyBus>();
+  b->drive.injectAxisError(cs::axis_error::kEncoderFailed);
+  b->run(0.3f);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::Driver);
+  b->ch.clearFault();
+  b->run(0.002f);  // Clear_Errors reaches the drive...
+  b->drive.injectAxisError(cs::axis_error::kEncoderFailed);  // ...the fault is still there
+  b->run(0.5f);
+  TEST_ASSERT_TRUE(b->ch.checkEnable() == Result::Faulted);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::Driver);
+  TEST_ASSERT_NOT_NULL(b->ch.refusal());
+  TEST_ASSERT_NOT_NULL(strstr(b->ch.refusal(), "reports axis error"));
+  TEST_ASSERT_EQUAL_UINT32(0, b->ch.restarts());
+}
+
+void test_a_clear_errors_dropped_by_a_disable_is_sent_again() {
+  auto b = soloBench<Mcp2515Like>(mcp2515());
+  b->drive.injectAxisError(cs::axis_error::kEncoderFailed);
+  b->run(0.3f);
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::Driver);
+  TEST_ASSERT_TRUE(b->ch.setZero(0.0f) == Result::Ok);
+  const uint32_t clears = b->drive.received(cs::Cmd::ClearErrors);
+  b->ch.clearFault();               // Clear_Errors into the controller...
+  b->ch.stop(StopMode::Disable);    // ...and dropped by the disable, before the wire
+  b->run(0.5f);
+  TEST_ASSERT_EQUAL_UINT32(clears + 1, b->drive.received(cs::Cmd::ClearErrors));
+  TEST_ASSERT_EQUAL_UINT32(0, b->drive.axisError());
+  TEST_ASSERT_TRUE(b->ch.fault() == Fault::None);
+  TEST_ASSERT_EQUAL_UINT32(0, b->ch.restarts());  // not mistaken for a reboot
+  TEST_ASSERT_TRUE(b->ch.homed());
+}
+
+void test_drop_pending_never_matches_an_extended_id() {
+  CanTxFifo fifo;
+  CanFrame f;
+  f.id = (2u << 5) | 0x07;
+  TEST_ASSERT_TRUE(fifo.push(f));
+  f.extended = true;  // the same low bits, but a 29-bit id
+  TEST_ASSERT_TRUE(fifo.push(f));
+  TEST_ASSERT_EQUAL_UINT8(1, fifo.removeMatching(0x1FFFFFE0u, 2u << 5));
+  TEST_ASSERT_EQUAL_UINT8(1, fifo.size());
+  TEST_ASSERT_TRUE(fifo.front()->extended);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_capabilities_are_adr_0014s);
@@ -1523,5 +1642,10 @@ int main(int, char**) {
   RUN_TEST(test_enable_of_a_silent_drive_is_nacked_driver_over_the_protocol);
   RUN_TEST(test_a_partial_set_gains_is_nacked_with_the_reason);
   RUN_TEST(test_two_moving_axes_on_an_mcp2515_drain_the_queue);
+  RUN_TEST(test_stop_disable_on_a_one_axis_mcp2515_is_idle_at_the_drive_by_the_next_tick);
+  RUN_TEST(test_stop_disable_while_moving_on_an_mcp2515_is_idle_within_two_ticks);
+  RUN_TEST(test_a_drive_error_that_persists_after_clear_fault_is_reported_as_driver);
+  RUN_TEST(test_a_clear_errors_dropped_by_a_disable_is_sent_again);
+  RUN_TEST(test_drop_pending_never_matches_an_extended_id);
   return UNITY_END();
 }

@@ -71,12 +71,11 @@ bool Mcp2515CanBus::begin() {
     mcp_ = new (storage_) MCP2515(static_cast<uint8_t>(config_.cs_pin), config_.spi_hz, &spi_);
   }
   tx_.clear();
-  if (!setUp()) {
-    return false;  // no chip, a wrong crystal for the rate, or MISO not wired
-  }
-  healthy_ = true;
+  last_setup_ms_ = millis();
+  configured_ = setUp();
+  healthy_ = configured_;
   last_status_ms_ = millis();
-  return true;
+  return configured_;  // false: no chip, a wrong crystal for the rate, or MISO not wired
 }
 
 bool Mcp2515CanBus::setUp() {
@@ -87,13 +86,43 @@ bool Mcp2515CanBus::setUp() {
          mcp_->setNormalMode() == MCP2515::ERROR_OK;
 }
 
+namespace {
+constexpr uint8_t kInstructionRead = 0x03;
+constexpr uint8_t kInstructionBitModify = 0x05;
+constexpr uint8_t kTxb0Ctrl = 0x30;
+constexpr uint8_t kTxReq = 0x08;
+}  // namespace
+
+void Mcp2515CanBus::bitModify(uint8_t address, uint8_t mask, uint8_t data) {
+  spi_.beginTransaction(SPISettings(config_.spi_hz, MSBFIRST, SPI_MODE0));
+  digitalWrite(config_.cs_pin, LOW);
+  spi_.transfer(kInstructionBitModify);
+  spi_.transfer(address);
+  spi_.transfer(mask);
+  spi_.transfer(data);
+  digitalWrite(config_.cs_pin, HIGH);
+  spi_.endTransaction();
+}
+
+uint8_t Mcp2515CanBus::readRegister(uint8_t address) {
+  spi_.beginTransaction(SPISettings(config_.spi_hz, MSBFIRST, SPI_MODE0));
+  digitalWrite(config_.cs_pin, LOW);
+  spi_.transfer(kInstructionRead);
+  spi_.transfer(address);
+  const uint8_t value = spi_.transfer(0x00);
+  digitalWrite(config_.cs_pin, HIGH);
+  spi_.endTransaction();
+  return value;
+}
+
 uint8_t Mcp2515CanBus::dropPending(uint32_t mask, uint32_t match) {
   uint8_t dropped = tx_.removeMatching(mask, match);
-  constexpr uint8_t kTxb0Busy = 0x04;
-  if (mcp_ != nullptr && (mcp_->getStatus() & kTxb0Busy) != 0 && (txb0_.id & mask) == match) {
-    // Still waiting for the bus: abort it. A reset is the only abort this
-    // library offers; the receive buffers are lost with it (a frame or two).
-    healthy_ = setUp();
+  if (mcp_ != nullptr && configured_ && !txb0_.extended && (txb0_.id & mask) == match &&
+      (readRegister(kTxb0Ctrl) & kTxReq) != 0) {
+    // Still pending: clear TXREQ (MCP2515 datasheet §3.5, aborting
+    // transmission). TXB0 is free for the next frame at once; a frame
+    // already on the wire completes or fails and is not retried.
+    bitModify(kTxb0Ctrl, kTxReq, 0x00);
     ++dropped;
   }
   stats_.tx_dropped += dropped;
@@ -110,11 +139,22 @@ bool Mcp2515CanBus::send(const CanFrame& frame) {
   return true;
 }
 
+bool Mcp2515CanBus::sendFirst(const CanFrame& frame) {
+  if (mcp_ == nullptr || !healthy_ || frame.len > 8 || !tx_.pushFront(frame)) {
+    ++stats_.tx_dropped;
+    return false;
+  }
+  ++stats_.sent;
+  pump();
+  return true;
+}
+
 void Mcp2515CanBus::pump() {
   // READ STATUS bit 2: TXB0CNTRL.TXREQ, the buffer still waits for the bus.
   constexpr uint8_t kTxb0Busy = 0x04;
   const CanFrame* next = tx_.front();
-  if (next == nullptr || mcp_ == nullptr || (mcp_->getStatus() & kTxb0Busy) != 0) {
+  if (next == nullptr || mcp_ == nullptr || !configured_ ||
+      (mcp_->getStatus() & kTxb0Busy) != 0) {
     return;
   }
   const CanFrame& frame = *next;
@@ -165,6 +205,18 @@ void Mcp2515CanBus::refresh(bool force) {
     return;
   }
   last_status_ms_ = now;
+  if (!configured_) {
+    // The chip never came up (begin() failed): not healthy until it does.
+    // setUp() blocks 10-20 ms, so at most once a second.
+    healthy_ = false;
+    if (mcp_ != nullptr && now - last_setup_ms_ >= kSetupRetryMs) {
+      last_setup_ms_ = now;
+      configured_ = setUp();
+    }
+    if (!configured_) {
+      return;
+    }
+  }
   flags_ = mcp_->getErrorFlags();
   if ((flags_ & (MCP2515::EFLG_RX0OVR | MCP2515::EFLG_RX1OVR)) != 0) {
     ++stats_.rx_overruns;  // at least one frame lost since the last read

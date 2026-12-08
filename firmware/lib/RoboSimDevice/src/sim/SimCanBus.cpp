@@ -189,7 +189,7 @@ void SimCanBus::setTxModel(const TxModel& model) {
 uint8_t SimCanBus::dropPending(uint32_t mask, uint32_t match) {
   uint8_t n = 0;
   for (uint8_t i = 0; i < tx_model_.buffers; ++i) {
-    if (tx_order_[i] != 0 && (tx_frame_[i].id & mask) == match) {
+    if (tx_order_[i] != 0 && !tx_frame_[i].extended && (tx_frame_[i].id & mask) == match) {
       tx_order_[i] = 0;
       ++n;
     }

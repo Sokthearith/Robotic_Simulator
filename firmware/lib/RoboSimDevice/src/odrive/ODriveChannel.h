@@ -326,6 +326,7 @@ class ODriveChannel : public IChannel {
   /// a CLOSED_LOOP held for a silent drive never reaches it after IDLE.
   void sendIdle();
   Result refuse(Result r, const char* why);
+  bool sendIdleFrame();
   /// Queue the ENABLE frames from enable_step_ on; true when all are queued.
   bool sendEnable();
   bool sendSetpoint(uint32_t step_us, float dt);
@@ -380,6 +381,7 @@ class ODriveChannel : public IChannel {
   bool vel_gains_pending_ = false;      ///< Set_Vel_Gains of a SET_GAINS not queued yet
   bool known_[kGainCount];              ///< gains_[k] is the drive's value
   bool clear_sent_ = false;             ///< Clear_Errors sent, its effect not seen yet
+  uint8_t hb_since_clear_ = 0;          ///< heartbeats since that Clear_Errors (saturating)
   bool restart_ = false;                ///< a heartbeat after a silence: handle it
   uint32_t restarts_ = 0;
   float hold_turns_ = 0.0f;  ///< the position ENABLE holds

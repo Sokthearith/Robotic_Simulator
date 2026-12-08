@@ -118,6 +118,12 @@ P5-T11 (PR #94). They replace the Decision's text where they differ.
   current limit `Set_Limits` writes is the board's `kCurrentLimitA`, which
   ships as 0 ("not set"): `ENABLE` is refused (`NACK CONFIG`) until the
   owner sets it to odrivetool's value or lower, like the E-stop pin.
+- **Round 3.** Aborting a queued frame never blocks the control tick: the
+  MCP2515 back end clears TXB0's transmit request with one SPI write (no
+  chip reset), TWAI stops and restarts its controller. IDLE then goes to the
+  head of the software queue (`ICanBus::sendFirst`). An axis error still
+  there two heartbeats after `Clear_Errors` is reported as `DRIVER` on
+  `ENABLE`.
 
 ## Consequences
 - The ESP32 port gains a CAN layer, the first board-specific driver that

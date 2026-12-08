@@ -219,9 +219,9 @@ A `NACK` carries one of the fault codes above, or one of these:
 | `UNSUPPORTED_VERSION` | `v` isn't 0, or `HELLO` doesn't list protocol 0 (§5) |
 | `UNKNOWN_TYPE` | `t` isn't a host→device message |
 | `INVALID` | Right type, wrong or missing fields (§2 receiving rules) |
-| `NOT_ENABLED` | Motion on a disabled channel, including after `CLEAR_FAULT` and before `ENABLE` |
+| `NOT_ENABLED` | Motion on a disabled channel, including after `CLEAR_FAULT` and before `ENABLE`. Also `ENABLE` on a channel whose driver isn't ready yet but will be shortly (the ODrive channel: a `Clear_Errors` the drive hasn't confirmed) |
 | `STOPPED` | A queued motion message discarded by `STOP` (§5) |
-| `CONFIG` | Also: a channel that doesn't exist, a telemetry rate above `max_telemetry_hz`, `CONFIGURE_JOINT` on an enabled channel, or something the device doesn't advertise in `CAPABILITIES` (a feature, a control mode, a motor or encoder type, a telemetry field) |
+| `CONFIG` | Also: a channel that doesn't exist, a telemetry rate above `max_telemetry_hz`, `CONFIGURE_JOINT` on an enabled channel, something the device doesn't advertise in `CAPABILITIES` (a feature, a control mode, a motor or encoder type, a telemetry field), or `ENABLE` on a channel the board isn't configured for (the ODrive channel: its current limit, `kCurrentLimitA`, isn't set) |
 
 `UNKNOWN_TYPE`, `INVALID` and `UNSUPPORTED_VERSION` need the line's `s` for
 `re`; when `s` can't be read, there is no reply.
