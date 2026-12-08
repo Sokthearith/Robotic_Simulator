@@ -213,7 +213,8 @@ class TelemetryRecorder:
                 active.first_t[frame.device] = frame.t
             elif (
                 frame.t - first >= active.limit - _EPS  # this frame is past the end
-                or frame.t < first  # the device clock went back (a reboot)
+                # The device clock went back (a reboot): behind the frame before it.
+                or frame.t < ring.t[(ring.count - 1) % ring.capacity]
                 or ring.count - active.marks[frame.device] >= ring.capacity  # it would
                 # overwrite the recording's first frame (a device faster than its rate)
             ):

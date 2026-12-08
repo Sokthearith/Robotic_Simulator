@@ -105,6 +105,16 @@ def test_a_device_clock_going_back_stops_a_recording() -> None:
     assert len(trace.t) == 50 and trace.t[0] == 501.0 and trace.t[-1] == 501.49
 
 
+def test_a_reboot_back_to_a_time_after_the_first_frame_still_stops_it() -> None:
+    recorder = make(rate=100)
+    rid = recorder.start([SHOULDER], seconds=10)
+    feed(recorder, 10, 200, rate=100)  # t = 0.1 .. 1.99
+    feed(recorder, 50, 60, rate=100)  # the clock restarts at 0.5
+    assert recorder.recording_id is None
+    trace = recorder.get(rid).trace("shoulder")  # type: ignore[union-attr]
+    assert len(trace.t) == 190 and trace.t[-1] == 1.99
+
+
 def test_a_device_faster_than_its_rate_stops_before_frames_are_lost() -> None:
     """The ring holds 61 s at the configured rate; frames twice as fast fill it in
     30.5 s. The recording stops then, with every frame since its start."""
