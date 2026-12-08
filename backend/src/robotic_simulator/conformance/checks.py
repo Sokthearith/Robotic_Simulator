@@ -58,8 +58,14 @@ REST_VEL = max(1e-3, 0.005 * FAST.vel)
 """rad/s: below this a joint is at rest (0.5 % of the test speed, at least 1e-3)."""
 REST_S = 0.1
 """How long a joint must stay below ``REST_VEL`` to be at rest."""
+REST_SPAN = 2 * REST_VEL * REST_S
+"""rad: how far a joint at rest may read over ``REST_S``, whatever velocity it
+reports (a board without a velocity estimate reports 0 while it drifts)."""
 REST_TIMEOUT_S = 2.0
 """A joint not at rest this long after STOP disable fails the check."""
+ZERO_TOL_MAX = 1e-2
+"""rad: the most read-back noise ``motion.set_zero`` allows, however noisy the
+channel; a wrong offset is far larger."""
 
 Level = Literal["protocol", "motion"]
 LEVELS: tuple[Level, ...] = ("protocol", "motion")
@@ -114,26 +120,36 @@ class Context:
         return 1e-6 if self.target.spawns else 1e-3
 
     async def at_rest(self, read: Callable[[int], Awaitable[m.Feedback]], ch: int) -> float:
-        """Wait until channel ``ch`` is at rest: ``|vel|`` below ``REST_VEL`` for
-        ``REST_S``. Returns how far its reading wandered over that time (rad): the
-        read-back noise, 0 on a simulated device. Fails after ``REST_TIMEOUT_S``."""
+        """Wait until channel ``ch`` is at rest: for ``REST_S``, ``|vel|`` stays below
+        ``REST_VEL`` *and* the reading stays within ``REST_SPAN`` (so a board that
+        reports a velocity of 0 while it drifts isn't at rest). Returns how far the
+        reading wandered over that time (rad): the read-back noise, 0 on a simulated
+        device, at most ``REST_SPAN``. Fails after ``REST_TIMEOUT_S``."""
         deadline = time.monotonic() + REST_TIMEOUT_S
         since: float | None = None
-        low = high = 0.0
+        low = high = drift = 0.0
         while True:
             fb = await read(ch)
             now = time.monotonic()
-            if abs(fb.vel) >= REST_VEL:
+            if since is not None:
+                low, high = min(low, fb.pos), max(high, fb.pos)
+            if abs(fb.vel) >= REST_VEL or (since is not None and high - low > REST_SPAN):
                 since = None
+                drift = high - low
             elif since is None:
                 since, low, high = now, fb.pos, fb.pos
-            else:
-                low, high = min(low, fb.pos), max(high, fb.pos)
-                if now - since >= REST_S:
-                    return high - low
+            elif now - since >= REST_S:
+                return high - low
             assert now < deadline, (
-                f"channel {ch} still moving at {fb.vel:.3g} rad/s {REST_TIMEOUT_S:g} s after "
-                f"STOP disable (at rest: below {REST_VEL:g} rad/s for {REST_S:g} s)"
+                f"channel {ch} still moving {REST_TIMEOUT_S:g} s after STOP disable: "
+                + (
+                    f"at {fb.vel:.3g} rad/s"
+                    if abs(fb.vel) >= REST_VEL
+                    else f"its reading drifted {drift:.3g} rad in under {REST_S:g} s "
+                    f"while it reported {fb.vel:.3g} rad/s"
+                )
+                + f" (at rest: below {REST_VEL:g} rad/s and within {REST_SPAN:g} rad "
+                f"for {REST_S:g} s)"
             )
             await asyncio.sleep(0.01)
 
@@ -765,7 +781,7 @@ async def set_zero(ctx: Context) -> None:
         # noise: 0 on a simulated device, a count or so on an encoder, far below
         # what a wrong offset gives.
         noise = await ctx.at_rest(lambda ch: feedback(client, ch), 0)
-        tol = max(1e-6, 2.0 * noise)
+        tol = min(max(1e-6, 2.0 * noise), ZERO_TOL_MAX)
         await client.request(m.SetZero, ch=0, pos=1.25)
         pos = (await feedback(client, 0)).pos
         assert abs(pos - 1.25) <= tol, f"the reading is {pos} after SET_ZERO 1.25 (±{tol:g})"

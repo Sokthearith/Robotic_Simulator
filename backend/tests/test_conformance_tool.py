@@ -22,8 +22,10 @@ import io
 import json
 import math
 import os
+import random
 import socket
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,7 +46,7 @@ from robotic_simulator.conformance import (
     run,
 )
 from robotic_simulator.conformance import cli as tool
-from robotic_simulator.conformance.checks import REST_VEL
+from robotic_simulator.conformance.checks import REST_SPAN, REST_VEL, ZERO_TOL_MAX
 from robotic_simulator.conformance.report import json_schema_text
 from robotic_simulator.conformance.targets import (
     FAKE_COMMAND,
@@ -346,9 +348,87 @@ async def test_set_zero_on_a_board_waits_for_a_coasting_joint_to_stop() -> None:
     assert channel.coast == 0.0  # it waited for the joint to stop
 
 
+@dataclass
+class DriftingChannel(SimChannel):
+    """Keeps creeping at ``creep`` rad/s after STOP disable while reporting a velocity
+    of 0 (a board with no velocity estimate)."""
+
+    creep: float = 0.3
+
+    def step(self, dt: float, following_error_limit: float) -> str | None:
+        if self.enabled:
+            return super().step(dt, following_error_limit)
+        self.pos += self.creep * dt
+        self.sp = self.pos
+        self.vel = 0.0
+        return None
+
+
+@dataclass
+class NoisyChannel(SimChannel):
+    """At rest, but its reading jitters by up to ±``jitter`` rad, like a coarse
+    encoder; ``wrong`` (rad) is added to every SET_ZERO it applies."""
+
+    jitter: float = 3e-3
+    seed: int = 7
+    _base: float | None = None
+    _last: float | None = None
+
+    def step(self, dt: float, following_error_limit: float) -> str | None:
+        if self.enabled:
+            return super().step(dt, following_error_limit)
+        if self._base is None:
+            self._base = self.pos
+        elif self._last is not None:
+            self._base += self.pos - self._last  # a SET_ZERO moved the reading
+        rng = random.Random(self.seed)
+        self.seed += 1
+        self.pos = self._base + rng.uniform(-self.jitter, self.jitter)
+        self.sp, self.vel, self._last = self.pos, 0.0, self.pos
+        return None
+
+
+async def set_zero_on(
+    channel_for: Callable[[SimChannel], SimChannel], wrong: float = 0.0
+) -> Report:
+    server, device = await start_fake_tcp_device(channels=1)
+    try:
+        device.channels[0] = channel_for(device.channels[0])
+        if wrong:
+            apply = device._on_set_zero
+            device._on_set_zero = lambda msg: apply(  # type: ignore[method-assign]
+                m.SetZero(s=msg.s, ch=msg.ch, pos=msg.pos + wrong)
+            )
+        return await run(
+            TcpTarget(server.host, server.port),
+            "motion",
+            allow_motion=True,
+            only=["motion.set_zero"],
+        )
+    finally:
+        await device.close()
+
+
+async def test_a_joint_that_drifts_while_reporting_zero_velocity_is_not_at_rest() -> None:
+    report = await set_zero_on(lambda c: DriftingChannel(0, c.limits))
+    (result,) = report.checks
+    assert result.result == "fail"
+    assert "its reading drifted" in (result.message or "")
+    assert "while it reported 0 rad/s" in (result.message or "")
+
+
+async def test_a_noisy_channel_passes_set_zero_but_a_wrong_offset_still_fails() -> None:
+    (ok,) = (await set_zero_on(lambda c: NoisyChannel(0, c.limits))).checks
+    assert ok.result == "pass", ok.message
+    (bad,) = (await set_zero_on(lambda c: NoisyChannel(0, c.limits), wrong=0.05)).checks
+    assert bad.result == "fail"
+    assert "after SET_ZERO 1.25" in (bad.message or "")
+    assert ZERO_TOL_MAX < 0.05
+
+
 async def test_a_joint_that_never_stops_fails_set_zero_with_a_plain_reason() -> None:
     report, _ = await coasting_set_zero(decay_s=None)
     (result,) = report.checks
     assert result.result == "fail"
-    assert "channel 0 still moving at 0.5 rad/s" in (result.message or "")
-    assert f"below {REST_VEL:g} rad/s" in (result.message or "")
+    assert "channel 0 still moving 2 s after STOP disable: at 0.5 rad/s" in (result.message or "")
+    assert f"below {REST_VEL:g} rad/s and within {REST_SPAN:g} rad" in (result.message or "")
