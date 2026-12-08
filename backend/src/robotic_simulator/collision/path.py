@@ -1,25 +1,38 @@
-"""Path interference check: the straight joint-space move between two poses.
+"""Path interference check: the way between two poses, not only the target.
 
 Checking only the target of a hardware move misses a move that swings the arm
-*through* the floor or itself. ``first_collision`` samples the straight line
-in joint space from the current command to the target and returns the first
-sample where ``collision.check`` finds a contact (SAFETY.md rule 7).
+*through* the floor or itself. This module samples the way there and returns
+the first sample where ``collision.check`` finds a contact (SAFETY.md rule 7):
+``first_collision`` on the straight joint-space line, and
+``first_collision_along`` on any samples, such as the predicted motion.
 
-The line is a model of the motion, not a guarantee. The session synchronizes
-hardware moves (``session.robot_session.synchronized_speeds``): every joint
-gets the ``vel_max`` that makes it arrive together with the slowest one, so
-the cruise follows the line. The device still ramps each joint at its own
-configured acceleration, so the real path bends off the line while speeding
-up and slowing down. In FakeDevice's motion model that bend (joint space) is
-at most about 0.4° (two_link_arm) and 1.5° (articulated) at the 25 %
-first-motion speed, under the 2° sampling step; it grows about with the
-square of the speed, to about 5° and 16° at full speed
-(``test_sync_moves.py``). This check doesn't add a margin for that.
+**The predicted motion** (``trajectory_samples``, what the session checks).
+The session synchronizes hardware moves
+(``session.robot_session.synchronized_speeds``): every joint gets the
+``vel_max`` that makes it arrive together with the slowest one, so the cruise
+follows the line. The device still ramps each joint at its own configured
+acceleration (``SET_POSITION`` can't change it), so the real path bends off
+the line while speeding up and slowing down: in FakeDevice's motion model at
+most about 0.4° (two_link_arm) and 1.5° (articulated) at the 25 %
+first-motion speed, but about 5° and 16° at full speed
+(``test_sync_moves.py``). So the session doesn't check the line: it samples
+each joint's trapezoid (``move_time``) in time, from rest at the start, with
+the speeds and accelerations it is about to send. A clear line can hide a
+collision on that motion (``test_path_collision.py``, ``BENT``).
+
+What isn't modelled: the motor's lag behind its trajectory (FakeDevice's
+first-order lag trails it by up to ~6° at full speed, but *along* the
+predicted path, at most ~0.1° off it, well under the 2° step, so no margin is
+added), and a move that starts while the previous one is still running (the
+model starts from rest at the last command).
 
 **Sampling.** At most ``REVOLUTE_STEP`` (2°) per revolute or continuous joint
 and ``PRISMATIC_STEP`` (2 mm) per prismatic joint between two samples; the
-joint that changes most sets the count. Both ends are samples. A sample's
-``at`` is its fraction of the move, 0 at the start and 1 at the target.
+joint that changes most sets the count (on the line; in time, the joint
+that is first to move another step sets the next sample). Both ends are
+samples. A sample's ``at`` is its fraction of the move, 0 at the start and 1
+at the target: of the distance on the line, of the time on the predicted
+motion.
 
 **Same answer as ``check``, faster.** Calling ``check`` at every sample of a
 90° move of the 6-joint arm takes about 100 ms. This module runs the same
@@ -58,7 +71,8 @@ from typing import NamedTuple
 import numpy as np
 
 from robotic_simulator.collision.checker import FLOOR, CollisionPair, _Plan, _plan
-from robotic_simulator.collision.shapes import COLL_TOL
+from robotic_simulator.collision.shapes import _MARGIN as _MARGIN_OF_BOX
+from robotic_simulator.collision.shapes import COLL_TOL, Hull, PartShape, bounding_box
 from robotic_simulator.kinematics.fk import forward_kinematics
 from robotic_simulator.model.robot import RobotModel
 
@@ -75,6 +89,8 @@ _SLACK = 1e-9
 """m, so rounding in the bounding-box filters can only let more samples through."""
 _STEP_SLACK = 1e-9
 """So a move of exactly 90° takes 45 steps, not 46."""
+_STEP_SHRINK = 1e-9
+"""Relative: a trajectory step aims a little short, so rounding can't take it past 2°."""
 
 _Hit = tuple[int, int]
 """Part indices (i, j) with i < j, or (i, -1) for part i on the floor."""
@@ -128,25 +144,212 @@ def first_collision(
 ) -> PathCollision | None:
     """The first sample of the straight move ``q_from`` -> ``q_to`` that collides, or None.
 
+    The geometric line (``path_samples``); ``at`` is the fraction of the way,
+    sample k of n at k / n. The session checks the predicted motion instead
+    (``first_collision_along`` on ``trajectory_samples``).
     ``ignore_start``: pairs touching at ``q_from`` don't count (see the module doc).
     """
     qs = path_samples(model, q_from, q_to)
+    return first_collision_along(model, qs, ignore_start=ignore_start)
+
+
+def first_collision_along(
+    model: RobotModel,
+    qs: np.ndarray | Sequence[Sequence[float]],
+    at: np.ndarray | Sequence[float] | None = None,
+    *,
+    ignore_start: bool = False,
+) -> PathCollision | None:
+    """The first of the poses ``qs`` ((n + 1, J), in order) that collides, or None.
+
+    ``qs[0]`` is the start. A hit reports ``at[k]`` for sample k: pass
+    ``Trajectory.at`` (the fraction of the move time); without ``at`` it is
+    k / n. ``ignore_start``: pairs touching at ``qs[0]`` don't count (see
+    the module doc).
+    """
+    qs = np.asarray(qs, dtype=float)
+    if qs.ndim != 2 or not len(qs) or qs.shape[1] != len(model.moving_joints):
+        raise ValueError(
+            f"'{model.name}' has {len(model.moving_joints)} moving joints, "
+            f"got samples of shape {qs.shape}"
+        )
+    n = len(qs) - 1
+    fraction = (
+        np.arange(n + 1, dtype=float) / max(n, 1) if at is None else np.asarray(at, dtype=float)
+    )
+    if fraction.shape != (n + 1,):
+        raise ValueError(f"expected {n + 1} values of at, got {fraction.shape}")
     plan = _plan(model)
     if not plan.parts:
         return None
-    n = len(qs) - 1
     start = _block_hits(model, plan, qs[:1], _everything(plan))[0]
     if start and not ignore_start:
-        return PathCollision(0.0, _pairs(plan, start))
+        return PathCollision(float(fraction[0]), _pairs(plan, start))
     # A pair with no changed joint between its links keeps its start result all
     # the way: clear, or touching and ignored. Only the others are checked.
-    moving = _moving(model, plan, qs[0], qs[-1])
+    moving = _moving(model, plan, qs)
     for first in range(1, len(qs), _BLOCK):
         block = _block_hits(model, plan, qs[first : first + _BLOCK], moving)
         for k, hits in enumerate(block):
             if new := hits - start:
-                return PathCollision((first + k) / n, _pairs(plan, new))
+                return PathCollision(float(fraction[first + k]), _pairs(plan, new))
     return None
+
+
+# ---------------------------------------------------------------------------
+# The predicted motion: one trapezoid per joint, all arriving together
+# ---------------------------------------------------------------------------
+def move_time(distance: float, speed: float, acceleration: float | None) -> float:
+    """Seconds a trapezoidal move of ``distance`` takes, cruising at most at ``speed``.
+
+    The profile of DEVICE_PROTOCOL ``SET_POSITION``: speed up at
+    ``acceleration``, cruise, slow down at ``acceleration``; a short move never
+    reaches ``speed`` (a triangle). ``acceleration=None`` means instant changes
+    of speed (``distance / speed``).
+    """
+    d = abs(distance)
+    if acceleration is None:
+        return d / speed
+    if speed * speed >= acceleration * d:  # never reaches speed
+        return 2.0 * math.sqrt(d / acceleration)
+    return d / speed + speed / acceleration
+
+
+class _Profile(NamedTuple):
+    """One joint's trapezoid from rest to rest: distance travelled against time."""
+
+    d: float
+    """Distance, >= 0."""
+    v: float
+    """Peak speed: the cruise speed, or sqrt(a d) for a triangle."""
+    a: float | None
+    """Acceleration; None: instant changes of speed."""
+    t_ramp: float
+    """Seconds to reach ``v`` (0 without acceleration)."""
+    d_ramp: float
+    """Distance covered while reaching ``v``."""
+    t_end: float
+    """Seconds to arrive (``move_time``)."""
+
+    @classmethod
+    def of(cls, distance: float, speed: float, acceleration: float | None) -> _Profile:
+        d = abs(distance)
+        t_end = move_time(d, speed, acceleration)
+        if acceleration is None:
+            return cls(d, speed, None, 0.0, 0.0, t_end)
+        v = min(speed, math.sqrt(acceleration * d))
+        t_ramp = v / acceleration
+        return cls(d, v, acceleration, t_ramp, v * t_ramp / 2.0, t_end)
+
+    def at(self, t: float) -> float:
+        """Distance travelled after ``t`` seconds."""
+        if t >= self.t_end:
+            return self.d
+        if t <= 0.0:
+            return 0.0
+        if self.a is None:
+            return self.v * t
+        if t < self.t_ramp:
+            return self.a * t * t / 2.0
+        if t <= self.t_end - self.t_ramp:
+            return min(self.d, self.d_ramp + self.v * (t - self.t_ramp))
+        left = self.t_end - t
+        return min(self.d, max(0.0, self.d - self.a * left * left / 2.0))
+
+    def time_to(self, s: float) -> float:
+        """Seconds until the distance travelled reaches ``s`` (the inverse of ``at``)."""
+        if s >= self.d:
+            return self.t_end
+        if s <= 0.0:
+            return 0.0
+        if self.a is None:
+            return s / self.v
+        if s < self.d_ramp:
+            return math.sqrt(2.0 * s / self.a)
+        if s <= self.d - self.d_ramp:
+            return self.t_ramp + (s - self.d_ramp) / self.v
+        return self.t_end - math.sqrt(2.0 * (self.d - s) / self.a)
+
+
+class Trajectory(NamedTuple):
+    """Samples of a predicted move, in time."""
+
+    at: np.ndarray
+    """(n + 1,) each sample's time as a fraction of ``duration``, 0 to 1."""
+    q: np.ndarray
+    """(n + 1, J) the joint vectors, ``q_from`` first and ``q_to`` last, exactly."""
+    duration: float
+    """The move time, s (0 for no move)."""
+
+
+def trajectory_samples(
+    model: RobotModel,
+    q_from: Sequence[float],
+    q_to: Sequence[float],
+    speeds: Sequence[float],
+    accelerations: Sequence[float | None],
+) -> Trajectory:
+    """The predicted move ``q_from`` -> ``q_to`` from rest, sampled in time.
+
+    Each joint follows its own trapezoid (``move_time``): cruise speed
+    ``speeds[j]`` (> 0, the ``qd_max`` sent with ``SET_POSITION``) and
+    ``accelerations[j]`` (``limits.acceleration``; None: instant). With the
+    speeds of ``synchronized_speeds`` they all arrive together (other speeds
+    work too: a joint that arrives early then waits there), but a joint
+    with a lower acceleration ramps for longer, so the path bends off the
+    straight line. The motor's lag behind this trajectory isn't modelled (see
+    the module doc).
+
+    From each sample, the next is the first time some joint has moved
+    ``REVOLUTE_STEP`` (2°) or ``PRISMATIC_STEP`` (2 mm) more, so no joint
+    moves further between two samples. Both ends are samples; ``at`` is the
+    fraction of the move time.
+    """
+    joints = model.moving_joints
+    n = len(joints)
+    if not len(speeds) == len(accelerations) == n:
+        raise ValueError(
+            f"'{model.name}' has {n} moving joints, "
+            f"got {len(speeds)} speeds and {len(accelerations)} accelerations"
+        )
+    path_steps(model, q_from, q_to)  # the length and finite checks
+    a = np.asarray(q_from, dtype=float)
+    b = np.asarray(q_to, dtype=float)
+    moving = [k for k in range(n) if b[k] != a[k]]
+    for k in moving:
+        v, acc = speeds[k], accelerations[k]
+        if not (v > 0 and math.isfinite(v)) or (acc is not None and not 0 < acc < math.inf):
+            raise ValueError(f"{joints[k].name}: the speed and acceleration must be > 0")
+    if not moving:
+        return Trajectory(np.zeros(1), a[None, :].copy(), 0.0)
+    profiles = [_Profile.of(b[k] - a[k], speeds[k], accelerations[k]) for k in moving]
+    steps = [
+        (PRISMATIC_STEP if joints[k].type == "prismatic" else REVOLUTE_STEP) * (1 - _STEP_SHRINK)
+        for k in moving
+    ]
+    duration = max(p.t_end for p in profiles)
+    times = [0.0]
+    done = [0.0] * len(moving)  # distance travelled at the last sample
+    while times[-1] < duration:
+        # A joint that has arrived sets no next sample: with speeds that aren't
+        # synchronized it arrives early, and its time_to would be in the past.
+        t = min(
+            (
+                p.time_to(s + step)
+                for p, s, step in zip(profiles, done, steps, strict=True)
+                if s < p.d
+            ),
+            default=duration,
+        )
+        t = min(duration, max(t, math.nextafter(times[-1], math.inf)))  # always forward
+        times.append(t)
+        done = [p.at(t) for p in profiles]
+    out = np.repeat(a[None, :], len(times), axis=0)
+    for k, p in zip(moving, profiles, strict=True):
+        sign = 1.0 if b[k] > a[k] else -1.0
+        out[:, k] = a[k] + sign * np.array([p.at(t) for t in times])
+    out[-1] = b  # exactly the target, whatever the rounding
+    return Trajectory(np.array(times) / duration, out, duration)
 
 
 def sample_hits(
@@ -174,10 +377,10 @@ def _everything(plan: _Plan) -> _Select:
     return _Select(np.arange(len(plan.pair_i)), plan.floor_parts)
 
 
-def _moving(model: RobotModel, plan: _Plan, q_from: np.ndarray, q_to: np.ndarray) -> _Select:
-    """The pairs and floor parts whose relative pose changes between ``q_from`` and ``q_to``."""
+def _moving(model: RobotModel, plan: _Plan, qs: np.ndarray) -> _Select:
+    """The pairs and floor parts whose relative pose changes anywhere along ``qs``."""
     index = {name: k for k, name in enumerate(model.joint_order)}
-    changed = {k for k in range(len(index)) if q_from[k] != q_to[k]}
+    changed = {int(k) for k in np.nonzero(np.any(qs != qs[0], axis=0))[0]}
     up = {j.child: j for j in model.joints}
 
     def chain(link: str) -> frozenset[int]:
@@ -307,8 +510,10 @@ def _samples_inside(
     # a's frame -> b's frame, once per candidate: R = Rb^T Ra, t = Rb^T pa - Rb^T pb.
     rel_rot = rot_t[s, b] @ rot[s, a]  # (K, 3, 3)
     rel_pos = np.einsum("kij,kj->ki", rot_t[s, b], pos[s, a]) + inv_pos[s, b]
-    lo = plan.los[b] - _SLACK
-    hi = plan.his[b] + _SLACK
+    # Only a point in b's inner box can be inside b (``_inner_box``): the
+    # samples on b's surface, where touching parts meet, are culled here.
+    lo = cells.inner_lo[b]
+    hi = cells.inner_hi[b]
     # A sample outside b's bounding box can't be inside b. First a's whole box:
     # its extent in b's frame must overlap b's box.
     half = (plan.his[a] - plan.los[a]) / 2
@@ -367,6 +572,9 @@ class _Cells(NamedTuple):
     part_start: np.ndarray
     part_count: np.ndarray
     """Per part: its cells."""
+    inner_lo: np.ndarray
+    inner_hi: np.ndarray
+    """Per part: a box (part frame) holding every point ``inside`` counts as inside it."""
 
 
 _CELLS: dict[int, tuple[weakref.ref[_Plan], _Cells]] = {}
@@ -397,6 +605,7 @@ def _build_cells(plan: _Plan) -> _Cells:
     dist = np.linalg.norm(samples - np.repeat(center, sample_count, axis=0), axis=1)
     radius = np.maximum.reduceat(dist, sample_start) + _SLACK
     part_count = np.bincount(keys[sample_start, 0], minlength=len(plan.parts))
+    inner = [_inner_box(p.shape) for p in plan.parts]
     return _Cells(
         samples=samples,
         sample_start=sample_start,
@@ -405,15 +614,47 @@ def _build_cells(plan: _Plan) -> _Cells:
         radius=radius,
         part_start=np.cumsum(part_count) - part_count,
         part_count=part_count,
+        inner_lo=np.array([lo for lo, _ in inner]).reshape(-1, 3),
+        inner_hi=np.array([hi for _, hi in inner]).reshape(-1, 3),
     )
+
+
+def _inner_box(shape: PartShape) -> tuple[np.ndarray, np.ndarray]:
+    """The shape's own bounding box shrunk by ``COLL_TOL`` (less ``_SLACK``) where
+    that is exact. ``inside`` counts a point only if it is inside the shape
+    shrunk by ``COLL_TOL``, and that lies in this box:
+
+    - Box, Cyl, Sphere, every axis: ``|x| < hx - tol``; a cylinder's
+      ``hypot(x, z) < r(y) - tol`` with ``r(y) <= max(r_top, r_bot)``; a
+      sphere's radius ``r - tol``.
+    - Hull, x and z: each circle ``r - tol``; ``|z| < hz - tol``; between the
+      tangent points ``ca |x| < r1 - tol - sa y``, at most ``r ca - tol / ca``
+      at either end. y: the circles fit since ``|r1 - r2| <= length``; the
+      straight part reaches ``y = r1 sa`` and ``length + r2 sa``, so y shrinks
+      only if ``r1 (1 + sa)`` and ``r2 (1 - sa)`` are both at least ``tol``
+      (always, unless one circle nearly holds the other).
+
+    Holes only take points away.
+    """
+    lo, hi = bounding_box(shape)
+    shrink = np.full(3, _MARGIN_OF_BOX + COLL_TOL - _SLACK)
+    if isinstance(shape, Hull) and not (
+        shape.r1 * (1 + shape.sa) >= COLL_TOL and shape.r2 * (1 - shape.sa) >= COLL_TOL
+    ):
+        shrink[1] = -_SLACK
+    return lo + shrink, hi - shrink
 
 
 __all__ = [
     "PRISMATIC_STEP",
     "REVOLUTE_STEP",
     "PathCollision",
+    "Trajectory",
     "first_collision",
+    "first_collision_along",
+    "move_time",
     "path_samples",
     "path_steps",
     "sample_hits",
+    "trajectory_samples",
 ]
