@@ -1,2 +1,6 @@
 # PlatformIO build output and downloaded libraries
 .pio/
+
+# Wi-Fi credentials for the esp32_placeholder_wifi build: never committed.
+# Copy src/esp32_placeholder/wifi_secrets.example.h to wifi_secrets.h.
+wifi_secrets.h

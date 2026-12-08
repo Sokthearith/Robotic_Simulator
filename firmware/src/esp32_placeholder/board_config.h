@@ -35,6 +35,12 @@ constexpr uint32_t kBaud = 921600;  // the protocol's default speed
 constexpr size_t kRxBufferBytes = 4096;  // several 512-byte lines between two polls
 constexpr size_t kTxBufferBytes = 4096;  // writes don't wait for the wire
 
+// ---- Wi-Fi host link (env esp32_placeholder_wifi, ROBOSIM_WIFI=1) -----------------
+// The protocol goes over TCP instead of the UART, which then carries only
+// "#" debug lines. The network name and password live in wifi_secrets.h
+// (git-ignored; copy wifi_secrets.example.h), never here.
+constexpr uint16_t kTcpPort = 5757;  // the protocol's default port (ADR-0010)
+
 // ---- channel 0: stepper driver -------------------------------------------------
 // Driver: a generic step/dir driver (A4988, DRV8825 or TMC2209 in step/dir mode).  PLACEHOLDER (NEEDS_HUMAN)
 // The PCB must hold EN at its inactive level with a resistor: the pin floats

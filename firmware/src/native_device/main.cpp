@@ -1,14 +1,18 @@
 // native_device: the RoboSimDevice library as a PC program on a pseudo-terminal
-// (Phase 3, P3-T4). It is the firmware with simulated channels (SimAxis), so
-// the backend, the UI and the device conformance tests can talk to the real
-// device code without a board.
+// or on TCP (Phase 3, P3-T4; TCP in Phase 4, P4-T4). It is the firmware with
+// simulated channels (SimAxis), so the backend, the UI and the device
+// conformance tests can talk to the real device code without a board.
 //
 //     pio run -e native_device -d firmware
-//     firmware/.pio/build/native_device/program [--channels N] [--watchdog-ms MS]
+//     firmware/.pio/build/native_device/program --pty [--channels N] [--watchdog-ms MS]
+//     firmware/.pio/build/native_device/program --tcp [HOST:]PORT [...]
 //
 // Its command line matches FakeDevice's (python -m robotic_simulator.hardware.
-// devices.fake --pty), so either can be used in its place:
-// - the first line on stdout is the serial port to open (e.g. /dev/pts/7);
+// devices.fake --pty | --tcp [HOST:]PORT), so either can be used in its place:
+// - the first line on stdout is the serial port to open (e.g. /dev/pts/7), or
+//   with --tcp the address to connect to (e.g. 127.0.0.1:5757; HOST defaults
+//   to 127.0.0.1, PORT 0 picks a free one). Over TCP it serves one client at a
+//   time, like a Wi-Fi board (transport/PosixTcpTransport.h, ADR-0010);
 // - stdin takes the test hooks (see commands.h), one reply line each;
 // - a banner goes to stderr;
 // - stdin closing doesn't stop it; Ctrl-C (SIGINT) exits with 130, SIGTERM
@@ -16,7 +20,8 @@
 //
 // One thread: every 1 ms (from a monotonic clock) the plant steps and
 // controlTick() runs, then poll(); between ticks it sleeps in select() on the
-// pty and stdin, so a message is answered as soon as it arrives.
+// link (the pty, or the TCP sockets) and stdin, so a message is answered as
+// soon as it arrives.
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -31,6 +36,7 @@
 #include "commands.h"
 #include "posix_board.h"
 #include "pty_transport.h"
+#include "transport/PosixTcpTransport.h"
 
 using namespace native_device;
 
@@ -48,12 +54,16 @@ volatile sig_atomic_t g_signal = 0;
 void onSignal(int sig) { g_signal = sig; }
 
 struct Options {
+  bool tcp = false;  // else --pty
+  std::string host = "127.0.0.1";
+  long port = 0;
   long channels = 2;
   long watchdog_ms = 250;
 };
 
 const char* const kUsage =
-    "usage: program --pty [--channels CHANNELS] [--watchdog-ms WATCHDOG_MS]\n";
+    "usage: program (--pty | --tcp [HOST:]PORT) [--channels CHANNELS] "
+    "[--watchdog-ms WATCHDOG_MS]\n";
 
 /// A whole positive number, or false.
 bool parseCount(const char* text, long* out) {
@@ -66,10 +76,29 @@ bool parseCount(const char* text, long* out) {
   return true;
 }
 
-/// FakeDevice's options: --pty (required), --channels N, --watchdog-ms MS.
-/// Returns -1 to go on, else the exit code (0 after --help, 2 on a usage error).
+/// `[HOST:]PORT` as FakeDevice's _tcp_address() reads it: the last ':' splits
+/// them, an IPv6 host goes in brackets ([::1]:5757), no HOST is 127.0.0.1.
+bool parseTcpAddress(const std::string& text, Options* o) {
+  const size_t colon = text.rfind(':');
+  std::string host = colon == std::string::npos ? "" : text.substr(0, colon);
+  const std::string port = colon == std::string::npos ? text : text.substr(colon + 1);
+  if (!host.empty() && host.front() == '[') host.erase(0, 1);
+  if (!host.empty() && host.back() == ']') host.pop_back();
+  const bool digits = port.find_first_not_of("0123456789") == std::string::npos;
+  if (port.empty() || port.size() > 5 || !digits) return false;
+  const long value = strtol(port.c_str(), nullptr, 10);
+  if (value > 65535) return false;
+  o->host = host.empty() ? "127.0.0.1" : host;
+  o->port = value;
+  return true;
+}
+
+/// FakeDevice's options: --pty or --tcp [HOST:]PORT (one of them), --channels N,
+/// --watchdog-ms MS. Returns -1 to go on, else the exit code (0 after --help,
+/// 2 on a usage error).
 int parseArgs(int argc, char** argv, Options* o) {
   bool pty = false;
+  bool tcp = false;
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     std::string value;
@@ -83,16 +112,45 @@ int parseArgs(int argc, char** argv, Options* o) {
     if (arg == "-h" || arg == "--help") {
       fputs(kUsage, stdout);
       fputs(
-          "\nRun the RoboSimDevice firmware (protocol v0) on a pseudo-terminal serial port.\n\n"
+          "\nRun the RoboSimDevice firmware (protocol v0) on a pseudo-terminal serial port,\n"
+          "or on TCP.\n\n"
           "  --pty                      serve on a new pseudo-terminal; its path is the first\n"
           "                             line on stdout\n"
+          "  --tcp [HOST:]PORT          listen on TCP like a Wi-Fi board, one client at a time;\n"
+          "                             HOST defaults to 127.0.0.1, PORT 0 picks a free one (a\n"
+          "                             board uses 5757). The address is the first line on stdout\n"
           "  --channels CHANNELS        number of channels, 1 to 7 (default 2)\n"
           "  --watchdog-ms WATCHDOG_MS  watchdog timeout (default 250)\n",
           stdout);
       return 0;
     }
     if (arg == "--pty" && !has_value) {
+      if (tcp) {
+        fprintf(stderr, "%serror: argument --pty: not allowed with argument --tcp\n", kUsage);
+        return 2;
+      }
       pty = true;
+      continue;
+    }
+    if (arg == "--tcp") {
+      if (pty) {
+        fprintf(stderr, "%serror: argument --tcp: not allowed with argument --pty\n", kUsage);
+        return 2;
+      }
+      if (!has_value) {
+        if (i + 1 >= argc) {
+          fprintf(stderr, "%serror: argument --tcp: expected one argument\n", kUsage);
+          return 2;
+        }
+        value = argv[++i];
+      }
+      if (!parseTcpAddress(value, o)) {
+        fprintf(stderr,
+                "%serror: argument --tcp: expected [HOST:]PORT with PORT 0-65535, got '%s'\n",
+                kUsage, value.c_str());
+        return 2;
+      }
+      tcp = true;
       continue;
     }
     if (arg == "--channels" || arg == "--watchdog-ms") {
@@ -114,17 +172,20 @@ int parseArgs(int argc, char** argv, Options* o) {
     fprintf(stderr, "%serror: unrecognized arguments: %s\n", kUsage, argv[i]);
     return 2;
   }
-  if (!pty) {
-    fprintf(stderr, "%serror: the following arguments are required: --pty\n", kUsage);
+  if (!pty && !tcp) {
+    fprintf(stderr, "%serror: one of the arguments --pty --tcp is required\n", kUsage);
     return 2;
   }
+  o->tcp = tcp;
   return -1;
 }
 
 /// Everything the loop runs.
 struct Program {
   PosixBoard board;
-  PtyTransport link;
+  PtyTransport pty;
+  robosim::PosixTcpTransport tcp;
+  bool use_tcp = false;
   robosim::SimAxis axes[robosim::RoboSimDevice::kMaxChannels];
   robosim::RoboSimDevice device{kDeviceName, kBoardName, kFirmwareVersion};
   size_t channels = 0;
@@ -148,7 +209,29 @@ struct Program {
 
   void run() {
     device.poll();
-    link.flush();
+    if (use_tcp) {
+      tcp.flush();
+    } else {
+      pty.flush();
+    }
+  }
+
+  /// The link's descriptors to wait on; returns the highest.
+  int addTo(fd_set* readable, fd_set* writable) const {
+    if (use_tcp) return tcp.addTo(readable, writable, -1);
+    FD_SET(pty.fd(), readable);
+    if (pty.pending()) FD_SET(pty.fd(), writable);
+    return pty.fd();
+  }
+
+  robosim::ITransport& link() {
+    if (use_tcp) return tcp;
+    return pty;
+  }
+
+  void close() {
+    pty.close();
+    tcp.close();
   }
 
   static void settle(void* self) { static_cast<Program*>(self)->run(); }
@@ -185,10 +268,22 @@ int main(int argc, char** argv) {
   p.device.setWatchdogMs(static_cast<uint32_t>(options.watchdog_ms));
 
   std::string error;
-  if (!p.link.open(&error)) {
+  p.use_tcp = options.tcp;
+  if (p.use_tcp) {
+    if (!p.tcp.listen(options.host.c_str(), static_cast<uint16_t>(options.port), &error)) {
+      // FakeDevice's wording (serve_tcp), so a test can treat either program alike
+      const bool v6 = options.host.find(':') != std::string::npos;
+      fprintf(stderr, "error: Can't listen on %s%s%s:%ld: %s\n", v6 ? "[" : "",
+              options.host.c_str(), v6 ? "]" : "", options.port, error.c_str());
+      return 1;
+    }
+  } else if (!p.pty.open(&error)) {
     fprintf(stderr, "error: can't set up a pseudo-terminal: %s\n", error.c_str());
     return 1;
   }
+  const std::string where = p.use_tcp ? p.tcp.address() : p.pty.port();
+  const char* const hint =
+      p.use_tcp ? "Connect to that address (one client at a time)" : "Open that port";
 
   struct sigaction sa;
   memset(&sa, 0, sizeof(sa));
@@ -198,14 +293,14 @@ int main(int argc, char** argv) {
   sigaction(SIGTERM, &sa, nullptr);
   signal(SIGPIPE, SIG_IGN);  // a closed stdout must not kill the device
 
-  p.device.begin(p.link, p.board);
+  p.device.begin(p.link(), p.board);
   p.next_tick = p.board.micros() + kTickUs;
 
-  reply(p.link.port());
+  reply(where);
   fprintf(stderr,
-          "RoboSimDevice native_device (%ld channels) on %s. Open that port; Ctrl-C to stop.\n"
+          "RoboSimDevice native_device (%ld channels) on %s. %s; Ctrl-C to stop.\n"
           "Test hooks on stdin, %s\n",
-          options.channels, p.link.port().c_str(), kCommandsHelp);
+          options.channels, where.c_str(), hint, kCommandsHelp);
   fflush(stderr);
 
   Hooks hooks{p.device, p.board, p.axes, &Program::settle, &p};
@@ -221,9 +316,7 @@ int main(int argc, char** argv) {
     fd_set writable;
     FD_ZERO(&readable);
     FD_ZERO(&writable);
-    FD_SET(p.link.fd(), &readable);
-    if (p.link.pending()) FD_SET(p.link.fd(), &writable);
-    int top = p.link.fd();
+    int top = p.addTo(&readable, &writable);
     if (stdin_open) {
       FD_SET(STDIN_FILENO, &readable);
       if (STDIN_FILENO > top) top = STDIN_FILENO;
@@ -254,7 +347,7 @@ int main(int argc, char** argv) {
   }
 
   const int sig = g_signal;
-  p.link.close();
+  p.close();
   if (sig == SIGINT) return 130;  // as Python's KeyboardInterrupt in FakeDevice's main()
   signal(sig, SIG_DFL);           // anything else: end by the signal, as Python does
   raise(sig);
