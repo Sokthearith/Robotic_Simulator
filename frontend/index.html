@@ -74,11 +74,13 @@
           </label>
           <select id="select-robot-type"
             class="cursor-pointer rounded-lg border border-primary/40 bg-surface-2 px-3 py-1.5 text-xs font-bold text-primary focus:outline-none"></select>
+          <!-- Fixed-width readouts: they change every frame while the robot moves, and the top bar is
+               right-aligned, so a growing number would shove every panel to its left. -->
           <div class="hw-compact border-l border-line pl-4 text-xs text-muted">
-            Latency <span id="hud-latency" class="num font-bold text-primary">-- ms</span>
+            Latency <span id="hud-latency" class="num inline-block min-w-[8ch] text-right font-bold text-primary">-- ms</span>
           </div>
           <div class="hw-compact border-l border-line pl-4 text-xs text-muted">
-            IK error <span id="hud-error" class="num font-bold text-live">0.00 mm</span>
+            IK error <span id="hud-error" class="num inline-block min-w-[9ch] text-right font-bold text-live">0.00 mm</span>
           </div>
         </div>
       </div>

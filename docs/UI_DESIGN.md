@@ -244,7 +244,10 @@ in `frontend/tests/e2e/telemetry-graphs.spec.ts`.
   pointer ("at 12.34 s"), so values are accessible without the chart.
 - ✅ **Pause / Resume** (button or `P`; `P` is ignored while typing in a text
   field or inside a dialog): the charts and values freeze and stay readable;
-  data keeps arriving underneath. **Zoom:** drag across a chart (time only), or
+  data keeps arriving underneath. Hovering a chart shows the exact values at
+  that instant ("at 12.34 s"); keyboard focus on a chart has no cursor of its
+  own, so from the keyboard the values text gives the exact latest (or, when
+  paused, frozen) values. **Zoom:** drag across a chart (time only), or
   **Zoom in** from the keyboard (the newest half); zooming pauses. **Reset
   zoom** goes back to the 10 s window; **Resume** follows live again.
 - ✅ **Export CSV** of what is visible (the zoomed span, if zoomed), made in the
@@ -263,6 +266,59 @@ in `frontend/tests/e2e/telemetry-graphs.spec.ts`.
 - ✅ **Speed:** redraws are throttled to animation frames; the median chart
   update (`setData` with uPlot's draw) is well under 8 ms, measured in the e2e
   test through `window.__robosimGraphStats`.
+
+---
+
+## 7a. Tuning panel (Advanced · Phase 5)
+
+✅ Built in P5-T8 (`frontend/src/ui/tuning/`), checked with axe in both themes
+in `frontend/tests/e2e/tuning.spec.ts`. What it sends (`hw.gains`, `hw.step`,
+`hw.record.*`, `analysis.sysid`) is answered by the backend's tuning API
+(P5-T6, [WEBSOCKET_API.md §5](WEBSOCKET_API.md#control-and-analysis--phase-5));
+a backend without it answers `NOT_AVAILABLE`, which the panel puts in plain
+words ("This version of the backend can't do that yet").
+
+- **Where:** a collapsible card on the right, under the top bar and above the
+  HUD, as wide as the HUD. Advanced mode only, collapsed by default: a
+  **Tuning** header button (`aria-expanded`) and a one-line summary.
+- **One joint at a time**, chosen from the mapped joints (the device and
+  channel are written under it). Empty states, each with its next action: no
+  device → *Connect a device*; nothing mapped → *Open the connect wizard*.
+- **PID gains:** one field per name in the channel's `gains` capability, in
+  its order; the panel names no gain itself. Without `pid_tuning` (or a
+  channel that lists no gains) the fields are replaced by a plain sentence.
+  Values are checked before sending (a number, 0 or more; an empty field keeps
+  its value). **Apply** sends `hw.gains`; *Last applied* shows the reply. A
+  `CONFIRM_NEEDED` answer opens a dialog naming each held-back gain, from its
+  old value to the new one ("from unknown, the board's default" when the
+  backend never sent it); **Cancel** has the focus, **Send anyway** resends
+  with `confirm`. After a second change, **Restore previous gains** puts back,
+  in one click, the values from before the last change (with *Before the last
+  change: …* under it). A gain first sent in that change had the board's own
+  value before, which protocol v0 can't read, so it stays and the note says so.
+  Neither the backend nor the board reports default gains, so the panel can't
+  offer "factory defaults": send the defaults once, and every later change can
+  be undone.
+- **Step test:** a step size in the joint's display unit (degrees or mm, at
+  most 5, like a jog), then **Run step**. The chart shows the commanded ramp
+  (amber, dashed) and the position (primary, solid); the metrics are written
+  in words: "Overshoot 12 % (the joint went 0.6° past the target)", rise time,
+  settling time ("didn't settle" when it never did), steady-state and
+  tracking error.
+- **Recordings:** **Record** (an optional length, else 60 s) and **Stop**;
+  the list holds what this tab saw (`hw.recording`, including a recording
+  that stopped by itself, and each step test's), newest first, each with
+  **Download CSV** (`/api/recordings/{id}.csv`).
+- **Fit a model:** the position model (DC motor) or the speed model (first
+  order + dead time), a finished recording, **Fit**. The parameters are listed
+  with their units, R² in words ("explains 97 % of how the joint moved"), a
+  warning below R² 0.8, and the model's curve (dashed) over the data.
+- **Can't be used now?** A button that can't be used (motors off, another tab
+  controls the device, nothing recorded yet) stays focusable,
+  `aria-disabled`, and says why under it, like *Enable motors*.
+- **Keyboard:** every control is a native button, field, list or link in the
+  Tab order; **Enter** presses a button (`Space` is STOP while a device is
+  connected).
 
 ---
 
