@@ -111,17 +111,19 @@ hardware work starts.
 Brings the owner's v7.4 prototype (`legacy/v7.4/`, reference only) into our
 architecture: math in Python, loops on the device, settings in the profile.
 
-| Item | Status |
+Rewritten short on 2026-12-08 (owner: "don't overcomplicate it"): seven
+areas, the simplest version of each; cosmetic extras skipped.
+
+| Area | Status |
 |---|---|
-| Contracts: WebSocket and REST stubs, device protocol additions, `robot-description/0.2`, `hardware-profile/0.2`, `program-0.1` | 📋 P7-T1 |
-| Motion in the backend: trapezoid/quintic moves, Cartesian linear moves, programs (**simulator only**, owner), tool jog in world/tool frame, workspace sampling and reach ([ADR-0030](adr/0030-motion-programs-in-the-backend.md)) | 📋 P7-T2, T3, T4 |
-| Robot file 0.2: wall/ceiling mounts, mimic joints; STL/OBJ converted to GLB on URDF import; capsule collision for editor-made robots ([ADR-0021](adr/0021-mesh-formats-and-collision-capsules.md), [0022](adr/0022-mimic-joints.md), [0024](adr/0024-robot-mounts.md)) | 📋 P7-T5, T6, T7 |
-| Simulation 2.0 in the main app: program tab, charts of the last move + CSV, tool jog, workspace cloud, view controls (ortho, presets, edges, PNG), drag the IK target, collision HUD with depth | 📋 P7-T8…T11 |
-| Robot builder as the editor's start view: templates, parts and modules, end effectors, mounts, styles, paint, CAD-style parts, stat bars, undo/redo, *Try in the simulator* ([ADR-0023](adr/0023-robot-builder-in-the-editor.md)) | 📋 P7-T12, T13, T14 |
-| Hardware setup v2: driver catalog with architectures and motor types, power and level-shifter checks, live wiring diagram, collapsible panels, sketches for every supported driver | 📋 P7-T15…T18 |
-| Firmware and protocol: two encoders per joint, RC servo and encoder-only channels, AS5047/AS5600, dual-PWM DC drivers, `GET_GAINS`, `TEST_MOVE` ([ADR-0025](adr/0025-dual-encoders-per-joint.md), [0026](adr/0026-rc-servo-and-encoder-only-channels.md)) | 📋 P7-T19…T22; bench tests HT-30…HT-35 |
-| Motor lab: 2–60 s window, encoder compare (backlash, drift, gear check), step IAE, hints and run overlay, test patterns, telemetry rate from baud; tuned gains saved to the profile ([ADR-0027](adr/0027-settings-saved-to-the-profile.md)) | 📋 P7-T23, T24 |
-| Calibration wizard: wiring, direction, gear ratio, travel limits, first tuning, save to the profile, "✓ calibrated"; SAFETY.md rules 11 (bench motions) and 12 (RC servos), approved by the owner ([ADR-0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | 📋 P7-T25, T26; HT-36, HT-37 |
+| Contracts: WebSocket/REST stubs, `robot-description/0.2`, `hardware-profile/0.2`, `program-0.1` | ✅ P7-T1 |
+| A. Motion: joint and linear moves, programs (**simulator only**), tool jog, workspace ([ADR-0030](adr/0030-motion-programs-in-the-backend.md)) | 🚧 |
+| B. Model 0.2: mounts, mimic joints, capsule collision, STL/OBJ import ([ADR-0021](adr/0021-mesh-formats-and-collision-capsules.md), [0022](adr/0022-mimic-joints.md), [0024](adr/0024-robot-mounts.md)) | 🚧 |
+| C. Simulation 2.0 UI: program panel, charts, jog, workspace cloud, views, drag target | 🚧 |
+| D. Robot builder in the editor ([ADR-0023](adr/0023-robot-builder-in-the-editor.md)) | 📋 after B |
+| E. Hardware setup v2: driver catalog, checks, wiring diagram, sketches | 🚧 |
+| F. Protocol + firmware: second encoder, RC servo, encoder-only, `GET_GAINS`, `TEST_MOVE` ([ADR-0025](adr/0025-dual-encoders-per-joint.md), [0026](adr/0026-rc-servo-and-encoder-only-channels.md)) | 🚧 |
+| G. Motor lab + calibration wizard; SAFETY.md rules 11 and 12 ([ADR-0027](adr/0027-settings-saved-to-the-profile.md), [0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | 📋 after F |
 | Power-on pose zeroing (v7.4) | Not adopted ([ADR-0028](adr/0028-no-power-on-pose-zeroing.md), SAFETY.md rule 8) |
 
 ## Future · 🔮
@@ -139,7 +141,7 @@ architecture: math in Python, loops on the device, settings in the profile.
 |---|---|---|---|
 | 3 | Project license: MIT or Apache-2.0 (software), and CERN-OHL for the PCB? | Before the first public release | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
-| 28 | Lab test patterns on real motors: bench motions under rule 11, or simulator only like programs? | Phase 7 (P7-T23) | Open: the plan's default is rule 11 (ADR-0029); the owner may say simulator only |
+| 28 | Lab test patterns on real motors: bench motions under rule 11, or simulator only like programs? | Phase 7 (area G) | Open: the plan's default is rule 11 (ADR-0029); the owner may say simulator only |
 
 Every settled decision has its own record in [adr/](adr/) (0001–0030). The
 detailed plans of the closed Phases 1.5–6 were removed on 2026-12-08 once
