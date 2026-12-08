@@ -82,8 +82,23 @@ function recordFrames(page: Page): { sent: Frame[]; received: Frame[] } {
 
 const ofType = (frames: Frame[], type: string) => frames.filter((m) => m.type === type);
 
+/**
+ * The dialog isn't rebuilt while nothing it shows changes: the same `#cw-motors`
+ * node is still in the page a second later, through the `state` stream and `hw.status`.
+ */
+async function notRebuilt(page: Page): Promise<void> {
+  const motors = await page.locator('#cw-motors').elementHandle();
+  await page.waitForTimeout(1000);
+  expect(await motors!.evaluate((el) => el.isConnected)).toBe(true);
+  await motors!.dispose();
+}
+
 async function axe(page: Page, include: string): Promise<void> {
   const result = await new AxeBuilder({ page }).include(include).analyze();
+  // axe finishes its run in a blank page of the same context, which leaves this page in
+  // the background: Chromium then throttles its animation frames, and locator checks
+  // (boundingBox, visible) can stall for seconds. Bring it back to the front.
+  await page.bringToFront();
   expect(result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(', ')})`)).toEqual([]);
 }
 
@@ -140,6 +155,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       await expect(wizard).toContainText('shoulder');
       await page.locator('#cw-next').click(); // Save mapping
       await expect(wizard).toContainText("Let's check each motor turns the right way.");
+      await notRebuilt(page); // motors off: telemetry and hw.status only
       await expect(wizard).toContainText('E-stop');
       await expect(page.locator('#cw-row-shoulder')).toBeVisible();
       await expect(page.locator('#cw-row-elbow')).toBeVisible();
@@ -149,7 +165,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
 
       // ---- 2. turn the motors on (hardware mode first) ----------------------
       const motors = page.locator('#cw-motors');
-      expect((await motors.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await motors.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await motors.click();
       await expect(motors).toHaveText('Turn motors off');
       expect(frames.sent.map((m) => m.type).filter((t) => t === 'session.set_mode' || t === 'hw.enable')).toEqual([
@@ -158,10 +174,11 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       ]);
       await expect(page.locator('#mode-badge')).toHaveText('Hardware'); // the shell followed session.mode
       await expect(page.locator('#cw-jog-now-shoulder')).not.toHaveText('—');
+      await notRebuilt(page); // motors on, holding still: the 30 Hz state stream changes nothing shown
 
       // ---- 3. jog the shoulder +5°: measured change ≈ +5° ------------------
       await jogPlus(page, frames, 'shoulder');
-      expect((await page.locator('#cw-jog-plus-shoulder').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await page.locator('#cw-jog-plus-shoulder').boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await axe(page, 'dialog.cw'); // with the question showing
 
       // ---- 4. "No, flip it": disable, then hw.map with direction −1 --------
@@ -227,7 +244,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       // ---- 7. Enable motors: the wizard closes, motors on -------------------
       const next = page.locator('#cw-next');
       await expect(next).toHaveText('Enable motors');
-      expect((await next.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await next.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await axe(page, 'dialog.cw'); // every row checked
       const motions = ofType(frames.received, 'hw.motion').length;
       await next.click();

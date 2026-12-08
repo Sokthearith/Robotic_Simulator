@@ -14,6 +14,7 @@ import type {
 import { WsRequestError, type Outgoing } from '../../src/api/ws';
 import {
   ConnectWizard,
+  ConnectWizardView,
   deviceWhere,
   formatValue,
   JOG_ANGLE,
@@ -1134,6 +1135,236 @@ describe('step ④: test and enable', () => {
     const { wizard, fake } = await motorsOn();
     fake.emit(device('dev1', { status: 'disconnected', reason: 'unplugged' }));
     expect(wizard.state.test).toMatchObject({ enabled: false, rows: [], measured: null });
+  });
+});
+
+// ---- the view: a small DOM, just enough for the dialog ---------------------
+// (The unit tests run in Node; this stands in for the browser's DOM.)
+
+class FakeNode {
+  parentNode: FakeElement | null = null;
+  remove(): void {
+    if (!this.parentNode) return;
+    const kids = this.parentNode.childNodes;
+    kids.splice(kids.indexOf(this), 1);
+    this.parentNode = null;
+  }
+  get textContent(): string {
+    return '';
+  }
+}
+
+class FakeText extends FakeNode {
+  constructor(public data: string) {
+    super();
+  }
+  override get textContent(): string {
+    return this.data;
+  }
+}
+
+class FakeElement extends FakeNode {
+  readonly childNodes: FakeNode[] = [];
+  readonly attrs = new Map<string, string>();
+  private readonly listeners = new Map<string, ((ev: unknown) => void)[]>();
+  constructor(
+    readonly doc: FakeDocument,
+    readonly tagName: string,
+  ) {
+    super();
+  }
+  get id(): string {
+    return this.attrs.get('id') ?? '';
+  }
+  set className(v: string) {
+    this.attrs.set('class', v);
+  }
+  get className(): string {
+    return this.attrs.get('class') ?? '';
+  }
+  readonly classList = { add: (c: string) => (this.className = `${this.className} ${c}`.trim()) };
+  setAttribute(k: string, v: string): void {
+    this.attrs.set(k, v);
+  }
+  getAttribute(k: string): string | null {
+    return this.attrs.get(k) ?? null;
+  }
+  removeAttribute(k: string): void {
+    this.attrs.delete(k);
+  }
+  append(...nodes: (FakeNode | string)[]): void {
+    for (const n of nodes) this.appendChild(typeof n === 'string' ? new FakeText(n) : n);
+  }
+  appendChild(n: FakeNode): FakeNode {
+    n.remove();
+    n.parentNode = this;
+    this.childNodes.push(n);
+    return n;
+  }
+  before(...nodes: FakeNode[]): void {
+    const parent = this.parentNode!;
+    for (const n of nodes) {
+      n.remove();
+      n.parentNode = parent;
+      parent.childNodes.splice(parent.childNodes.indexOf(this), 0, n);
+    }
+  }
+  contains(n: unknown): boolean {
+    for (let x = n as FakeNode | null; x; x = x.parentNode) if (x === this) return true;
+    return false;
+  }
+  override get textContent(): string {
+    return this.childNodes.map((n) => n.textContent).join('');
+  }
+  override set textContent(v: string) {
+    for (const n of [...this.childNodes]) n.remove();
+    this.append(v);
+  }
+  addEventListener(type: string, fn: (ev: unknown) => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  click(): void {
+    for (const fn of this.listeners.get('click') ?? []) fn({ type: 'click', target: this });
+  }
+  focus(): void {
+    this.doc.activeElement = this;
+  }
+  matches(selector: string): boolean {
+    if (selector !== ':disabled') throw new Error(`FakeElement.matches(${selector})`);
+    return this.attrs.has('disabled');
+  }
+  querySelector(selector: string): FakeElement | null {
+    if (!selector.startsWith('#')) throw new Error(`FakeElement.querySelector(${selector})`);
+    return this.find((e) => e.id === selector.slice(1));
+  }
+  find(test: (e: FakeElement) => boolean): FakeElement | null {
+    for (const n of this.childNodes) {
+      if (!(n instanceof FakeElement)) continue;
+      if (test(n)) return n;
+      const found = n.find(test);
+      if (found) return found;
+    }
+    return null;
+  }
+}
+
+class FakeDialog extends FakeElement {
+  open = false;
+  showModal(): void {
+    this.open = true;
+  }
+  close(): void {
+    this.open = false;
+  }
+}
+class FakeDetails extends FakeElement {}
+class FakeInput extends FakeElement {}
+
+class FakeDocument {
+  activeElement: FakeElement | null = null;
+  readonly body = new FakeElement(this, 'body');
+  createElement(tag: string): FakeElement {
+    if (tag === 'dialog') return new FakeDialog(this, tag);
+    if (tag === 'details') return new FakeDetails(this, tag);
+    if (tag === 'input') return new FakeInput(this, tag);
+    return new FakeElement(this, tag);
+  }
+  createElementNS(_ns: string, tag: string): FakeElement {
+    return new FakeElement(this, tag);
+  }
+  getElementById(id: string): FakeElement | null {
+    return this.body.find((e) => e.id === id);
+  }
+}
+
+/** A wizard at step ④ and its dialog, drawn on a `FakeDocument`. */
+async function viewAtTest(): Promise<{ wizard: ConnectWizard; fake: FakeClient; doc: FakeDocument }> {
+  const doc = new FakeDocument();
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('HTMLElement', FakeElement);
+  vi.stubGlobal('HTMLDetailsElement', FakeDetails);
+  vi.stubGlobal('HTMLInputElement', FakeInput);
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0));
+  const { wizard, fake } = await motorsOn();
+  new ConnectWizardView(wizard, doc.body as unknown as HTMLElement);
+  fake.emit(fake.state()); // the first measured positions
+  await frame();
+  return { wizard, fake, doc };
+}
+
+/** Let the view draw its next frame. */
+const frame = () => new Promise((r) => setTimeout(r, 1));
+
+describe('step ④ view: telemetry does not rebuild the dialog', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const BUTTONS = ['cw-motors', 'cw-jog-plus-q1', 'cw-jog-minus-q1', 'cw-zero-q2', 'cw-next', 'cw-back', 'cw-stop'];
+  const nodes = (doc: FakeDocument) => BUTTONS.map((id) => doc.getElementById(id));
+
+  it('keeps every button (the same nodes) through 30 state messages that change nothing shown', async () => {
+    const { fake, doc } = await viewAtTest();
+    const before = nodes(doc);
+    expect(before.every((b) => b !== null)).toBe(true);
+    expect(doc.getElementById('cw-jog-now-q1')!.textContent).toBe('0.0°');
+    for (let k = 0; k < 30; k++) {
+      // Below the 0.1° shown, and flipping sign: −0.0° and 0.0° are the same text.
+      fake.q = [(k % 2 ? -1 : 1) * 0.0004 * k * DEG, (k % 2 ? 1e-9 : -1e-9) * k, 0.00001 * (k % 3)];
+      fake.emit(fake.state());
+      // The link's round trip changes every second, and step ④ doesn't show it.
+      fake.emit({ v: 1, type: 'hw.status', device: 'dev1', link: 'ok', rtt_ms: 1 + k / 10 });
+      await frame();
+    }
+    expect(nodes(doc)).toEqual(before);
+    for (const [i, b] of nodes(doc).entries()) expect(b).toBe(before[i]); // identity, not just equal
+    expect(doc.getElementById('cw-jog-now-q1')!.textContent).toBe('0.0°');
+  });
+
+  it('updates a shown value in place: the buttons and focus survive', async () => {
+    const { fake, doc } = await viewAtTest();
+    const before = nodes(doc);
+    const jog = doc.getElementById('cw-jog-plus-q1')!;
+    jog.focus();
+    const now = doc.getElementById('cw-jog-now-q1')!;
+    for (let k = 1; k <= 30; k++) {
+      fake.q = [k * DEG, 0, (k / 10) * 0.001];
+      fake.emit(fake.state());
+      await frame();
+    }
+    expect(now.textContent).toBe('30.0°');
+    expect(doc.getElementById('cw-jog-now-q1')).toBe(now);
+    expect(doc.getElementById('cw-jog-now-q3')!.textContent).toBe('3.0 mm');
+    for (const [i, b] of nodes(doc).entries()) expect(b).toBe(before[i]);
+    expect(doc.activeElement).toBe(jog);
+  });
+
+  it("shows a jog's change in place while the joint moves, and rebuilds once the question appears", async () => {
+    const { wizard, fake, doc } = await viewAtTest();
+    await wizard.jog('q1', 1);
+    await frame();
+    const before = nodes(doc);
+    fake.q = [2.5 * DEG, 0, 0];
+    fake.emit(fake.state());
+    await frame();
+    expect(doc.getElementById('cw-jog-change-q1')!.textContent).toBe('+2.5°');
+    for (const [i, b] of nodes(doc).entries()) expect(b).toBe(before[i]);
+    expect(doc.getElementById('cw-yes-q1')).toBeNull();
+    fake.arrive(); // settled: something new is shown, so the dialog is rebuilt
+    await frame();
+    expect(doc.getElementById('cw-yes-q1')).not.toBeNull();
+    expect(doc.getElementById('cw-jog-change-q1')!.textContent).toBe('+5.0°');
+  });
+
+  it('still rebuilds when something it shows changes (motors off)', async () => {
+    const { wizard, doc } = await viewAtTest();
+    const motors = doc.getElementById('cw-motors')!;
+    expect(motors.textContent).toBe('Turn motors off');
+    await wizard.motorsOff();
+    await frame();
+    const after = doc.getElementById('cw-motors')!;
+    expect(after).not.toBe(motors); // a new dialog was built
+    expect(after.textContent).toBe('Turn on motors for testing');
   });
 });
 

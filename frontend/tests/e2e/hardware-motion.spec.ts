@@ -93,6 +93,10 @@ async function openApp(page: Page): Promise<void> {
 
 async function axe(page: Page, include: string): Promise<void> {
   const result = await new AxeBuilder({ page }).include(include).analyze();
+  // axe finishes its run in a blank page of the same context, which leaves this page in
+  // the background: Chromium then throttles its animation frames, and locator checks
+  // (boundingBox, visible) can stall for seconds. Bring it back to the front.
+  await page.bringToFront();
   expect(result.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(', ')})`)).toEqual([]);
 }
 
@@ -207,7 +211,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       // ---- hardware mode, motors off: locked, no ghost -------------------
       const enableButton = page.locator('#btn-enable');
       await expect(enableButton).toBeVisible();
-      expect((await enableButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect.poll(async () => (await enableButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
       await expect(page.locator('#sb-motors')).toHaveText('Motors off');
       await expect(page.locator('#hw-note-off')).toBeVisible();
       await expect(page.locator('#joint-sliders-container')).toHaveAttribute('inert', '');
