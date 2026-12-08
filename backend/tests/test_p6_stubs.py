@@ -3,6 +3,7 @@
 docs/PLAN-phase-6.md, Step 1 acceptance: the main app is unchanged; every
 editor route exists and answers 501 with the task that builds it. Since P6-T2
 the model takes ``dh`` and ``mesh`` (details in ``test_dh.py``, ``test_model_mesh.py``).
+Since P6-T9 every editor route is built (the hardware routes: ``test_hw_catalog.py``).
 """
 
 from __future__ import annotations
@@ -23,24 +24,6 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(create_app(web_dir=None))
-
-
-ROUTES = [
-    ("GET", "/api/editor/hardware/catalog", "P6-T9"),
-    ("POST", "/api/editor/hardware/check", "P6-T9"),
-    ("PUT", "/api/editor/profiles/bench", "P6-T9"),
-    ("POST", "/api/editor/hardware/sketch", "P6-T9"),
-]
-
-
-@pytest.mark.parametrize(("method", "url", "task"), ROUTES)
-def test_every_editor_route_answers_501_with_its_task(
-    client: TestClient, method: str, url: str, task: str
-) -> None:
-    reply = client.request(method, url, json={})
-    assert reply.status_code == 501, reply.text
-    detail = reply.json()["detail"]
-    assert "isn't built yet" in detail and task in detail and "PLAN-phase-6.md" in detail
 
 
 def test_the_robot_routes_are_unchanged(client: TestClient) -> None:

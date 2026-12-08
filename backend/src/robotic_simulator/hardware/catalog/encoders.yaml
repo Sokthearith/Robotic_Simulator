@@ -1,0 +1,22 @@
+# Encoders (the profile's devices[].channels[].encoder), by the type the board
+# reports in CAPABILITIES. Which driver takes which: drivers.yaml's variants.
+
+encoders:
+  - id: odrive
+    title: The ODrive's own encoder
+    pins: []
+    settings: []
+
+  - id: step_count
+    title: None (open loop, counts the steps sent)
+    pins: []
+    settings: []
+
+  - id: quadrature
+    title: A/B quadrature encoder
+    sketch: Quadrature(a, b, cpr)
+    pins:
+      - {role: enc_a, title: encoder A, direction: in, required: true}
+      - {role: enc_b, title: encoder B, direction: in, required: true}
+    settings:
+      - {name: cpr, title: Counts per turn (4 × lines), min: 1, max: 10000000, required: true}

@@ -1,0 +1,46 @@
+# CAN back ends (the profile's devices[].board.can): how the board talks to
+# ODrive axes. The simple Arduino API's CanBus::twai() and CanBus::mcp2515().
+#
+# pins: each role the back end takes; direction out (the board drives it) or
+# in; fixed: the simple API always uses this GPIO (the profile may leave it out).
+
+bitrates: [125000, 250000, 500000, 1000000]
+
+backends:
+  - id: twai
+    title: The ESP32's own CAN (TWAI) + a transceiver
+    pins:
+      - {role: tx, title: CAN TX, direction: out, required: true}
+      - {role: rx, title: CAN RX, direction: in, required: true}
+    notes: >-
+      A transceiver chip between the ESP32's TX/RX pins and the CAN wires.
+      A 3.3 V one (SN65HVD230, TJA1051T/3) can be wired straight to the ESP32.
+
+  - id: mcp2515
+    title: An MCP2515 SPI CAN module
+    pins:
+      - {role: cs, title: MCP2515 CS, direction: out, required: true}
+      - {role: sck, title: SPI SCK, direction: out, fixed: 18}
+      - {role: miso, title: SPI MISO, direction: in, fixed: 19}
+      - {role: mosi, title: SPI MOSI, direction: out, fixed: 23}
+      - {role: int, title: MCP2515 INT, direction: in, required: false}
+    crystals_hz: [8000000, 16000000, 20000000]
+    warning: >-
+      Most MCP2515 modules run at 5 V, so their SO (MISO) line puts out 5 V:
+      put a 1 kΩ / 2 kΩ divider on it, or the ESP32 pin can be damaged.
+    notes: >-
+      The crystal is printed on the module's metal can (8.000 = 8 MHz): a wrong
+      value gives a wrong bit rate and nothing is received. Needs the
+      autowp-mcp2515 library (Library Manager: "mcp2515"). INT isn't used.
+
+transceivers:
+  - {id: SN65HVD230, title: SN65HVD230 (3.3 V), backend: twai}
+  - {id: TJA1051T/3, title: TJA1051T/3 (3.3 V I/O), backend: twai}
+  - {id: MCP2562, title: "MCP2562 (5 V, VIO at 3.3 V)", backend: twai}
+  - id: TJA1050
+    title: TJA1050 or MCP2551 (5 V)
+    backend: twai
+    warning: >-
+      Its RX output is 5 V: put a 1 kΩ / 2 kΩ divider (or a level shifter) on
+      RX, or use a 3.3 V transceiver, or the ESP32 pin can be damaged.
+  - {id: MCP2515, title: MCP2515 module (its own TJA1050), backend: mcp2515}

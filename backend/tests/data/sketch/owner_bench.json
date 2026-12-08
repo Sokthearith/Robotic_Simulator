@@ -1,0 +1,29 @@
+{
+  "schema": "hardware-profile/0.1",
+  "robot": "two_link_arm",
+  "devices": [
+    {
+      "name": "bench",
+      "transport": {"type": "serial", "port": "auto", "match_vid_pid": "1A86:7523", "baud": 921600},
+      "channels": [
+        {"ch": 0, "motor": {"type": "odrive_can", "node_id": 2}, "encoder": {"type": "odrive"}}
+      ],
+      "board": {
+        "id": "firebeetle2_esp32e",
+        "link": "usb",
+        "can": {
+          "backend": "mcp2515",
+          "bitrate": 250000,
+          "crystal_hz": 8000000,
+          "transceiver": "MCP2515",
+          "pins": {"cs": 5, "sck": 18, "miso": 19, "mosi": 23}
+        },
+        "channels": [{"ch": 0, "pins": {}}]
+      }
+    }
+  ],
+  "mapping": {
+    "shoulder": {"device": "bench", "channel": 0, "gear_ratio": 100, "direction": 1, "zero_offset": "0deg"},
+    "elbow": null
+  }
+}

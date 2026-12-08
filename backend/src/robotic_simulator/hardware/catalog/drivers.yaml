@@ -1,0 +1,46 @@
+# Motor drivers (the profile's devices[].channels[].motor). Each variant is a
+# motor type with the encoder type it goes with, as the board reports them in
+# CAPABILITIES (docs/ARDUINO_API.md, "The motor and encoder type each driver
+# reports"). sketch: the simple Arduino API's description of it.
+
+drivers:
+  - id: odrive_can
+    title: ODrive / MKS ODrive Mini (CAN)
+    sketch: ODrive(can, node)
+    needs_can: true
+    variants:
+      - {motor: odrive_can, encoder: odrive}
+    pins: []
+    settings:
+      - {name: node_id, title: CAN node id, min: 0, max: 63, required: true}
+    notes: >-
+      The ODrive runs the motor's loop. Set it up with odrivetool first
+      (docs/boards/esp32-can-odrive.md), and give the sketch its current limit.
+
+  - id: step_dir
+    title: Stepper on a step/dir driver (A4988, DRV8825, TMC2209)
+    sketch: StepDir(step, dir, en)
+    variants:
+      - {motor: stepper_open_loop, encoder: step_count}
+      - {motor: stepper_closed_loop, encoder: quadrature}
+    pins:
+      - {role: step, title: STEP, direction: out, required: true}
+      - {role: dir, title: DIR, direction: out, required: true}
+      - {role: en, title: EN, direction: out, required: false}
+    settings:
+      - {name: steps_per_rev, title: Full steps per turn, min: 1, max: 100000}
+      - {name: microsteps, title: Microsteps, min: 1, max: 256}
+    notes: Put a resistor on EN so the driver stays off while the board boots.
+
+  - id: pwm_hbridge
+    title: DC motor on an H-bridge (L298N, TB6612FNG, MD10C)
+    sketch: PwmHBridge(pwm, dir)
+    variants:
+      - {motor: dc, encoder: quadrature}
+    pins:
+      - {role: pwm, title: PWM, direction: out, required: true}
+      - {role: dir, title: DIR (or IN1), direction: out, required: true}
+      - {role: in2, title: IN2, direction: out, required: false}
+      - {role: en, title: EN / STBY, direction: out, required: false}
+    settings: []
+    notes: A DC motor always needs an encoder.

@@ -1,0 +1,194 @@
+# The boards the hardware setup offers (ADR-0019; docs/HARDWARE_SETUP.md).
+#
+# Ported from the owner's v6 prototype (legacy/v6, frontend/js/hw-catalog.js),
+# plus the FireBeetle 2 ESP32-E of the owner's bench and the Phase 4
+# reference boards. Data only: the frontend renders it and never names a
+# board itself. hardware/catalog.py loads and checks this file.
+#
+# Fields (all pins are GPIO numbers; "a-b" is a range):
+#   id            the profile's devices[].board.id
+#   title         what the setup shows
+#   family        esp32 | esp32s3 | esp32c3 | avr | rp2040 | stm32
+#   simple_api    tested: the simple Arduino API (RoboSim.h, ADR-0015) is
+#                 built for it in CI; untested: it should build (an ESP32
+#                 Arduino core) but nobody has tried; no: the board uses its
+#                 firmware port (docs/boards/), so no sketch is generated
+#   arduino_board Tools > Board in the Arduino IDE
+#   links         how the computer reaches it (links.yaml)
+#   can_backends  can.yaml back ends this board can run
+#   pin_checks    false: pins aren't checked (pin names this catalog can't hold)
+#   pin_format    how the board names a pin (default "GPIO {}"; the Mega: "pin {}")
+#   gpios         the GPIOs the chip has
+#   input_only    GPIOs that can't drive an output
+#   reserved      GPIO -> why it can't be used (an error)
+#   strapping     GPIO -> what it sets at boot (a warning)
+#   caution       GPIO -> why to be careful (a warning)
+#   encoder_pins  if given, the only GPIOs an encoder may use (interrupt pins)
+#   defaults      the usual pins: spi, i2c, twai, mcp2515
+#   extends       copy another board, then change what is listed here
+#   doc, notes    where to read more, and what to know
+
+boards:
+  - id: esp32_devkit
+    title: ESP32 DevKit (ESP32-WROOM-32)
+    family: esp32
+    simple_api: tested
+    arduino_board: ESP32 Dev Module
+    links: [usb, wifi]
+    can_backends: [twai, mcp2515]
+    gpios: [0-19, 21-23, 25-27, 32-39]
+    input_only: [34-39]
+    reserved:
+      1: the USB serial port's TX (the link to the computer)
+      3: the USB serial port's RX (the link to the computer)
+      6-11: used by the flash chip
+    strapping:
+      0: a boot strapping pin (it must be high at boot, or the board waits for a download)
+      2: a strapping pin (it must be low or floating at boot)
+      5: a strapping pin (SDIO timing at boot); fine for a chip-select, which idles high
+      12: a strapping pin (it sets the flash voltage); a pull-up on it can stop the board booting
+      15: a strapping pin (boot messages); keep it free of pull-downs
+    defaults:
+      spi: {sck: 18, miso: 19, mosi: 23}
+      i2c: {sda: 21, scl: 22}
+      twai: {tx: 5, rx: 4}
+      mcp2515: {cs: 5}
+    doc: docs/ARDUINO_API.md
+    notes: The board the simple Arduino API is built for in CI (esp32_easy_example).
+
+  - id: firebeetle2_esp32e
+    extends: esp32_devkit
+    title: FireBeetle 2 ESP32-E (DFRobot)
+    doc: docs/boards/esp32-can-odrive.md
+    notes: >-
+      The owner's bench board: an ESP32-WROOM-32E module, so the same GPIOs and
+      rules as the ESP32 DevKit. Not every GPIO is on its header: check
+      DFRobot's pinout before you wire.
+
+  - id: esp32_s3_devkitc
+    title: ESP32-S3 (DevKitC-1 and USB-C boards)
+    family: esp32s3
+    simple_api: untested
+    arduino_board: ESP32S3 Dev Module
+    links: [usb, wifi]
+    can_backends: [twai]
+    gpios: [0-21, 26-48]
+    input_only: []
+    reserved:
+      26-32: used by the flash chip
+    strapping:
+      0: a boot strapping pin
+      3: a strapping pin
+      45: a strapping pin
+      46: a strapping pin
+    caution:
+      19: native USB D- (in use when Serial is the USB-C port)
+      20: native USB D+ (in use when Serial is the USB-C port)
+      33-37: used by the PSRAM on octal-PSRAM modules (N8R8, N16R8)
+      43: UART0 TX (in use when Serial is the USB-UART port)
+      44: UART0 RX (in use when Serial is the USB-UART port)
+    defaults:
+      spi: {sck: 12, miso: 13, mosi: 11}
+      i2c: {sda: 8, scl: 9}
+      twai: {tx: 5, rx: 4}
+      mcp2515: {cs: 10}
+    notes: >-
+      The simple Arduino API should build for it but isn't tested yet. CAN:
+      TWAI with a transceiver only, since the simple API wires an MCP2515 to
+      GPIO 18, 19 and 23, the ESP32's SPI pins (this chip has no GPIO 23).
+
+  - id: esp32_c3_devkitm
+    title: ESP32-C3 (DevKitM and Super Mini)
+    family: esp32c3
+    simple_api: untested
+    arduino_board: ESP32C3 Dev Module
+    links: [usb, wifi]
+    can_backends: [twai]
+    gpios: [0-21]
+    input_only: []
+    reserved:
+      12-17: used by the flash chip
+    strapping:
+      2: a strapping pin
+      8: a strapping pin (the onboard LED on many boards)
+      9: the BOOT button and a strapping pin
+    caution:
+      18: native USB D- (in use when Serial is the USB-C port)
+      19: native USB D+ (in use when Serial is the USB-C port)
+      20: UART0 RX (in use when Serial is a USB-UART chip)
+      21: UART0 TX (in use when Serial is a USB-UART chip)
+    defaults:
+      spi: {sck: 4, miso: 5, mosi: 6}
+      i2c: {sda: 8, scl: 9}
+      twai: {tx: 1, rx: 0}
+      mcp2515: {cs: 7}
+    notes: >-
+      The simple Arduino API should build for it but isn't tested yet; the
+      C3 has no pulse counter, so an A/B encoder may not work. CAN: TWAI with
+      a transceiver only, since the simple API wires an MCP2515 to GPIO 18,
+      19 and 23 (this chip has no GPIO 23).
+
+  # ---- The Phase 4 reference boards (docs/PLAN-phase-4.md): their own
+  # firmware ports, configured in firmware/src/<board>/board_config.h.
+  - id: arduino_mega2560
+    title: Arduino Mega 2560
+    family: avr
+    simple_api: "no"
+    pin_format: pin {}
+    arduino_board: Arduino Mega or Mega 2560
+    links: [usb]
+    can_backends: []
+    gpios: [0-69]
+    input_only: []
+    reserved:
+      0: the USB serial port's RX (the link to the computer)
+      1: the USB serial port's TX (the link to the computer)
+    caution:
+      13: the onboard LED
+    encoder_pins: [2, 3, 18, 19, 20, 21]
+    defaults:
+      spi: {sck: 52, miso: 50, mosi: 51}
+      i2c: {sda: 20, scl: 21}
+    doc: docs/boards/arduino-mega2560.md
+    notes: >-
+      Pins 54 to 69 are A0 to A15. Encoders need interrupt pins (2, 3, 18, 19,
+      20, 21). Its firmware is the arduino_mega2560 build; the simple Arduino
+      API doesn't run on it.
+
+  - id: rp2040_pico
+    title: Raspberry Pi Pico (RP2040)
+    family: rp2040
+    simple_api: "no"
+    pin_format: GP{}
+    arduino_board: Raspberry Pi Pico (earlephilhower core)
+    links: [usb]
+    can_backends: []
+    gpios: [0-29]
+    input_only: []
+    reserved:
+      23: the Pico's power-supply mode pin (not on the header)
+      24: VBUS sense (not on the header)
+      25: the onboard LED (not on the header)
+      29: VSYS sense, ADC3 (not on the header)
+    defaults:
+      spi: {sck: 18, miso: 16, mosi: 19}
+      i2c: {sda: 4, scl: 5}
+    doc: docs/boards/rp2040-pico.md
+    notes: >-
+      Pin numbers are GPIO numbers (GP2), not the header's physical pins. Its
+      firmware is the rp2040_pico build; the simple Arduino API doesn't run on it.
+
+  - id: stm32_nucleo_f446re
+    title: STM32 Nucleo-F446RE
+    family: stm32
+    simple_api: "no"
+    arduino_board: Nucleo-64 (board part number Nucleo F446RE)
+    links: [usb]
+    can_backends: []
+    pin_checks: false
+    gpios: []
+    doc: docs/boards/stm32-nucleo-f446re.md
+    notes: >-
+      Its pins have port names (PB10), which this catalog doesn't hold yet,
+      so they aren't checked. Its firmware is the stm32_nucleo_f446re build;
+      the simple Arduino API doesn't run on it.
