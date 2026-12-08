@@ -65,6 +65,7 @@ def create_app(
     app = FastAPI(title="Robotic Simulator", version=__version__, lifespan=lifespan)
     app.state.hardware = devices
     catalog = RobotCatalog(robots_dir)
+    app.state.catalog = catalog  # for the routers (Phase 6: api/editor/*)
 
     async def read_json(request: Request) -> dict[str, Any]:
         body = await request.body()
@@ -80,8 +81,11 @@ def create_app(
     def list_robots() -> JSONResponse:
         out = []
         for entry in catalog.entries():
+            # ADR-0019: shipped with the app, or made in the editor (Phase 6
+            # gives the catalog's entries a source; until then all are built in).
+            source = getattr(entry, "source", "builtin")
             if entry.model is not None:
-                out.append({**entry.model.summary(), "problems": []})
+                out.append({**entry.model.summary(), "problems": [], "source": source})
             else:
                 assert entry.error is not None
                 out.append(
@@ -91,6 +95,7 @@ def create_app(
                         "description": None,
                         "joints": None,
                         "problems": [str(p) for p in entry.error.problems],
+                        "source": source,
                     }
                 )
         return JSONResponse(out)

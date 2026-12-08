@@ -23,7 +23,7 @@ The backend listens on **`127.0.0.1:8000`** (localhost only).
 | Channel | Used for |
 |---|---|
 | `GET /` | The built frontend |
-| `GET /api/robots` | ✅ List robot files: `[{name, title, description, joints, problems}]`. `joints` is the number of moving joints; a file that fails to load has `joints: null` and its error messages in `problems` |
+| `GET /api/robots` | ✅ List robot files: `[{name, title, description, joints, problems, source}]`. `joints` is the number of moving joints; a file that fails to load has `joints: null` and its error messages in `problems`. `source` is `"builtin"` (shipped) or `"user"` (made in the robot editor, 📋 Phase 6, [ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) |
 | `GET /api/robots/{name}` | ✅ One loaded, SI-normalized robot model ([format](ROBOT_DESCRIPTION.md#10-loaded-model-served-to-the-frontend)). `404 {detail, available}` for an unknown name, `422 {detail, problems}` for a file with errors |
 | `GET /api/health` | 📋 `{ok, version, protocol_versions}` |
 | `WS /ws` | ✅ Everything live: commands, state, hardware and telemetry |
@@ -361,7 +361,7 @@ A **series** is `{name, unit, t: [s], y: [...]}`, at most 2,000 points
 { "v": 1, "type": "error", "re": "c-42", "code": "CONFIRM_NEEDED",
   "message": "kp 40 is more than 10 times its current value (2.5), so nothing was sent",
   "hint": "Check the value, then send it again with confirm",
-  "details": ["kp: 2.5 -> 40"] }
+  "details": { "gains": { "kp": { "current": 2.5, "requested": 40.0 } } } }
 ```
 
 ## 6. Error codes
@@ -382,7 +382,7 @@ A **series** is `{name, unit, t: [s], y: [...]}`, at most 2,000 points
 | `HW_NOT_READY` | Hardware motion isn't possible yet: not in hardware mode, motors not enabled (motion, `hw.jog`, `hw.speed`), unmapped joints, no position telemetry, the robot file lacks limits, a position outside the limits, a mapping change or `hw.set_zero` while enabled |
 | `NOT_SUPPORTED` | The device can't do it, by its `CAPABILITIES`; nothing was sent. `hw.set_zero` without `set_zero` in `features`; `hw.map` to a channel without `position` control or `pos` telemetry, or with a profile's motor or encoder type the channel doesn't list ([§5, What the device can do](#what-the-device-can-do)) |
 | `NOT_AVAILABLE` | Not in this version yet: a valid request whose handler hasn't landed (Phase 5's control and analysis requests until P5-T6, [§5](#control-and-analysis--phase-5)) |
-| `CONFIRM_NEEDED` | `hw.gains`: a gain more than 10× its current value (or non-zero where `kp` / `pos_gain` was 0); nothing was sent. Send it again with `confirm: true` (📋 Phase 5, P5-T6) |
+| `CONFIRM_NEEDED` | `hw.gains`: a gain more than 10× its current value (or non-zero where `kp` / `pos_gain` was 0); nothing was sent. Send it again with `confirm: true`. `details` is `{gains: {name: {current, requested}}}`, each gain held back (📋 Phase 5, P5-T6) |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
 ## 7. Types in code

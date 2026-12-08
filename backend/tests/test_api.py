@@ -58,6 +58,7 @@ def test_robots_lists_the_shipped_files(client: TestClient) -> None:
     assert by_name["articulated"]["joints"] == 6
     assert by_name["scara"]["title"] == "4-DOF SCARA Assembly Robot"
     assert by_name["scara"]["problems"] == []
+    assert {r["source"] for r in resp.json()} == {"builtin"}  # user robots: Phase 6
 
 
 def test_robot_is_served_in_si_units(client: TestClient) -> None:
@@ -86,6 +87,7 @@ def test_bad_robot_file_is_a_422_with_every_problem(tmp_path: Path) -> None:
 
     listed = client.get("/api/robots").json()
     assert listed[0]["joints"] is None
+    assert listed[0]["source"] == "builtin"
     assert "not a link (did you mean 'fore_link'?)" in listed[0]["problems"][0]
 
     resp = client.get("/api/robots/two_link_arm")

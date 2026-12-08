@@ -170,8 +170,8 @@ export interface RobotSummary {
   description: string | null;
   joints: number | null;
   problems: string[];
-  /** Shipped with the app, or made in the robot editor (Phase 6, ADR-0019; absent before P6-T6: builtin). */
-  source?: 'builtin' | 'user';
+  /** Shipped with the app, or made in the robot editor (Phase 6, ADR-0019). */
+  source: 'builtin' | 'user';
 }
 
 // ---------------------------------------------------------------------------
@@ -581,8 +581,13 @@ export interface CollisionDetails {
   at: number;
 }
 
+/** `CONFIRM_NEEDED` (WEBSOCKET_API.md §6): each gain held back, its value now and the one asked for. */
+export interface ConfirmDetails {
+  gains: Record<string, { current: number; requested: number }>;
+}
+
 /** Usually plain lines; some codes carry structure instead (WEBSOCKET_API.md §6). */
-export type ErrorDetails = string[] | CollisionDetails | Record<string, unknown>;
+export type ErrorDetails = string[] | CollisionDetails | ConfirmDetails | Record<string, unknown>;
 
 export interface ErrorMessage extends WsReplyBase {
   type: 'error';
@@ -594,8 +599,8 @@ export interface ErrorMessage extends WsReplyBase {
 
 /**
  * `details` as plain lines, whatever their shape: a list stays as it is;
- * `{pairs, at}` reads `"upper_arm and floor"`, `"at 0.42"`; other keys read
- * `"key: value"`.
+ * `{pairs, at}` reads `"upper_arm and floor"`, `"at 0.42"`; `{gains}` reads
+ * `"kp: 2.5 → 40"`; other keys read `"key: value"`.
  */
 export function detailLines(details: ErrorDetails | undefined): string[] {
   if (details === undefined) return [];
@@ -606,6 +611,10 @@ export function detailLines(details: ErrorDetails | undefined): string[] {
       for (const pair of value) lines.push(Array.isArray(pair) ? pair.join(' and ') : String(pair));
     } else if (key === 'at' && typeof value === 'number') {
       lines.push(`at ${Number(value.toPrecision(4))}`);
+    } else if (key === 'gains' && typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      for (const [name, change] of Object.entries(value as ConfirmDetails['gains'])) {
+        lines.push(`${name}: ${change.current} → ${change.requested}`);
+      }
     } else {
       lines.push(`${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
     }

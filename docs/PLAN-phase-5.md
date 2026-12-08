@@ -236,7 +236,8 @@ profiles/esp32_odrive_can.example.yaml
 - [ ] **P5-T9** Firmware `SET_GAINS` and the bandwidth measurement:
   decoder and handler in the library (`protocol/`, `device/`, `channel/`),
   the `DRIVER` fault code in the firmware enum, `ChannelInfo` gains names,
-  `pid_tuning` in `features` when every channel has a tunable controller;
+  `pid_tuning` in `features` when at least one channel has a tunable controller
+  (each such channel lists its `gains`, DEVICE_PROTOCOL §4);
   `PidController::setGains` keeps the integrator, clamped. **The
   delegating-channel hook** for P5-T11: `Device` drives channels through an
   `IChannel` interface (configure, enable, target, stop, tick, status,
@@ -478,7 +479,7 @@ closes. A file can move to a later task once the earlier owner's PR is merged
 | P5-T6 | Tuning API in the session | `session/hardware.py`, `hardware/manager.py`, `hardware/devices/client.py`, `backend/tests/test_ws_tuning.py` | T1, T2, T4, T5 | feat/p5-t6-tuning-api |
 | P5-T7 | Telemetry dock (uPlot) | `frontend/src/ui/graphs/*` (after T1), `frontend/tests/unit/graphs*.test.ts`, `frontend/tests/e2e/telemetry-graphs.spec.ts`, `docs/UI_DESIGN.md` (after P4-T9) | T1 | feat/p5-t7-graphs |
 | P5-T8 | Tuning panel | `frontend/src/ui/tuning/*` (after T1), `frontend/tests/unit/tuning*.test.ts`, `frontend/tests/e2e/tuning.spec.ts`, `docs/GETTING_STARTED.md` (after P4-T9) | T1, T6 (for its e2e) | feat/p5-t8-tuning-ui |
-| P5-T9 | Firmware `SET_GAINS` + v0 bandwidth | `firmware/lib/RoboSimDevice/src/{protocol,device,channel}/*`, `firmware/test/{test_protocol,test_device,test_channel}/*`, `firmware/test/vectors/*`, `tools/measure_bandwidth.py`, `backend/tests/test_bandwidth.py`, `docs/DEVICE_PROTOCOL.md` §8 (after T1) | T1 | feat/p5-t9-fw-gains |
+| P5-T9 | Firmware `SET_GAINS` + v0 bandwidth | `firmware/lib/RoboSimDevice/src/{protocol,device,channel}/*`, `firmware/test/{test_protocol,test_device,test_channel}/*`, `firmware/test/vectors/*`, `tools/make_protocol_vectors.py` (`SET_GAINS` out of `FIRMWARE_LATER`), `tools/measure_bandwidth.py`, `backend/tests/test_bandwidth.py`, `docs/DEVICE_PROTOCOL.md` §8 (after T1) | T1 | feat/p5-t9-fw-gains |
 | P5-T10 | CANSimple codec + simulated ODrive | `firmware/lib/RoboSimDevice/src/odrive/CanSimple.*`, `firmware/lib/RoboSimDevice/src/sim/{SimCanBus,SimODrive}.*`, `firmware/test/test_odrive_sim/*` | T1 | feat/p5-t10-sim-odrive |
 | P5-T11 | ODrive channel, CAN back ends, ESP32 app | `firmware/lib/RoboSimDevice/src/odrive/ODriveChannel.*`, `firmware/lib/RoboSimDevice/src/boards/esp32/can/*`, `firmware/src/esp32_odrive/*` (after T1), `firmware/src/native_device/*`, `firmware/test/test_odrive_channel/*`, `backend/tests/test_firmware_odrive.py`, `backend/tests/test_firmware_gains.py`, `profiles/esp32_odrive_can.example.yaml`, `docs/boards/esp32-can-odrive.md` (after the Phase 4 close PR), `docs/HARDWARE_ABSTRACTION.md` | T1, T4, T9, T10, P4-T10 (conformance levels) | feat/p5-t11-odrive-channel |
 | P5-T12 | Simple Arduino API | `firmware/lib/RoboSimDevice/src/RoboSim.h`, `firmware/lib/RoboSimDevice/src/easy/*`, `firmware/lib/RoboSimDevice/library.properties`, `firmware/lib/RoboSimDevice/library.json`, `firmware/lib/RoboSimDevice/examples/*`, `firmware/src/esp32_easy_example/*` (after T1), `firmware/test/test_easy/*`, `docs/ARDUINO_API.md` | T1, T10, T11 | feat/p5-t12-arduino-api |
