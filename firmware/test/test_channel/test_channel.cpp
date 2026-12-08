@@ -618,6 +618,208 @@ void test_pid_proportional_and_limit() {
   TEST_ASSERT_EQUAL_FLOAT(-1.5f, pid.update(0.0f, 0.0f, 0.0f));  // dt 0: no update
 }
 
+// ---------------------------------------------------------------------------
+// SET_GAINS (P5-T9, ADR-0011), the DRIVER fault, and IChannel
+
+void test_set_gains_by_name_all_or_nothing() {
+  SimAxis a;
+  a.channel.begin();
+  PidGains start;
+  start.kp = 40.0f;
+  start.ki = 1.0f;
+  start.kd = 0.5f;
+  start.i_max = 2.0f;
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.configure(Limits{}, start, StopMode::Decel));
+
+  // Names not given keep their value.
+  const GainSetting two[] = {{"kp", 12.5}, {"i_max", 0.25}};
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.setGains(two, 2));
+  TEST_ASSERT_EQUAL_FLOAT(12.5f, a.channel.gains().kp);
+  TEST_ASSERT_EQUAL_FLOAT(1.0f, a.channel.gains().ki);
+  TEST_ASSERT_EQUAL_FLOAT(0.5f, a.channel.gains().kd);
+  TEST_ASSERT_EQUAL_FLOAT(0.25f, a.channel.gains().i_max);
+  TEST_ASSERT_EQUAL_FLOAT(12.5f, a.pid.gains().kp);  // the controller has them too
+
+  // One bad entry refuses them all: nothing changes.
+  const PidGains before = a.channel.gains();
+  const GainSetting unknown[] = {{"kd", 3.0}, {"kq", 1.0}};
+  const GainSetting negative[] = {{"kd", 3.0}, {"ki", -0.5}};
+  const GainSetting huge[] = {{"kd", 3.0}, {"kp", 1e300}};  // finite, but not as a float
+  const GainSetting nan_value[] = {{"kd", static_cast<double>(NAN)}};
+  const GainSetting no_name[] = {{nullptr, 1.0}};
+  TEST_ASSERT_EQUAL(Result::Invalid, a.channel.setGains(unknown, 2));
+  TEST_ASSERT_EQUAL(Result::Invalid, a.channel.setGains(negative, 2));
+  TEST_ASSERT_EQUAL(Result::Invalid, a.channel.setGains(huge, 2));
+  TEST_ASSERT_EQUAL(Result::Invalid, a.channel.setGains(nan_value, 1));
+  TEST_ASSERT_EQUAL(Result::Invalid, a.channel.setGains(no_name, 1));
+  TEST_ASSERT_EQUAL_FLOAT(before.kp, a.channel.gains().kp);
+  TEST_ASSERT_EQUAL_FLOAT(before.kd, a.channel.gains().kd);
+  TEST_ASSERT_EQUAL_FLOAT(before.ki, a.channel.gains().ki);
+
+  // 0 is a valid gain; so is -0.
+  const GainSetting zeros[] = {{"ki", 0.0}, {"kd", -0.0}};
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.setGains(zeros, 2));
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, a.channel.gains().ki);
+
+  // CONFIGURE_JOINT without `pid` keeps the gains SET_GAINS set (§3); with
+  // `pid` it replaces them all.
+  const GainSetting kp7[] = {{"kp", 7.0}};
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.setGains(kp7, 1));
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.configure(Limits{}, StopMode::Decel));
+  TEST_ASSERT_EQUAL_FLOAT(7.0f, a.channel.gains().kp);
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.configure(Limits{}, nullptr, StopMode::Decel));
+  TEST_ASSERT_EQUAL_FLOAT(7.0f, a.channel.gains().kp);
+  TEST_ASSERT_EQUAL_FLOAT(7.0f, a.pid.gains().kp);
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.configure(Limits{}, start, StopMode::Decel));
+  TEST_ASSERT_EQUAL_FLOAT(40.0f, a.channel.gains().kp);
+
+  // The names the channel offers are exactly the ones it takes.
+  TEST_ASSERT_EQUAL(4, Channel::kGainCount);
+  for (uint8_t i = 0; i < Channel::kGainCount; ++i) {
+    const GainSetting one[] = {{Channel::kGainNames[i], 1.0}};
+    TEST_ASSERT_EQUAL(Result::Ok, a.channel.setGains(one, 1));
+  }
+}
+
+void test_set_gains_while_enabled_keeps_target_and_fault_state() {
+  SimAxis a;
+  enableAt(a);
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.setPosition(1.0));
+  run(a, 0.1f);  // mid-move
+  const float target = a.channel.target();
+  const float setpoint = a.channel.setpoint();
+  const TrajectoryMode mode = a.channel.mode();
+  const GainSetting soft[] = {{"kp", 25.0}};
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.setGains(soft, 1));
+  // Nothing about the motion changed: same target, setpoint, mode; still enabled.
+  TEST_ASSERT_EQUAL_FLOAT(target, a.channel.target());
+  TEST_ASSERT_EQUAL_FLOAT(setpoint, a.channel.setpoint());
+  TEST_ASSERT_EQUAL(mode, a.channel.mode());
+  TEST_ASSERT_TRUE(a.channel.enabled());
+  TEST_ASSERT_TRUE(a.channel.canMove());
+  // ...and the move still finishes, without a fault, under the new gain.
+  float err_before = a.channel.error();
+  float max_jump = 0.0f;
+  for (int i = 0; i < 1500; ++i) {
+    a.tick(kDt);
+    max_jump = std::fmax(max_jump, std::fabs(a.channel.error() - err_before));
+    err_before = a.channel.error();
+  }
+  TEST_ASSERT_EQUAL(Fault::None, a.channel.fault());
+  TEST_ASSERT_FLOAT_WITHIN(1e-3f, 1.0f, a.channel.position());
+  TEST_ASSERT_TRUE(max_jump < 0.02f);  // err stays continuous (gains_checks.py's bound)
+
+  // A latched fault stays latched: SET_GAINS doesn't clear it.
+  a.channel.raiseFault(Fault::FollowingError);
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.setGains(soft, 1));
+  TEST_ASSERT_EQUAL(Fault::FollowingError, a.channel.fault());
+  TEST_ASSERT_FALSE(a.channel.enabled());
+}
+
+void test_pid_set_gains_keeps_the_integrator_clamped() {
+  PidGains g;
+  g.kp = 0.0f;
+  g.ki = 10.0f;
+  g.i_max = 1.0f;
+  PidController pid(g);
+  for (int i = 0; i < 200; ++i) pid.update(1.0f, 0.0f, kDt);  // I = 10·1·0.2 → clamped at 1
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, 1.0f, pid.iTerm());
+
+  PidGains wider = g;
+  wider.i_max = 5.0f;  // a looser bound keeps the integral as it is
+  pid.setGains(wider);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, 1.0f, pid.iTerm());
+
+  PidGains tighter = g;
+  tighter.i_max = 0.25f;  // a tighter one clamps it at once, before the next update
+  pid.setGains(tighter);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, 0.25f, pid.iTerm());
+  TEST_ASSERT_EQUAL_FLOAT(0.25f, pid.gains().i_max);
+
+  // Negative side too.
+  for (int i = 0; i < 200; ++i) pid.update(-1.0f, 0.0f, kDt);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, -0.25f, pid.iTerm());
+  tighter.i_max = 0.1f;
+  pid.setGains(tighter);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, -0.1f, pid.iTerm());
+}
+
+void test_driver_fault_disables_and_latches() {
+  TEST_ASSERT_EQUAL_STRING("DRIVER", faultCode(Fault::Driver));
+  SimAxis a;
+  enableAt(a);
+  a.channel.setVelocity(1.0);
+  run(a, 0.1f);
+  a.channel.raiseFault(Fault::Driver);
+  TEST_ASSERT_FALSE(a.channel.enabled());
+  TEST_ASSERT_FALSE(a.motor.enabled());
+  TEST_ASSERT_EQUAL(Fault::Driver, a.channel.fault());
+  TEST_ASSERT_EQUAL(Result::Faulted, a.channel.enable());
+  a.channel.clearFault();
+  TEST_ASSERT_EQUAL(Result::NotEnabled, a.channel.setPosition(0.0));
+  TEST_ASSERT_EQUAL(Result::Ok, a.channel.enable());
+}
+
+void test_channel_through_ichannel() {
+  SimAxis a;
+  IChannel& c = a.channel;  // what RoboSimDevice holds
+  TEST_ASSERT_TRUE(c.begin());
+  Limits limits;
+  limits.min = -1.0;
+  limits.max = 1.0;
+  PidGains pid;
+  pid.kp = 30.0f;
+  TEST_ASSERT_EQUAL(Result::Ok, c.configure(limits, &pid, StopMode::Hold));
+  TEST_ASSERT_EQUAL_FLOAT(30.0f, a.channel.gains().kp);
+  TEST_ASSERT_EQUAL(Result::Ok, c.configure(limits, nullptr, StopMode::Hold));  // keeps them
+  TEST_ASSERT_EQUAL_FLOAT(30.0f, a.channel.gains().kp);
+  TEST_ASSERT_EQUAL(StopMode::Hold, a.channel.stopMode());
+
+  TEST_ASSERT_EQUAL(Result::NotEnabled, c.setPosition(0.5, INFINITY));
+  TEST_ASSERT_EQUAL(Result::Ok, c.enable());
+  TEST_ASSERT_EQUAL(Result::Config, c.configure(limits, nullptr, StopMode::Hold));  // enabled
+  TEST_ASSERT_EQUAL(Result::Limit, c.setPosition(1.5, INFINITY));
+  TEST_ASSERT_EQUAL(Result::Ok, c.setPosition(0.5, INFINITY));
+  for (int i = 0; i < 1000; ++i) {
+    a.motor.step(kDt);
+    c.update(kDt);
+  }
+  ChannelState st = c.state();
+  TEST_ASSERT_TRUE(st.enabled);
+  TEST_ASSERT_FALSE(st.homed);
+  TEST_ASSERT_EQUAL(Fault::None, st.fault);
+  TEST_ASSERT_EQUAL_FLOAT(a.channel.position(), c.telemetry(Signal::Position));
+  TEST_ASSERT_EQUAL_FLOAT(a.channel.velocity(), c.telemetry(Signal::Velocity));
+  TEST_ASSERT_EQUAL_FLOAT(a.channel.current(), c.telemetry(Signal::Current));
+  TEST_ASSERT_EQUAL_FLOAT(a.channel.error(), c.telemetry(Signal::Error));
+  TEST_ASSERT_EQUAL_FLOAT(a.channel.output(), c.telemetry(Signal::Output));
+  TEST_ASSERT_FLOAT_WITHIN(1e-3f, 0.5f, c.telemetry(Signal::Position));
+
+  TEST_ASSERT_EQUAL(Result::Ok, c.setVelocity(0.5));
+  c.stop(StopMode::Hold);
+  TEST_ASSERT_EQUAL(TrajectoryMode::Hold, a.channel.mode());
+  TEST_ASSERT_EQUAL(Result::Ok, c.setZero(0.0f));
+  TEST_ASSERT_TRUE(c.state().homed);
+
+  c.raiseFault(Fault::Driver);
+  Fault code = Fault::None;
+  TEST_ASSERT_TRUE(c.takeNewFault(code));
+  TEST_ASSERT_EQUAL(Fault::Driver, code);
+  TEST_ASSERT_FALSE(c.takeNewFault(code));  // once per fault
+  st = c.state();
+  TEST_ASSERT_FALSE(st.enabled);
+  TEST_ASSERT_EQUAL(Fault::Driver, st.fault);
+  c.clearFault();
+  TEST_ASSERT_EQUAL(Fault::None, c.state().fault);
+  TEST_ASSERT_EQUAL(Result::Ok, c.enable());
+  c.stop(StopMode::Disable);
+  TEST_ASSERT_FALSE(c.state().enabled);
+
+  const GainSetting g[] = {{"kd", 0.5}};
+  TEST_ASSERT_EQUAL(Result::Ok, c.setGains(g, 1));
+  TEST_ASSERT_EQUAL_FLOAT(0.5f, a.channel.gains().kd);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_step_1rad_settles_in_trapezoid_time);
@@ -646,5 +848,10 @@ int main() {
   RUN_TEST(test_pid_integrates_unsaturated);
   RUN_TEST(test_pid_derivative_on_measurement);
   RUN_TEST(test_pid_proportional_and_limit);
+  RUN_TEST(test_set_gains_by_name_all_or_nothing);
+  RUN_TEST(test_set_gains_while_enabled_keeps_target_and_fault_state);
+  RUN_TEST(test_pid_set_gains_keeps_the_integrator_clamped);
+  RUN_TEST(test_driver_fault_disables_and_latches);
+  RUN_TEST(test_channel_through_ichannel);
   return UNITY_END();
 }

@@ -1,8 +1,11 @@
 #include "Channel.h"
 
 #include <float.h>
+#include <string.h>
 
 namespace robosim {
+
+const char* const Channel::kGainNames[] = {"kp", "ki", "kd", "i_max"};
 
 Channel::Channel(IMotor& motor, IEncoder& encoder, IController& controller)
     : motor_(motor), encoder_(encoder), controller_(controller) {}
@@ -33,6 +36,38 @@ Result Channel::configure(const Limits& limits, const PidGains& pid, StopMode st
 
 Result Channel::configure(const Limits& limits, StopMode stop_mode) {
   return configure(limits, gains_, stop_mode);
+}
+
+Result Channel::configure(const Limits& limits, const PidGains* pid, StopMode stop_mode) {
+  return configure(limits, pid != nullptr ? *pid : gains_, stop_mode);
+}
+
+Result Channel::setGains(const GainSetting* gains, uint8_t count) {
+  PidGains next = gains_;
+  for (uint8_t i = 0; i < count; ++i) {
+    const double v = gains[i].value;
+    const char* name = gains[i].name;
+    // Finite and >= 0 as sent, and still finite as a float (1e300 isn't).
+    if (name == nullptr || !isfinite(v) || !(v >= 0.0) || !isfinite(static_cast<float>(v))) {
+      return Result::Invalid;
+    }
+    const float f = static_cast<float>(v);
+    if (strcmp(name, "kp") == 0) {
+      next.kp = f;
+    } else if (strcmp(name, "ki") == 0) {
+      next.ki = f;
+    } else if (strcmp(name, "kd") == 0) {
+      next.kd = f;
+    } else if (strcmp(name, "i_max") == 0) {
+      next.i_max = f;
+    } else {
+      return Result::Invalid;
+    }
+  }
+  if (!next.valid()) return Result::Invalid;
+  gains_ = next;
+  controller_.setGains(gains_);  // keeps its integrator, clamped to the new i_max
+  return Result::Ok;
 }
 
 Result Channel::enable() {
@@ -191,6 +226,22 @@ void Channel::update(float dt) {
 
   u_ = controller_.update(traj_.position(), pos_, dt);
   motor_.setOutput(u_);
+}
+
+float Channel::telemetry(Signal signal) const {
+  switch (signal) {
+    case Signal::Position:
+      return position();
+    case Signal::Velocity:
+      return velocity();
+    case Signal::Current:
+      return current();
+    case Signal::Error:
+      return error();
+    case Signal::Output:
+      return output();
+  }
+  return 0.0f;
 }
 
 float Channel::output() const {

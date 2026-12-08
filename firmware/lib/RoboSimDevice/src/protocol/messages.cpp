@@ -1,9 +1,11 @@
 #include "protocol/messages.h"
 
+#include "compat.h"
+
 namespace robosim {
 namespace protocol {
 
-const char* stopModeName(StopMode mode) {
+ROBOSIM_NO_SWITCH_TABLE const char* stopModeName(StopMode mode) {
   switch (mode) {
     case StopMode::Decel:
       return "decel";
@@ -15,7 +17,7 @@ const char* stopModeName(StopMode mode) {
   return "?";
 }
 
-const char* telemetryFieldName(TelemetryField field) {
+ROBOSIM_NO_SWITCH_TABLE const char* telemetryFieldName(TelemetryField field) {
   switch (field) {
     case TelemetryField::Pos:
       return "pos";
@@ -31,7 +33,7 @@ const char* telemetryFieldName(TelemetryField field) {
   return "?";
 }
 
-const char* deviceStateName(DeviceState state) {
+ROBOSIM_NO_SWITCH_TABLE const char* deviceStateName(DeviceState state) {
   switch (state) {
     case DeviceState::Idle:
       return "idle";
@@ -45,7 +47,7 @@ const char* deviceStateName(DeviceState state) {
   return "?";
 }
 
-const char* hostTypeName(HostType type) {
+ROBOSIM_NO_SWITCH_TABLE const char* hostTypeName(HostType type) {
   switch (type) {
     case HostType::Hello:
       return "HELLO";
@@ -75,6 +77,8 @@ const char* hostTypeName(HostType type) {
       return "CLEAR_FAULT";
     case HostType::SetZero:
       return "SET_ZERO";
+    case HostType::SetGains:
+      return "SET_GAINS";
   }
   return "?";
 }

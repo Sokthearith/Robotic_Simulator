@@ -17,12 +17,17 @@
 //   - |setpoint − measured| > the following-error threshold
 //     → disable, latch FOLLOWING_ERROR;
 // - an unhealthy encoder (checked enabled or not) → disable, latch ENCODER.
+//
+// It implements IChannel, the interface RoboSimDevice drives channels
+// through; the methods below keep their own names, so code that holds a
+// Channel works as before.
 #pragma once
 
 #include <stdint.h>
 
 #include "../compat.h"
 
+#include "IChannel.h"
 #include "IController.h"
 #include "IEncoder.h"
 #include "IMotor.h"
@@ -32,7 +37,7 @@
 
 namespace robosim {
 
-class Channel {
+class Channel : public IChannel {
  public:
   /// Default following-error threshold (rad), FakeDevice's.
   static constexpr float kDefaultFollowingErrorLimit = 0.5f;
@@ -46,13 +51,15 @@ class Channel {
 
   /// Start the encoder and leave the motor disabled (SAFETY.md rule 1).
   /// false: the encoder didn't start (update() will latch ENCODER).
-  bool begin();
+  bool begin() override;
 
   // --- configuration (CONFIGURE_JOINT) ------------------------------------
   /// Refused with Config while enabled, or if a value is invalid.
   /// The overload without gains keeps the current ones (`pid` omitted).
   Result configure(const Limits& limits, const PidGains& pid, StopMode stop_mode);
   Result configure(const Limits& limits, StopMode stop_mode);
+  /// IChannel's form: `pid` nullptr keeps the current gains.
+  Result configure(const Limits& limits, const PidGains* pid, StopMode stop_mode) override;
   /// The following-error threshold (> 0). Not in protocol v0: a board setting.
   void setFollowingErrorLimit(float limit) { following_limit_ = limit; }
   float followingErrorLimit() const { return following_limit_; }
@@ -60,37 +67,49 @@ class Channel {
   // --- motion --------------------------------------------------------------
   /// ENABLE: Faulted while a fault is latched. Otherwise powers the motor and
   /// holds where it is (an enabled channel stops its motion: FakeDevice).
-  Result enable();
+  Result enable() override;
   /// DISABLE: the same as stop(StopMode::Disable).
   void disable() { stop(StopMode::Disable); }
   /// SET_POSITION. `vel_max` caps the speed of this move (> 0; infinity: no cap).
   /// Taken in double, as decoded: the target is checked against the limits
   /// before it is narrowed to float, so a target just past a limit is refused.
-  Result setPosition(double pos, double vel_max = INFINITY);
+  Result setPosition(double pos, double vel_max = INFINITY) override;
   /// SET_VELOCITY. |vel| over limits.vel is refused (Limit), compared in double.
-  Result setVelocity(double vel);
+  Result setVelocity(double vel) override;
   /// STOP mode. Decel and Hold do nothing on a disabled channel.
-  void stop(StopMode mode);
+  void stop(StopMode mode) override;
   /// SET_ZERO: the current measured position becomes `pos`. The motor doesn't
   /// move: the setpoint and target shift with it. Invalid for a non-finite pos.
-  Result setZero(float pos);
+  Result setZero(float pos) override;
 
   // --- faults ----------------------------------------------------------------
   /// Latch a fault raised outside the channel (watchdog, E-stop, driver) and do
   /// its §6 action: LIMIT → decel; WATCHDOG → the configured stop_mode;
   /// anything else → disable. The first latched fault keeps its code; the
   /// action runs anyway.
-  void raiseFault(Fault code);
+  void raiseFault(Fault code) override;
   /// CLEAR_FAULT: drop the latched fault; motion then needs ENABLE again.
-  void clearFault();
+  void clearFault() override;
   /// A fault latched since the last call (once per fault), for the device to
   /// report with FAULT. false when there is none.
-  bool takeNewFault(Fault& code);
+  bool takeNewFault(Fault& code) override;
 
   // --- control loop ---------------------------------------------------------
   /// One control tick of `dt` seconds: read the encoder, check faults, step
   /// the trajectory, run the controller, command the motor.
-  void update(float dt);
+  void update(float dt) override;
+
+  // --- gains (SET_GAINS, ADR-0011) -------------------------------------------
+  /// The names setGains() takes: the PidGains fields. Whether the device
+  /// offers them to the host is the board's choice (ChannelInfo::gains).
+  static const char* const kGainNames[];
+  static constexpr uint8_t kGainCount = 4;
+  /// New gains by name ("kp", "ki", "kd", "i_max"), enabled or not, all or
+  /// none: Invalid for an unknown name or a value that isn't a finite float
+  /// >= 0. The others keep their value. The controller keeps its integrator,
+  /// clamped to the new i_max; the trajectory, the target and any latched
+  /// fault are untouched. CONFIGURE_JOINT's `pid` replaces them all again.
+  Result setGains(const GainSetting* gains, uint8_t count) override;
 
   // --- state -----------------------------------------------------------------
   bool enabled() const { return enabled_; }
@@ -102,6 +121,7 @@ class Channel {
   StopMode stopMode() const { return stop_mode_; }
   const PidGains& gains() const { return gains_; }
   TrajectoryMode mode() const { return traj_.mode(); }
+  ChannelState state() const override { return {enabled_, homed_, fault_}; }
 
   // --- telemetry (as of the last update) ------------------------------------
   /// Measured position (rad or m), after SET_ZERO.
@@ -120,6 +140,8 @@ class Channel {
   float setpoint() const { return traj_.position(); }
   float setpointVelocity() const { return traj_.velocity(); }
   float target() const { return traj_.target(); }
+  /// One of the values above, by Signal (IChannel).
+  float telemetry(Signal signal) const override;
 
  private:
   void measure();

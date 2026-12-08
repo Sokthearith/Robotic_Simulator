@@ -23,6 +23,17 @@
 #undef isfinite
 #undef isnan
 
+// Put on a function whose switch maps an enum to a constant (a name, a text).
+// avr-gcc turns such a switch into a table of pointers (CSWTCH), and on AVR
+// every table is copied into RAM at start-up: about 90 bytes of the Mega's
+// 8 KB for the library's few name lookups. As code, they cost a little flash
+// instead. Elsewhere it changes nothing.
+#if defined(__AVR__)
+#define ROBOSIM_NO_SWITCH_TABLE __attribute__((optimize("no-tree-switch-conversion")))
+#else
+#define ROBOSIM_NO_SWITCH_TABLE
+#endif
+
 namespace robosim {
 
 /// True when `double` is only as wide as float (avr-gcc's default).

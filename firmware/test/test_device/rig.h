@@ -90,6 +90,7 @@ struct Reply {
   std::vector<long> cap_channels;
   long watchdog_ms = -1, max_telemetry_hz = -1;
   std::vector<std::string> features;
+  std::vector<std::vector<std::string>> cap_gains;  // per channel; empty: no "gains"
   // STATUS
   std::vector<StatusChannel> status;
   long uptime_ms = -1;
@@ -109,7 +110,8 @@ Reply parseReply(const std::string& line);
 constexpr size_t kMaxAxes = 8;
 
 struct Rig {
-  explicit Rig(size_t channels = 2, uint32_t watchdog_ms = 250, bool start = true);
+  explicit Rig(size_t channels = 2, uint32_t watchdog_ms = 250, bool start = true,
+               const robosim::ChannelInfo& info = robosim::ChannelInfo::defaults());
 
   FakeBoard board;
   MemoryTransport link{board};

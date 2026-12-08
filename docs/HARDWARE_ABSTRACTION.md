@@ -366,14 +366,17 @@ command the motor. Call it at a fixed rate (1 kHz) from a timer task.
 | `IBoard` | `micros()` (64-bit, never wraps), `estopActive()`, `uid()`, `vbus(&volts)`, `lock()` / `unlock()` | 🟡 `Esp32Board` (FreeRTOS mutex, 1 kHz control task), 🟡 `Stm32Board` (1 kHz timer interrupt; the lock masks it in the NVIC), 🟡 `Rp2040Board` (control loop on core 1, pico-sdk mutex), 🟡 `ArduinoBoard` (Timer1 interrupt; the lock masks it), ✅ `PosixBoard` (`native_device`) |
 | `IMotor` | `enable()`, `disable()`, `enabled()`, `setOutput(u)`, `capabilities()` → `MotorCapabilities {max_output, velocity_output, current_sense}`, `current()` | 🟡 `StepDirMotor` (ESP32: a hardware timer; STM32: 32-bit timer PWM), 🟡 `PioStepMotor` (RP2040 PIO), 🟡 `PwmHBridgeMotor` (DC, Arduino), ✅ `SimMotor`; 📋 `HobbyServo`, ODrive over CAN (Phase 5), 🔮 `BldcFocMotor` |
 | `IEncoder` | `begin()`, `update(dt)` (once per tick, before reading), `readCounts()`, `position()`, `velocity()`, `healthy()` | 🟡 `QuadratureEncoder` (ESP32 PCNT, overflow handled), 🟡 `TimerEncoder` (STM32 timer encoder mode, 16 bits extended in software), 🟡 `PioQuadratureEncoder` (RP2040 PIO), 🟡 `InterruptQuadratureEncoder` (Arduino pin interrupts), ✅ `SimEncoder`; 📋 `As5047Encoder` (SPI), `As5600Encoder` (I²C), `AbzEncoder` (+ index homing), `StepCountEncoder` (open-loop fallback) |
-| `IController` | `update(target, measured, dt)` → `u`, `reset()`, `setGains(PidGains)`, `setOutputLimit(limit)`, `shift(delta)` (after `SET_ZERO`) | ✅ `PidController` (anti-windup, derivative on measurement); 📋 `PassThrough` |
-| `ChannelInfo` (a struct) | What a channel reports in `CAPABILITIES`: `motor`, `encoder` and `control` types, `telemetry` fields, `max_rate_hz`, and an optional `settings` | ✅ `ChannelInfo::defaults()` (FakeDevice's channel), 🟡 `ClosedLoopStepperSettings::channelInfo()` |
+| `IController` | `update(target, measured, dt)` → `u`, `reset()`, `setGains(PidGains)` (also while running, for `SET_GAINS`: the integral is kept, clamped to the new `i_max`), `setOutputLimit(limit)`, `shift(delta)` (after `SET_ZERO`) | ✅ `PidController` (anti-windup, derivative on measurement); 📋 `PassThrough` |
+| `IChannel` | What `RoboSimDevice` drives: `begin()`, `configure(limits, pid*, stop_mode)`, `enable()`, `setPosition(pos, vel_max)`, `setVelocity(vel)`, `stop(mode)`, `update(dt)`, `setZero(pos)`, `raiseFault(code)`, `clearFault()`, `takeNewFault(&code)`, `state()` → `{enabled, homed, fault}`, `telemetry(signal)`, `setGains(gains, count)` (by name, `SET_GAINS`) | ✅ `Channel` (the loop on this board); 📋 `ODriveChannel` (the loop in an ODrive, over CAN, P5-T11) |
+| `ChannelInfo` (a struct) | What a channel reports in `CAPABILITIES`: `motor`, `encoder` and `control` types, `telemetry` fields, `max_rate_hz`, an optional `settings`, and optional `gains` (the names `SET_GAINS` takes; with them the device lists `pid_tuning`) | ✅ `ChannelInfo::defaults()` (FakeDevice's channel), ✅ `ChannelInfo::pidDefaults()` (the same with `kp`, `ki`, `kd`, `i_max`), 🟡 `ClosedLoopStepperSettings::channelInfo()` |
 | `IDriverSettings` | `configure(motor, encoder)`: applies `CONFIGURE_JOINT`'s `motor` and `encoder` objects (steps per rev, microsteps, CPR…) to the drivers; `false` refuses with `NACK CONFIG` | 🟡 `ClosedLoopStepperSettings` (ESP32, STM32, RP2040: one copy each for now), 🟡 `DcQuadratureSettings` (Arduino) |
 
 `Channel` (or `PidChannel`, which brings its own `PidController`) ties one
 motor, one encoder and one controller together with the limits, a
-trapezoidal trajectory and the latched faults. It is not an interface: every
-board uses the same one.
+trapezoidal trajectory and the latched faults. Every board whose loop runs on
+the board uses that same one. The device holds it as an `IChannel`, so a
+channel whose loop runs in a drive (an ODrive over CAN) can stand in its
+place without changing `Channel`.
 
 **Encoder settings are given once,** in `CONFIGURE_JOINT` or compiled in.
 After that every read is just `position()`; callers never pass the encoder
