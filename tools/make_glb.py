@@ -1,6 +1,6 @@
 """Write the demo GLB meshes (P6-T5): binary glTF 2.0, in pure Python.
 
-    python tools/make_glb.py            # writes robots/meshes/demo/*.glb
+    python tools/make_glb.py            # writes robots/meshes/demo/*.glb and dclab/*.glb
 
 A GLB is a 12-byte header, a JSON chunk (the scene, one mesh, its accessors)
 and a BIN chunk (positions, normals, indices). glTF is **Y-up**, in metres;
@@ -19,7 +19,8 @@ import struct
 from collections.abc import Sequence
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent.parent / "robots" / "meshes" / "demo"
+MESHES = Path(__file__).resolve().parent.parent / "robots" / "meshes"
+OUT = MESHES / "demo"
 
 Vec3 = tuple[float, float, float]
 
@@ -211,11 +212,25 @@ def demo_meshes() -> dict[str, bytes]:
     }
 
 
+def dclab_meshes() -> dict[str, bytes]:
+    """robots/dclab_arm.yaml's parts (P6-T11), in its sizes. Each plate starts on
+    its joint axis and runs along +x, its thickness along the axis, as a D-H link."""
+    blue, graphite = (0.15, 0.39, 0.92), (0.22, 0.25, 0.32)
+    return {
+        "base.glb": glb_bytes(column(0.055, 0.08), "base", graphite),
+        "turret.glb": glb_bytes(column(0.045, 0.05), "turret", graphite),
+        "upper_arm.glb": glb_bytes(link_plate(0.035, 0.03, 0.20, 0.03), "upper_arm", blue),
+        "forearm.glb": glb_bytes(link_plate(0.03, 0.02, 0.16, 0.025), "forearm", blue),
+    }
+
+
 def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    for name, data in demo_meshes().items():
-        (OUT / name).write_bytes(data)
-        print(f"wrote {OUT / name} ({len(data)} bytes)")
+    for folder, meshes in (("demo", demo_meshes()), ("dclab", dclab_meshes())):
+        out = MESHES / folder
+        out.mkdir(parents=True, exist_ok=True)
+        for name, data in meshes.items():
+            (out / name).write_bytes(data)
+            print(f"wrote {out / name} ({len(data)} bytes)")
 
 
 if __name__ == "__main__":

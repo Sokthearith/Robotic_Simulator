@@ -1,0 +1,103 @@
+# A Cartesian gantry: three sliding (prismatic) joints, one per axis.
+#
+# Like a 3D printer or a small CNC router: a bridge rides along X on two side
+# rails, a carriage rides along Y on the bridge, and a quill moves the tool up
+# and down. Each joint value is simply "how far along" in metres, so the tool
+# position is easy to predict by hand: a good first robot for learning IK.
+#
+# Conventions: Z up, metres unless a unit is written. Full format: docs/ROBOT_DESCRIPTION.md
+schema: robot-description/0.1
+name: cartesian_gantry
+title: "Cartesian Gantry (XYZ)"
+description: "Three prismatic joints, X, Y and Z, like a 3D printer. The simplest IK."
+base_link: base
+
+materials:
+  frame:    {color: "#475569", roughness: 0.6}
+  rail:     {color: "#cbd5e1", roughness: 0.25, metalness: 0.85}
+  bed:      {color: "#1e293b", roughness: 0.7}
+  carriage: {color: "#f59e0b", roughness: 0.4, metalness: 0.2}
+  tool:     {color: "#e2e8f0", roughness: 0.2, metalness: 0.9}
+
+links:
+  # Fixed frame: a work bed, four legs and two side rails 350 mm up.
+  - name: base
+    visuals:
+      - {name: bed, shape: box, size: [0.70, 0.50, 0.02], origin: {xyz: [0, 0, 0.01]}, material: bed}
+      - {name: leg, shape: box, size: [0.04, 0.04, 0.33], origin: {xyz: [0.35, 0.30, 0.165]}, material: frame}
+      - {name: leg, shape: box, size: [0.04, 0.04, 0.33], origin: {xyz: [-0.35, 0.30, 0.165]}, material: frame}
+      - {name: leg, shape: box, size: [0.04, 0.04, 0.33], origin: {xyz: [0.35, -0.30, 0.165]}, material: frame}
+      - {name: leg, shape: box, size: [0.04, 0.04, 0.33], origin: {xyz: [-0.35, -0.30, 0.165]}, material: frame}
+      - {name: side rail, shape: box, size: [0.74, 0.04, 0.04], origin: {xyz: [0, 0.30, 0.35]}, material: rail}
+      - {name: side rail, shape: box, size: [0.74, 0.04, 0.04], origin: {xyz: [0, -0.30, 0.35]}, material: rail}
+
+  # The bridge: a beam across Y, sitting on both rails. Its frame is the beam's centre.
+  - name: bridge
+    visuals:
+      - {name: bridge beam, shape: box, size: [0.06, 0.66, 0.05], material: carriage}
+
+  # The carriage, on the front face of the beam.
+  - name: carriage
+    visuals:
+      - {name: carriage plate, shape: box, size: [0.03, 0.08, 0.10], origin: {xyz: [0.045, 0, 0]}, material: carriage}
+
+  # The quill: a rod with a nozzle. Its frame is on the carriage; the tip is 120 mm below it.
+  - name: quill
+    visuals:
+      - {name: quill rod, shape: cylinder, radius: 0.015, length: 0.14, origin: {xyz: [0.08, 0, -0.03]}, material: tool}
+      - {name: nozzle, shape: cylinder, radius_top: 0.015, radius_bottom: 0.003, length: 0.02, origin: {xyz: [0.08, 0, -0.11]}, material: tool}
+
+# A prismatic joint slides along its axis; limits are in metres (or "mm").
+# limits.velocity and limits.acceleration are what a motor controller may use
+# (docs/SAFETY.md rule 2); the simulation moves at the velocity limit.
+joints:
+  - name: x_axis
+    type: prismatic
+    parent: base
+    child: bridge
+    origin: {xyz: ["-200mm", 0, "400mm"]}   # the bridge's left end of travel, on the rails
+    axis: [1, 0, 0]                          # slides along +X
+    limits: {lower: 0, upper: "400mm", velocity: "200mm/s", acceleration: "1000mm/s^2"}
+    display: {label: "X", unit: mm}
+
+  - name: y_axis
+    type: prismatic
+    parent: bridge
+    child: carriage
+    origin: {xyz: [0, "-200mm", 0]}          # the carriage's end of travel at -Y
+    axis: [0, 1, 0]                          # slides along +Y
+    limits: {lower: 0, upper: "400mm", velocity: "200mm/s", acceleration: "1000mm/s^2"}
+    display: {label: "Y", unit: mm}
+
+  - name: z_axis
+    type: prismatic
+    parent: carriage
+    child: quill
+    axis: [0, 0, -1]                         # a positive value moves the tool DOWN
+    limits: {lower: 0, upper: "250mm", velocity: "100mm/s", acceleration: "500mm/s^2"}
+    display: {label: "Z (down)", unit: mm}
+
+end_effectors:
+  - name: nozzle_tip
+    parent: quill
+    origin: {xyz: ["80mm", 0, "-120mm"]}     # the tip of the nozzle
+
+ik:
+  solver: dls                                # the generic solver works for sliding joints too
+  orientation: none                          # a gantry can't tilt its tool
+
+collision:
+  floor: true
+
+display:
+  target_range: {x: [-0.12, 0.28], y: [-0.2, 0.2], z: [0.03, 0.28]}   # the whole work volume
+  default_target: [0.08, 0, 0.15]
+  paths:                                     # all inside the work volume above the bed
+    lissajous: {center: [0.08, 0, 0.15], amplitude: [0.15, 0.15, 0.08], frequency: [1, 2, 3]}
+    circle: {center: [0.08, 0, 0.08], radius: 0.15}
+    box: {a: [-0.05, -0.12], b: [0.22, 0.12], z_high: 0.20, z_low: 0.05}   # pick and place
+
+home:                                        # the middle of the work volume
+  x_axis: "200mm"
+  y_axis: "200mm"
+  z_axis: "150mm"

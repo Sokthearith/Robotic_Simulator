@@ -1,0 +1,121 @@
+# DC_LAB bench arm: a small 3-joint arm like the project owner's test bench.
+#
+# Each joint is a brushless motor with a 1:100 gearbox, driven by an
+# MKS ODrive Mini on a CAN bus, all run by one ESP32 board
+# (docs/boards/esp32-can-odrive.md, profiles/esp32_odrive_can.example.yaml).
+# The `hardware:` block on each joint says which device channel drives it and
+# how the gearbox turns motor turns into joint turns.
+#
+# The joints are written as D-H rows (ROBOT_DESCRIPTION.md §4a): from the
+# previous frame, turn theta about z, move d along z, move a along the new x,
+# turn alpha about the new x. A link's frame sits on its joint's axis, with z
+# along the axis and x along the link, which is exactly how the GLB link plates
+# in meshes/dclab/ are drawn (tools/make_glb.py).
+#
+# The links are drawn with GLB meshes; meshes are only drawn, so every link
+# also lists simple `collisions` shapes (a cylinder or a hull) for the
+# collision check (ADR-0018).
+#
+# Conventions: Z up, metres and radians unless a unit is written.
+schema: robot-description/0.1
+name: dclab_arm
+title: "DC_LAB Bench Arm (ESP32 + ODrive)"
+description: "Three joints with 1:100 gearboxes on MKS ODrive Minis over CAN. GLB meshes."
+base_link: base
+
+materials:
+  motor: {color: "#111827", roughness: 0.4, metalness: 0.6}
+  shell: {color: "#2563eb", roughness: 0.35, metalness: 0.3}
+
+links:
+  # Fixed base: an 80 mm column.
+  - name: base
+    visuals:
+      - {name: base column, shape: mesh, uri: meshes/dclab/base.glb}
+    collisions:
+      - {name: base column, shape: cylinder, radius: 0.055, length: 0.08, origin: {xyz: [0, 0, 0.04]}}
+
+  # Turret (joint 1 turns it). Its frame is 130 mm up, on the shoulder axis.
+  - name: turret
+    visuals:
+      - {name: turret, shape: mesh, uri: meshes/dclab/turret.glb, origin: {xyz: [0, 0, -0.05]}}
+      - {name: shoulder motor, shape: cylinder, radius: 0.035, length: 0.04, origin: {xyz: [0, 0.04, 0], rpy: ["90deg", 0, 0]}, material: motor}
+    collisions:
+      - {name: turret, shape: cylinder, radius: 0.045, length: 0.05, origin: {xyz: [0, 0, -0.025]}}
+
+  # Upper arm (joint 2): a 200 mm plate from the shoulder axis along x.
+  - name: upper_arm
+    visuals:
+      - {name: upper arm, shape: mesh, uri: meshes/dclab/upper_arm.glb}
+      - {name: elbow motor, shape: cylinder, radius: 0.03, length: 0.04, origin: {xyz: ["200mm", 0, -0.035]}, material: motor}
+    collisions:
+      - {name: upper arm, shape: hull, r1: 0.035, r2: 0.03, length: "200mm", thickness: 0.03}
+
+  # Forearm (joint 3): a 160 mm plate; the tool point is at its far end.
+  - name: forearm
+    visuals:
+      - {name: forearm, shape: mesh, uri: meshes/dclab/forearm.glb}
+    collisions:
+      - {name: forearm, shape: hull, r1: 0.03, r2: 0.02, length: "160mm", thickness: 0.025}
+
+# limits: the joint's travel and the speed and acceleration the ODrive may use
+# (docs/SAFETY.md rule 2). The ODrive's own limits should be no looser than
+# these times the gear ratio (100).
+#
+# hardware: the default device channel for each joint. `gear_ratio: 100` means
+# the motor turns 100 times for one joint turn. A hardware profile (profiles/)
+# can override any of these for your own bench; check direction and
+# zero_offset on the real arm before a motor turns (docs/SAFETY.md).
+joints:
+  - name: base_yaw
+    type: revolute
+    parent: base
+    child: turret
+    dh: {theta: 0, d: "130mm", a: 0, alpha: "90deg"}       # up 130 mm, then tip z sideways
+    limits: {lower: "-160deg", upper: "160deg", velocity: "90deg/s", acceleration: "180deg/s^2"}
+    hardware: {device: esp32_odrive, channel: 0, gear_ratio: 100, direction: 1, zero_offset: 0}
+    display: {label: "J1 Base Yaw", unit: deg}
+
+  - name: shoulder
+    type: revolute
+    parent: turret
+    child: upper_arm
+    dh: {theta: "90deg", d: 0, a: "200mm", alpha: 0}       # theta 90deg: upright at q = 0
+    limits: {lower: "-90deg", upper: "90deg", velocity: "90deg/s", acceleration: "180deg/s^2"}
+    hardware: {device: esp32_odrive, channel: 1, gear_ratio: 100, direction: 1, zero_offset: 0}
+    display: {label: "J2 Shoulder", unit: deg}
+
+  - name: elbow
+    type: revolute
+    parent: upper_arm
+    child: forearm
+    dh: {theta: 0, d: "30mm", a: "160mm", alpha: 0}        # d 30 mm: the forearm sits beside the upper arm
+    limits: {lower: "-150deg", upper: "10deg", velocity: "90deg/s", acceleration: "180deg/s^2"}
+    hardware: {device: esp32_odrive, channel: 2, gear_ratio: 100, direction: 1, zero_offset: 0}
+    display: {label: "J3 Elbow", unit: deg}
+
+# The last row has a = 160 mm, so the tool point is 160 mm along the forearm's x.
+end_effectors:
+  - name: tip
+    parent: forearm
+    origin: {xyz: ["160mm", 0, 0]}
+
+ik:
+  solver: dls
+  orientation: none                  # three joints: only the tip position counts
+
+collision:
+  floor: true
+
+display:
+  target_range: {x: [-0.35, 0.35], y: [-0.35, 0.35], z: [0.03, 0.45]}
+  default_target: [0.22, 0, 0.15]
+  paths:                             # in front of the arm, well inside its reach
+    lissajous: {center: [0.22, 0, 0.16], amplitude: [0.05, 0.12, 0.06], frequency: [1, 2, 3]}
+    circle: {center: [0.22, 0, 0.12], radius: 0.08}
+    box: {a: [0.18, -0.12], b: [0.18, 0.12], z_high: 0.20, z_low: 0.05}   # pick and place
+
+home:                                # upper arm leaning forward, forearm pointing down-forward
+  base_yaw: 0
+  shoulder: "-20deg"
+  elbow: "-80deg"
