@@ -4,6 +4,7 @@ import './styles.css';
 import {
   Bot,
   Cable,
+  ChartSpline,
   Cpu,
   Crosshair,
   Gauge,
@@ -31,11 +32,13 @@ import { ConnectWizard, ConnectWizardView } from './ui/connectWizard';
 import { mount as mountGraphs } from './ui/graphs';
 import { HardwareShellView } from './ui/hardwareShell';
 import { mount as mountTuning } from './ui/tuning';
+import { bindViewButton } from './ui/viewMode';
 
 createIcons({
   icons: {
     Bot,
     Cable,
+    ChartSpline,
     Cpu,
     Crosshair,
     Gauge,
@@ -117,6 +120,7 @@ async function boot(): Promise<void> {
   app.onRobot = (model) => {
     wizard.setJoints(movingJoints(model));
     hardware.setJoints(model.joint_order);
+    graphs.setJoints(movingJoints(model));
   };
   // Phase 3: motion on hardware. Refused IK moves are shown like refused joint commands.
   app.onRefusal = (err) => hardware.reportRefusal(err);
@@ -131,8 +135,13 @@ async function boot(): Promise<void> {
   };
   new ConnectWizardView(wizard);
   new HardwareShellView(hardware, wizard);
-  // Phase 5: the telemetry dock (P5-T7) and the tuning panel (P5-T8); empty until those land.
-  mountGraphs(document.getElementById('telemetry-dock')!, { ws, hardware });
+  // Phase 5: Basic / Advanced, the telemetry dock (P5-T7) and the tuning panel (P5-T8).
+  bindViewButton(document.getElementById('btn-view') as HTMLButtonElement);
+  const graphs = mountGraphs(document.getElementById('telemetry-dock')!, {
+    ws,
+    hardware,
+    openWizard: () => wizard.open(),
+  });
   mountTuning(document.getElementById('tuning-panel')!, { ws, hardware });
   app.start();
   if (SELFTEST) {

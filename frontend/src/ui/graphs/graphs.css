@@ -1,1 +1,272 @@
-/* The telemetry dock (P5-T7). Its own file: nobody edits styles.css (PLAN-phase-5). */
+/* The telemetry dock (P5-T7). Its own file: nobody edits styles.css (PLAN-phase-5).
+   Colours are the design tokens of styles.css (UI_DESIGN.md §3), so both themes follow. */
+
+.tg-dock {
+  --tg-height: 340px;
+  position: absolute;
+  /* Between the left panel (1rem + 24rem) and the HUD (20rem + 1rem), above the status bar. */
+  left: 26rem;
+  right: 22rem;
+  bottom: 3rem;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.35);
+  font-size: 12px;
+  user-select: text;
+}
+
+.tg-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0.5rem;
+}
+.tg-title {
+  margin: 0;
+  font-size: 12px;
+}
+.tg-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 32px;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.5rem;
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.tg-toggle:hover {
+  color: var(--primary);
+}
+.tg-chevron {
+  display: inline-block;
+  transition: transform 150ms ease-out;
+}
+.tg-open .tg-chevron {
+  transform: rotate(90deg);
+}
+.tg-summary {
+  color: var(--text-muted);
+}
+.tg-paused .tg-summary {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* The resize handle: a strip on the top edge (drag, or focus and use the arrow keys). */
+.tg-resize {
+  height: 10px;
+  margin-bottom: -4px;
+  border-radius: 0.75rem 0.75rem 0 0;
+  cursor: ns-resize;
+  touch-action: none;
+  position: relative;
+}
+.tg-resize::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 48px;
+  height: 4px;
+  margin-left: -24px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.tg-resize:hover::after,
+.tg-resize:focus-visible::after,
+.tg-resize.tg-dragging::after {
+  background: var(--primary);
+}
+
+.tg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  /* Only as tall as an empty state needs; the chosen height once there are charts. */
+  max-height: var(--tg-height);
+  min-height: 0;
+  padding: 0 0.75rem 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.tg-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding-top: 0.5rem;
+}
+.tg-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.tg-choice legend {
+  float: left;
+  margin-right: 0.25rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.tg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 32px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.tg-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.tg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-left: auto;
+}
+.tg-btn {
+  min-height: 32px;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tg-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.tg-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.tg-btn[aria-pressed='true'] {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.tg-btn-primary,
+.tg-btn-primary:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.tg-has-charts .tg-body {
+  height: var(--tg-height);
+}
+
+.tg-notes p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.tg-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-2);
+  line-height: 1.5;
+}
+.tg-empty p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.tg-charts {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  border-radius: 0.5rem;
+}
+.tg-card {
+  padding: 0.25rem 0 0.5rem;
+}
+.tg-card + .tg-card {
+  border-top: 1px solid var(--border);
+}
+.tg-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.tg-card h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tg-where,
+.tg-at {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.tg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+.tg-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.tg-swatch {
+  flex: none;
+}
+.tg-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.tg-value {
+  min-width: 6.5em;
+  color: var(--text);
+  font-weight: 700;
+}
+.tg-chart {
+  position: relative;
+}
+
+.tg-status {
+  margin: 0;
+  min-height: 1.25em;
+  color: var(--text-muted);
+}
+
+/* uPlot's drag-zoom box, in the theme's primary colour. */
+.tg-dock .u-select {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-chevron {
+    transition: none;
+  }
+}

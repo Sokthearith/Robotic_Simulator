@@ -53,6 +53,13 @@
           <i data-lucide="octagon-x" class="h-5 w-5"></i> STOP
         </button>
 
+        <!-- Basic / Advanced (UI_DESIGN.md §1): Advanced shows the telemetry dock and the tuning panel (P5-T7).
+             Below 1536 px the top bar is full: the word hides, the name stays (aria-label, tooltip). -->
+        <button id="btn-view" type="button" aria-pressed="false" aria-label="Advanced"
+          class="panel flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold aria-pressed:border-primary aria-pressed:text-primary">
+          <i data-lucide="chart-spline" class="icon"></i> <span class="hidden 2xl:inline">Advanced</span>
+        </button>
+
         <button id="btn-theme-toggle" type="button" aria-label="Switch colour theme" title="Switch colour theme"
           class="panel flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 transition-transform hover:scale-105 active:scale-95">
           <span id="theme-icon-sun" class="text-warn"><i data-lucide="sun" class="icon"></i></span>
