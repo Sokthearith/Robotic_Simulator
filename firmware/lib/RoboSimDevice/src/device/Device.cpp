@@ -263,6 +263,7 @@ bool RoboSimDevice::begin(ITransport& transport, IBoard& board) {
     for (size_t i = 0; i < count_; ++i) channels_[i].channel->begin();
   }
   t0_ = now_ = board.micros();
+  clients_ = static_cast<uint8_t>(transport.clients());
   begun_ = true;
   return true;
 }
@@ -335,6 +336,7 @@ DeviceState RoboSimDevice::stateLocked() const {
 void RoboSimDevice::readInput() {
   size_t total = 0;
   int ready = transport_->available();
+  checkNewClient();  // available() accepts new TCP clients
   while (ready > 0 && total < kMaxBytesPerPoll) {
     for (; ready > 0 && total < kMaxBytesPerPoll; --ready, ++total) {
       const int byte = transport_->read();
@@ -352,6 +354,7 @@ void RoboSimDevice::readInput() {
       }
     }
     ready = transport_->available();
+    checkNewClient();
   }
 }
 
@@ -361,6 +364,11 @@ void RoboSimDevice::onMessage(const HostMessage& m) {
   watchdog_armed_ = true;  // armed by the first valid message, re-armed by each (§5)
   if (m.type == HostType::Stop) {
     onStop(m);  // ahead of everything queued (§5)
+  } else if (m.type == HostType::SetEncoding) {
+    // In order, but now: the bytes after it may already be in the new encoding
+    // (§8 "Switching"), so they must be read in it.
+    handleQueued();
+    onSetEncoding(m);
   } else {
     enqueue(m);
   }
@@ -442,6 +450,8 @@ void RoboSimDevice::handle(const HostMessage& m) {
       return onSetZero(m);
     case HostType::SetGains:
       return onSetGains(m);
+    case HostType::SetEncoding:
+      return onSetEncoding(m);  // not queued (onMessage); here for completeness
   }
 }
 
@@ -454,7 +464,12 @@ void RoboSimDevice::onHello(const HostMessage& m) {
     return;
   }
   setTelemetry(0, nullptr, 0);  // a new session starts clean (§5)
-  static const char* const kEncodings[] = {"json0"};
+  // On the stack, not static: 4 bytes less of the Mega's static RAM.
+#if ROBOSIM_BIN1
+  const char* const kEncodings[] = {"json0", "bin1"};
+#else
+  const char* const kEncodings[] = {"json0"};
+#endif
   protocol::HelloAck ack = {};
   ack.re = m.s;
   ack.device = name_;
@@ -463,7 +478,7 @@ void RoboSimDevice::onHello(const HostMessage& m) {
   ack.protocol = protocol::kProtocolVersion;
   ack.uid = board_->uid();
   ack.channels = static_cast<uint16_t>(count_);
-  ack.encodings = {kEncodings, 1};
+  ack.encodings = {kEncodings, static_cast<uint8_t>(sizeof(kEncodings) / sizeof(kEncodings[0]))};
   send(encoder_.helloAck(ack));
 }
 
@@ -839,6 +854,60 @@ void RoboSimDevice::onSetGains(const HostMessage& m) {
   }
 }
 
+void RoboSimDevice::onSetEncoding(const HostMessage& m) {
+  // ADR-0020: ACK in the encoding in use, then both sides use the new one.
+  const protocol::SetEncodingMessage& se = m.set_encoding;
+  auto is = [&](const char* name) {
+    return !se.cut && se.encoding_len == strlen(name) && memcmp(se.encoding, name, se.encoding_len) == 0;
+  };
+  protocol::Encoding to = protocol::Encoding::Json0;
+  bool known = is("json0");
+#if ROBOSIM_BIN1
+  if (is("bin1")) {
+    to = protocol::Encoding::Bin1;
+    known = true;
+  }
+#define ROBOSIM_SPOKEN "json0, bin1"
+#else
+#define ROBOSIM_SPOKEN "json0"
+#endif
+  if (!known) {
+    // One string, in flash on AVR (the Mega's RAM budget has a few bytes to spare).
+    char msg[kMsgSize];
+    formatText(msg, TEXT("this device doesn't speak '%s' (it speaks: " ROBOSIM_SPOKEN ")"),
+               se.encoding);
+    sendNack(m.s, kConfig, msg);
+    return;
+  }
+  sendAck(m.s);
+  useEncoding(to);
+}
+#undef ROBOSIM_SPOKEN
+
+// ---- Encoding -----------------------------------------------------------------------
+
+void RoboSimDevice::useEncoding(protocol::Encoding encoding) {
+  if (encoding == decoder_.encoding()) return;
+  decoder_.setEncoding(encoding);  // starts empty: from the next byte on
+  encoder_.setEncoding(encoding);
+}
+
+void RoboSimDevice::backToV0(bool newline) {
+  if (decoder_.encoding() == protocol::Encoding::Json0) return;
+  useEncoding(protocol::Encoding::Json0);
+  if (newline) {
+    const uint8_t lf = '\n';
+    transport_->write(&lf, 1);
+  }
+}
+
+void RoboSimDevice::checkNewClient() {
+  const uint8_t clients = static_cast<uint8_t>(transport_->clients());
+  if (clients == clients_) return;
+  clients_ = clients;
+  backToV0(false);
+}
+
 // ---- Periodic work ------------------------------------------------------------------
 
 void RoboSimDevice::checkEstop() {
@@ -873,7 +942,8 @@ void RoboSimDevice::checkWatchdog() {
   setTelemetry(0, nullptr, 0);
   char msg[kMsgSize];
   formatText(msg, TEXT("no message for %lu ms"), static_cast<unsigned long>(watchdog_ms_));
-  raiseDeviceFault(Fault::Watchdog, -1, true, msg);
+  raiseDeviceFault(Fault::Watchdog, -1, true, msg);  // in the encoding in use
+  backToV0(true);  // the host is gone: the next session starts in v0 (ADR-0020)
 }
 
 void RoboSimDevice::setTelemetry(uint32_t rate_hz, const TelemetryField* fields, uint8_t count) {

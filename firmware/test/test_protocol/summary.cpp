@@ -286,6 +286,10 @@ std::string summarize(const Json0Decoder& decoder, DecodeEvent event) {
       if (g.total > g.count) text += " +" + std::to_string(g.total - g.count);
       break;
     }
+    case HostType::SetEncoding:
+      text += " encoding=\"" +
+              escapeBytes(m.set_encoding.encoding, m.set_encoding.encoding_len) + "\"";
+      break;
     case HostType::GetCapabilities:
     case HostType::GetStatus:
     case HostType::Heartbeat:

@@ -84,7 +84,11 @@ void test_hello_ack() {
   TEST_ASSERT_EQUAL_STRING("TEST0001", r.uid.c_str());
   TEST_ASSERT_EQUAL(3, r.channel_count);
   TEST_ASSERT_NOT_EQUAL(std::string::npos, r.payload.find("\"protocol\":0"));
+#if ROBOSIM_BIN1  // binary protocol v1 (ADR-0020) is built in by default
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, r.payload.find("\"encodings\":[\"json0\",\"bin1\"]"));
+#else
   TEST_ASSERT_NOT_EQUAL(std::string::npos, r.payload.find("\"encodings\":[\"json0\"]"));
+#endif
 }
 
 // §5 "New session": HELLO turns telemetry off.

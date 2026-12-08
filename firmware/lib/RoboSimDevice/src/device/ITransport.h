@@ -25,6 +25,12 @@ class ITransport {
   /// means the rest was dropped (the device counts it, the host retries).
   /// It may block briefly (a full UART buffer), never indefinitely.
   virtual size_t write(const uint8_t* data, size_t length) = 0;
+
+  /// Clients served so far, on a link that has clients (TCP: a new connection
+  /// is a new session, which starts in protocol v0, ADR-0020). A serial link
+  /// keeps the default, 0. TcpServerTransport and PosixTcpTransport override
+  /// it with their counter of the same name.
+  virtual uint32_t clients() const { return 0; }
 };
 
 }  // namespace robosim
