@@ -23,7 +23,7 @@ The backend listens on **`127.0.0.1:8000`** (localhost only).
 | Channel | Used for |
 |---|---|
 | `GET /` | The built frontend |
-| `GET /api/robots` | ✅ List robot files: `[{name, title, description, joints, problems, source}]`. `joints` is the number of moving joints; a file that fails to load has `joints: null` and its error messages in `problems`. `source` is `"builtin"` (shipped) or `"user"` (made in the robot editor, 📋 Phase 6, [ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) |
+| `GET /api/robots` | ✅ List robot files: `[{name, title, description, joints, problems, source}]`. `joints` is the number of moving joints; a file that fails to load has `joints: null` and its error messages in `problems`. `source` is `"builtin"` (shipped) or `"user"` (made in the [robot editor](ROBOT_EDITOR.md), ✅ Phase 6, [ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) |
 | `GET /api/robots/{name}` | ✅ One loaded, SI-normalized robot model ([format](ROBOT_DESCRIPTION.md#10-loaded-model-served-to-the-frontend)). `404 {detail, available}` for an unknown name, `422 {detail, problems}` for a file with errors |
 | `GET /api/health` | 📋 `{ok, version, protocol_versions}` |
 | `WS /ws` | ✅ Everything live: commands, state, hardware and telemetry |

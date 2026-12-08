@@ -294,6 +294,23 @@ ROBOSIM_REPLIES_FILE=/tmp/replies.txt pio test -e native -d firmware
 .venv/bin/python tools/make_protocol_vectors.py --verify /tmp/replies.txt
 ```
 
+**Binary protocol v1 (`bin1`, Phase 6).** The same tool writes
+`firmware/test/vectors/protocol_vectors_bin1.h`, and the firmware's
+`test_protocol_bin1` suite checks the same bytes
+([DEVICE_PROTOCOL.md §8](DEVICE_PROTOCOL.md#8-binary-protocol-v1-bin1-and-the-bandwidth)).
+Two switches turn it off, one on each side:
+
+- **Host:** `ROBOTIC_SIMULATOR_BIN1=0` (or `no`, `off`, `false`) before
+  starting the backend keeps every device link in v0's JSON lines, so you can
+  read it in a serial monitor. Without it, the backend switches to `bin1`
+  whenever the device offers it. In code: `DeviceClient(..., bin1=False)`.
+- **Firmware:** the `ROBOSIM_BIN1` build flag, set to 1 for every env in
+  `firmware/platformio.ini`'s `[env]` section. To build an env without
+  `bin1` (its `HELLO_ACK` then lists only `json0`), give it
+  `build_flags = -std=gnu++17 -D ROBOSIM_BIN1=0 …` instead of
+  `${env.build_flags}`. With `bin1` on, the Mega uses 6140 of its 6144-byte
+  budget (75 % of 8 KB): 4 bytes to spare.
+
 ### Test layers
 
 ```mermaid

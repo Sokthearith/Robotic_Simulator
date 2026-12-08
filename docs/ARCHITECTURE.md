@@ -74,7 +74,7 @@ Robotic_Simulator/
 │   └── tests/
 ├── firmware/                    PlatformIO project: lib/RoboSimDevice, native_device, esp32_placeholder (Phase 3); STM32, RP2040, Mega ports (Phase 4)
 ├── robots/                      robot description files (YAML)
-├── tools/                       baseline generators, converters (URDF later)
+├── tools/                       baseline, fixture, GLB and protocol-vector generators (URDF import/export lives in model/)
 ├── legacy/v4/                   frozen prototype and regression baselines
 └── docs/
 ```

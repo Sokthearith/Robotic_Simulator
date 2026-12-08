@@ -18,9 +18,27 @@ flowchart LR
 > and every generated sketch compiles against the real
 > [simple Arduino API](ARDUINO_API.md) on the PC (and builds and runs there
 > with PlatformIO).
-> 📋 The setup page in the robot editor: P6-T10.
+> ✅ The setup page in the robot editor (P6-T10): for the owner's bench it
+> gives a profile and a sketch equal to the golden files.
 > 🟡 On a real board: nobody has flashed a generated sketch yet (agents never
-> flash; the owner's bench tests are in [HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+> flash; the owner's bench test is HT-20 in [HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+
+## Use the setup page
+
+1. Start the app and open **`/editor.html`** (the *Robot editor* link in the
+   main app). Pick or open your robot.
+2. Open the **Hardware** tab. Fill in the board card: board, link and, for
+   CAN, the back end, bit rate, crystal and pins (**Add another board** if
+   your robot has more than one).
+3. Fill in a card per joint: board, channel, driver, encoder, CAN node id,
+   pins, gear ratio and direction. If a board is connected, the cards offer
+   only what its channels report.
+4. Problems show in plain words next to their field. Fix them all.
+5. **Save profile** writes it to `~/.robotic_simulator/profiles/`;
+   **Download sketch** gives you the board's Arduino sketch. Set the
+   `FILL IN` values (such as the ODrive current limit) before you upload it.
+
+The rest of this page explains what each field means and how the checks work.
 
 ---
 

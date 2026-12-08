@@ -1,5 +1,9 @@
 # 🛠️ Phase 6: Robot editor, URDF and meshes, the detailed plan
 
+> **Status: 🟡 done in simulation, bench tests pending** (closed 2026-12-08).
+> Every task is merged; see [Results](#results). Nothing was flashed: the
+> owner's bench tests [HT-20…HT-22](HARDWARE_TESTS.md) wait for the owner.
+
 > **Why this phase exists:** so far a robot is a YAML file written by hand,
 > drawn with primitive shapes, and its hardware is set up in the connect
 > wizard only. Phase 6 lets a user **build a robot in the browser** from
@@ -45,13 +49,13 @@
 
 | Step | What | Status |
 |---|---|---|
-| 1 | Stubs (merged first, after Phase 5's P5-T1) | 📋 |
-| 2 | Robot model: D-H, URDF import and export | 📋 |
-| 3 | GLB meshes | 📋 |
-| 4 | Robot editor: backend API, page, kinematic diagram | 📋 |
-| 5 | Per-joint hardware setup | 📋 |
-| 6 | More robots | 📋 |
-| 7 | Binary protocol v1 (added 2026-12-08 after P5-T9's measurement) | 📋 |
+| 1 | Stubs (merged first, after Phase 5's P5-T1) | ✅ P6-T1 |
+| 2 | Robot model: D-H, URDF import and export | ✅ P6-T2, P6-T3, P6-T4 (+ P6-H1) |
+| 3 | GLB meshes | ✅ P6-T5 |
+| 4 | Robot editor: backend API, page, kinematic diagram | ✅ P6-T6, P6-T7, P6-T8 |
+| 5 | Per-joint hardware setup | ✅ P6-T9, P6-T10; the sketch on a real board: HT-20 |
+| 6 | More robots | ✅ P6-T11; `dclab_arm` on the real arm: HT-21 |
+| 7 | Binary protocol v1 (added 2026-12-08 after P5-T9's measurement) | 🟡 P6-T12, P6-T13 done in simulation; bench test HT-22 pending |
 
 **Decisions** (by the owner's delegation of 2026-12-08; the owner may
 overrule any of them):
@@ -110,7 +114,7 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 ## Step 1: Stubs
 
 ### Tasks
-- [ ] **P6-T1** Phase 6's shared files, merged first (it needs P5-T1, which
+- [x] **P6-T1** Phase 6's shared files, merged first (it needs P5-T1, which
   adds Phase 6's types to `messages.ts` and includes the empty
   `api/editor/` router in `api/app.py`):
   - `ROBOT_DESCRIPTION.md` (§4 `dh`, §3 `mesh` no longer 🔮, §12 the URDF
@@ -148,15 +152,15 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 ## Step 2: Robot model, D-H and URDF
 
 ### Tasks
-- [ ] **P6-T2** The model accepts `dh` and `mesh`: `model/dh.py`,
+- [x] **P6-T2** The model accepts `dh` and `mesh`: `model/dh.py`,
   `model/schema.py`, `model/robot.py`, `model/loader.py`. Convert standard
   D-H rows to joint origins (ADR-0017), unit strings, mixed D-H and origin
   chains, `convention: modified` refused in plain words; the joint frames
   returned for the diagram. `mesh` visuals accepted (ADR-0018: relative
   `.glb` URI, no `..`; a warning when the link has no collision primitive).
-- [ ] **P6-T3** `model/urdf_import.py`: URDF (string) → robot file dict + warnings
+- [x] **P6-T3** `model/urdf_import.py`: URDF (string) → robot file dict + warnings
   (ADR-0018 subset); fixtures in `backend/tests/data/urdf/`.
-- [ ] **P6-T4** `model/urdf_export.py`: loaded model → URDF string
+- [x] **P6-T4** `model/urdf_export.py`: loaded model → URDF string
   (ADR-0018 subset; end effectors as fixed joints; the hardware block as an
   XML comment).
 
@@ -179,7 +183,7 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 ## Step 3: GLB meshes
 
 ### Tasks
-- [ ] **P6-T5** `viewer/gltf.ts` (load a GLB with three's `GLTFLoader`,
+- [x] **P6-T5** `viewer/gltf.ts` (load a GLB with three's `GLTFLoader`,
   rotate Y-up → Z-up once, apply `scale` and the shape's origin, cache by
   URI), `viewer/buildRobot.ts` and `viewer/parts.ts` (mesh visuals; while
   loading, the link's collision primitives are drawn),
@@ -202,21 +206,21 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 ## Step 4: Robot editor
 
 ### Tasks
-- [ ] **P6-T6** Editor backend: `api/editor/robots.py` (`POST
+- [x] **P6-T6** Editor backend: `api/editor/robots.py` (`POST
   /api/editor/validate` → problems; `POST /api/editor/preview` → frames for
   a draft at a joint vector; `PUT/DELETE /api/editor/robots/{name}` in the
   user folder; presets from v6: 6-DOF, SCARA, custom), `api/editor/urdf.py`
   (`POST /api/editor/urdf/import`, `GET /api/editor/robots/{name}.urdf`),
   `model/catalog.py` (built-in + user robots, ADR-0019 folder and name
   rules, atomic writes).
-- [ ] **P6-T7** Editor page: `src/editor/table/` (robot type, joints R/P up
+- [x] **P6-T7** Editor page: `src/editor/table/` (robot type, joints R/P up
   to 8, D-H or origin rows, limits; add, remove, reorder; units in
   degrees/mm with the app's formatting), `src/editor/preview/` (the 3D
   preview from `viewer/`, D-H frames drawn x red, y green, z blue; manual,
   and demo sweep modes; the selected joint highlighted), Save / Save as /
   Import URDF / Export URDF, unsaved-changes guard.
   `docs/ROBOT_EDITOR.md` (a beginner's walk-through).
-- [ ] **P6-T8** Kinematic diagram: `src/editor/diagram/` (SVG, side, front
+- [x] **P6-T8** Kinematic diagram: `src/editor/diagram/` (SVG, side, front
   and top views from the backend's frames; standard symbols: revolute axis
   toward the viewer = circle with a dot, in the plane = cylinder, prismatic
   = sleeve, hatched base, gripper tool; the shared selection; labels and a
@@ -242,7 +246,7 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 ## Step 5: Per-joint hardware setup
 
 ### Tasks
-- [ ] **P6-T9** Backend: `hardware/catalog/*.yaml` + `hardware/catalog.py`
+- [x] **P6-T9** Backend: `hardware/catalog/*.yaml` + `hardware/catalog.py`
   (boards ported from v6's `hw-catalog.js` as data: ESP32, ESP32-S3,
   ESP32-C3, FireBeetle 2 ESP32-E, plus the Phase 4 reference boards; links;
   CAN back ends TWAI and MCP2515 with their pins and crystals; drivers
@@ -252,7 +256,7 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
   (`GET /api/editor/hardware/catalog`, `POST …/check`, `PUT
   /api/editor/profiles/{name}`, `POST …/sketch`), `docs/HARDWARE_SETUP.md`
   (the profile `board` block, the catalog, how to add a board).
-- [ ] **P6-T10** UI: `src/editor/hardware/`: a card per joint (board, link,
+- [x] **P6-T10** UI: `src/editor/hardware/`: a card per joint (board, link,
   CAN back end, pins, CAN node id, driver, encoder, gear ratio, direction)
   built from the catalog, or from the connected device's `CAPABILITIES`
   when one is connected (read with the existing `hw.*` WebSocket messages);
@@ -276,7 +280,7 @@ docs/ROBOT_EDITOR.md, docs/HARDWARE_SETUP.md
 ## Step 6: More robots
 
 ### Tasks
-- [ ] **P6-T11** New robot files: `dh_6dof.yaml` (v6's 6-DOF preset in
+- [x] **P6-T11** New robot files: `dh_6dof.yaml` (v6's 6-DOF preset in
   D-H), `cartesian_gantry.yaml` (3 prismatic joints), `dclab_arm.yaml` (a
   2–3 joint arm like the owner's bench, 1:100 gearing in its `hardware`
   block, demo GLB meshes from `robots/meshes/dclab/`), each with limits,
@@ -298,7 +302,7 @@ This step touches device and backend files only; the editor steps don't
 depend on it, and it doesn't depend on them.
 
 ### Tasks
-- [ ] **P6-T12** v1 spec, Python codec and host side:
+- [x] **P6-T12** v1 spec, Python codec and host side:
   - DEVICE_PROTOCOL.md §8: `bin1` no longer 🔮. Type ids, the layout of each
     fast message, the drop reasons (`cobs`, `crc`, `length`, `unknown_type`),
     `SET_ENCODING` in §3, `bin1` in `HELLO_ACK`'s `encodings`, the fallback
@@ -315,7 +319,7 @@ depend on it, and it doesn't depend on them.
     messages.
   - `tools/measure_bandwidth.py` and `test_bandwidth.py` gain the `bin1`
     tables; decision line: 2 × 3 at 500 Hz ≤ 25 %.
-- [ ] **P6-T13** Firmware `bin1`: COBS and `bin1` codec in
+- [x] **P6-T13** Firmware `bin1`: COBS and `bin1` codec in
   `RoboSimDevice/src/protocol/`, the framer picking the encoding after
   `SET_ENCODING`, back to v0 on reset, reconnect and watchdog; `ROBOSIM_BIN1`
   build flag (default on); native tests against the shared vectors; the
@@ -349,9 +353,68 @@ depend on it, and it doesn't depend on them.
 - **Tests:** shared vectors; Python codec, fuzz and client tests; firmware
   native tests; conformance in both encodings; HT-22 on the owner's bench.
 
+## Results
+
+Closed 2026-12-08 as 🟡 **done in simulation, bench tests pending**. Every
+task runs on the PC: in the browser, against FakeDevice, and with the
+firmware's PC build (`native`, `native_device`). Nothing was flashed to a
+board.
+
+| Task | PR | Notes |
+|---|---|---|
+| P6-T1 stubs | #76 | |
+| P6-T2 D-H and mesh in the model | #81 | P6-H1 (#88): review fixes |
+| P6-T3 URDF import | #82 | P6-H1 (#88): the import is linear in the number of links and size-capped (5 million characters, 2,000 links or joints) |
+| P6-T4 URDF export | #83 | |
+| P6-T5 GLB meshes | #87 | |
+| P6-T6 editor backend | #89 | |
+| P6-T7 editor page | #105 | Joint table, 3D preview, Save / Save as / Import URDF / Export URDF, unsaved-changes guard; [ROBOT_EDITOR.md](ROBOT_EDITOR.md). Redraw after an edit: 13–26 ms (rule: < 150 ms) |
+| P6-T8 kinematic diagram | #101 | Side, front and top SVG views, standard symbols, a frames table for screen readers; projection equal to the backend frames to 1e-9 |
+| P6-T9 hardware catalog, pin checks, sketch generator | #103 | [HARDWARE_SETUP.md](HARDWARE_SETUP.md). The sketch's ODrive current limit is a `FILL IN` placeholder at 0: the board refuses to start until the owner sets it |
+| P6-T10 hardware setup UI | #106 | The owner's bench gives a profile and a sketch equal to the golden files (`backend/tests/data/sketch/owner_bench.*`) |
+| P6-T11 robots `dh_6dof`, `cartesian_gantry`, `dclab_arm` | #102 | `dclab_arm`'s `direction` and `zero_offset` must be checked on the real arm (HT-21) |
+| P6-T12 `bin1`: spec, Python codec, FakeDevice, client | #107 | 2 channels × 3 fields at 500 Hz: 41-byte frames, **22.2 %** of 921,600 baud (rule: ≤ 25 %; v0 was 73 %) |
+| P6-T13 firmware `bin1`, `ROBOSIM_BIN1` flag (on by default) | #108 | `native` tests 228/228; conformance in `bin1` 32/32 on pty and TCP; all 11 envs build; Mega RAM 75.0 % (6140 of the 6144-byte budget): **4 bytes of headroom** |
+
+**Decisions taken during the phase** (by the owner's delegation; the owner may
+overrule any of them; ADR-0020 lists the protocol ones under
+[*Amendments 2026-12-08*](adr/0020-binary-protocol-v1.md#amendments-2026-12-08)):
+- `bin1` setpoints are float64, so the limit check stays exact; telemetry
+  values are float32.
+- `TELEMETRY` carries a channel count byte `n` (a 2 × 3 frame is 41 bytes,
+  not 40).
+- An E-stop is reported as `FAULT ESTOP`, not as a separate message.
+- Two more drop reasons: `version` and `invalid`.
+- Connect order: `HELLO`, `GET_CAPABILITIES`, `STOP` (disable), `GET_STATUS`,
+  `SET_TELEMETRY`, then `SET_ENCODING`. The `STOP` goes first, in v0, so it
+  never waits behind a `SET_ENCODING` that may time out.
+- A lost `SET_ENCODING` ACK: the host goes silent until the device's
+  watchdog has fired (the device is back in v0), then says `HELLO` again in v0.
+- The sketch generator never guesses an ODrive current limit: it writes `0`
+  with a `FILL IN` mark, and with 0 the board doesn't start and says why.
+
+**Review note:** at the owner's request ("skip the review, we need to go
+fast"), #101–#108 merged on green CI without a review. #107 got one
+coordinator change before merging: `STOP` before `SET_ENCODING` on connect.
+The bench tests HT-20…HT-22 cover the device side on real hardware.
+
+**For the owner:**
+- Run HT-20, HT-21 and HT-22 (below, and in
+  [HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+- Before flashing a generated sketch: set each ODrive's current limit (the
+  `FILL IN` constant, `0` until you do).
+- Before a motor turns: check `dclab_arm`'s `direction` and `zero_offset` on
+  the real arm (HT-21).
+
+**Follow-ups** (not in Phase 6):
+- The Mega build has **4 bytes** of RAM left under its 75 % budget. The next
+  firmware feature on the Mega needs memory found first, or that env builds
+  with `ROBOSIM_BIN1=0`.
+- Small code loose ends found while closing the phase: a cleanup PR, P6-H2.
+
 ## Hardware tests (owner only)
 
-The coordinator copies these rows into HARDWARE_TESTS.md at phase close.
+Copied into [HARDWARE_TESTS.md](HARDWARE_TESTS.md) at phase close (2026-12-08).
 
 | ID | Test | Needs |
 |---|---|---|

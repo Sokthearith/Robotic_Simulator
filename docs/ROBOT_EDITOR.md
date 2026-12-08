@@ -1,9 +1,9 @@
 # 🛠️ The robot editor: build a robot in the browser
 
-> **Status:** 🟡 Phase 6. The **Robot** tab (joint table, 3D preview, Save,
-> Save as, Import URDF, Export URDF) is ✅ (P6-T7) and the **Diagram** tab (the
-> kinematic diagram) is ✅ (P6-T8); the **Hardware** tab (per-joint hardware
-> setup) is 📋 P6-T10.
+> **Status:** ✅ Phase 6. The **Robot** tab (joint table, 3D preview, Save,
+> Save as, Import URDF, Export URDF) is ✅ (P6-T7), the **Diagram** tab (the
+> kinematic diagram) is ✅ (P6-T8) and the **Hardware** tab (per-joint hardware
+> setup, [HARDWARE_SETUP.md](HARDWARE_SETUP.md)) is ✅ (P6-T10).
 > Design: [ADR-0016](adr/0016-robot-editor-ui.md) (its own page, no framework),
 > [ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md) (D-H rows),
 > [ADR-0019](adr/0019-editor-files-and-hardware-setup.md) (where robots are saved).

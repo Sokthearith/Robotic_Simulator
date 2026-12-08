@@ -3,7 +3,7 @@
 > Status: 📋 **not run yet.** The firmware builds in CI for the ESP32 (a
 > **placeholder** board config, USB and Wi-Fi), an STM32 Nucleo-F446RE, a
 > Raspberry Pi Pico and an Arduino Mega 2560 (Phase 4, example wiring).
-> Nobody has flashed any of them. Phases 3 and 4 stay 🟡 "done in
+> Nobody has flashed any of them. Phases 3 to 6 stay 🟡 "done in
 > simulation, hardware test pending" until these tests pass.
 
 ## 🧰 Your bench (owner, 2026-12-08)
@@ -460,8 +460,17 @@ They can only run once the ODrive driver (P5-T11) is merged and the
 | HT-14 | System identification on the HT-13 recording: compare the fitted τ with the ODrive's configured bandwidth; note the numbers | HT-13 |
 | HT-15 | The `01_ODriveCAN` example from the Arduino IDE (library installed from `firmware/lib/RoboSimDevice`): HT-10 passes with it | HT-10 |
 
-Phase 6 adds HT-20 and HT-21 (the hardware setup's generated sketch on this
-bench), listed in [PLAN-phase-6.md](PLAN-phase-6.md).
+## 🛠️ Your bench: hardware setup, `dclab_arm` and `bin1` (Phase 6)
+
+These come from [PLAN-phase-6.md](PLAN-phase-6.md#hardware-tests-owner-only).
+They use the same bench as HT-10…HT-15. The sketch comes from the robot
+editor's Hardware tab ([HARDWARE_SETUP.md](HARDWARE_SETUP.md)).
+
+| ID | Test | Needs |
+|---|---|---|
+| HT-20 | The hardware setup's sketch for the owner's bench, flashed: HT-10 (Phase 5) passes with it. **Before flashing:** set each ODrive's current limit in the sketch (the `FILL IN` constant, e.g. `SHOULDER_CURRENT_LIMIT_A`, to the low bench current); left at `0`, the board doesn't start and says why | P5 HT-10 |
+| HT-21 | `dclab_arm` with the saved profile: enable, jog each joint ±5°, the model follows the encoders. **Before a motor turns:** check each joint's `direction` and `zero_offset` against the real arm (the robot file ships `direction: 1`, `zero_offset: 0`) | HT-20 |
+| HT-22 | The owner's ESP32 + ODrive bench over USB at 921,600 baud in `bin1`: 500 Hz × 2 channels × `pos`, `vel`, `err` for 60 s with no dropped frames; unplug the USB cable mid-stream, the motors stop within `watchdog_ms`, reconnect starts in v0 | P5 HT-10 |
 
 ---
 

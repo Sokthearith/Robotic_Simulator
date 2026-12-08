@@ -24,6 +24,10 @@ void loop() { robot.update(); }
 > **ESP32** for now; other
 > boards use the full [`RoboSimDevice`](HARDWARE_ABSTRACTION.md) API (§6).
 
+**Don't want to write it by hand?** The robot editor's Hardware tab can
+generate this sketch from a hardware profile: see
+[HARDWARE_SETUP.md](HARDWARE_SETUP.md).
+
 ---
 
 ## Quick start (10 minutes)
@@ -293,7 +297,7 @@ difference: **the gear ratio, limits and direction move to the computer.**
 | `robot.enableAll()`, `disableAll()` | the app's Enable and STOP | The sketch never moves motors on its own |
 | `robot.log("...")` | `Serial.println("# ...")` | |
 | 500 ms host timeout | 250 ms watchdog | Reported in `CAPABILITIES` |
-| "configure on the website" (Option A) | 📋 Phase 6 | The hardware setup page will generate the sketch |
+| "configure on the website" (Option A) | ✅ Phase 6 | The robot editor's Hardware tab generates the sketch ([HARDWARE_SETUP.md](HARDWARE_SETUP.md)) |
 
 ---
 

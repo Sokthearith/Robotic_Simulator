@@ -5,13 +5,16 @@
 > decodes every message below and checks the examples on this page.
 > `DeviceClient` (P2-T4) is the host side and FakeDevice (P2-T3) the
 > reference device side. ✅ Firmware: Phase 3. ✅ Over TCP too (Phase 4,
-> P4-T1: the backend and FakeDevice; the firmware's TCP transport is 📋 P4-T4). The framing is
+> P4-T1: the backend and FakeDevice; P4-T4: the firmware's PC build). The framing is
 > [ADR-0007](adr/0007-device-protocol-v0-framing.md) (Accepted). Message
 > semantics are independent of the encoding.
 > ✅ **Binary v1 (`bin1`) on the host side** (Phase 6, P6-T12,
 > [ADR-0020](adr/0020-binary-protocol-v1.md)): the codec (`bin1.py`,
 > `cobs.py`), `SET_ENCODING`, FakeDevice and `DeviceClient` speak it, and the
-> conformance suite passes in both encodings (§8). 📋 Firmware: P6-T13.
+> conformance suite passes in both encodings (§8). ✅ Firmware: P6-T13
+> (`ROBOSIM_BIN1`, on by default), tested on the PC: native tests against
+> the shared vectors and the conformance suite on `native_device`, over pty
+> and TCP. 🟡 On a real board: bench test HT-22.
 
 ## 1. Layers
 
@@ -106,7 +109,7 @@ The backend's mapping converts joint values to actuator values
 | `STOP` | `ch?`, `mode: "decel" \| "hold" \| "disable"` | `ACK` (always processed first) |
 | `CLEAR_FAULT` | `ch?` | `ACK` / `NACK` |
 | `SET_ZERO` | `ch`, `pos` | `ACK`: sets the current encoder reading to `pos` |
-| `SET_ENCODING` | `encoding: "bin1" \| "json0"` | `ACK` / `NACK`, **sent in the encoding in use**; after the `ACK` both sides use the new encoding (§8). Only to a device whose `HELLO_ACK` lists it in `encodings`; anything else is `NACK CONFIG`, and a device that predates it answers `NACK UNKNOWN_TYPE`: either way the link stays as it was. Never retried. Phase 6, [ADR-0020](adr/0020-binary-protocol-v1.md); ✅ FakeDevice and `DeviceClient` (P6-T12), 📋 firmware (P6-T13) |
+| `SET_ENCODING` | `encoding: "bin1" \| "json0"` | `ACK` / `NACK`, **sent in the encoding in use**; after the `ACK` both sides use the new encoding (§8). Only to a device whose `HELLO_ACK` lists it in `encodings`; anything else is `NACK CONFIG`, and a device that predates it answers `NACK UNKNOWN_TYPE`: either way the link stays as it was. Never retried. Phase 6, [ADR-0020](adr/0020-binary-protocol-v1.md); ✅ FakeDevice and `DeviceClient` (P6-T12), ✅ firmware (P6-T13; 🟡 real board: HT-22) |
 | `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. Exception, the ODrive channel ([ADR-0014](adr/0014-odrive-can-channel.md)): `vel_gain` and `vel_integrator_gain` travel in one CAN frame, so until the firmware knows both (named once, or the board's `kGainsMatchDrive`), naming only one is `NACK INVALID` with that reason. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); ✅ FakeDevice (P5-T4, `plant=True`) and the firmware library (P5-T9, a board opts in per channel with `ChannelInfo.gains`) |
 
 ### Device → host
@@ -258,7 +261,11 @@ full one.
 
 > ✅ Host side (Phase 6, P6-T12): `hardware/protocol/bin1.py` and `cobs.py`,
 > FakeDevice, `DeviceClient`, the conformance tool (`--encoding bin1`).
-> 📋 Firmware: P6-T13. Design: [ADR-0020](adr/0020-binary-protocol-v1.md).
+> ✅ Firmware (P6-T13): `RoboSimDevice/src/protocol/` (`cobs`, `bin1`),
+> compiled in when `ROBOSIM_BIN1` is 1 (the default in every env); tested
+> with the native tests and the conformance suite on `native_device`.
+> 🟡 On a real board: HT-22. Design: [ADR-0020](adr/0020-binary-protocol-v1.md)
+> (with its amendments of 2026-12-08).
 
 **Why.** v0 can't stream 500 Hz × 2 channels × `pos`, `vel`, `err` in half
 of a 921,600 baud link (73 %, the tables below). `bin1` does it in 22 %.
@@ -423,7 +430,7 @@ the Python codec: COBS vectors; a `bin1` twin of every v0 decode vector that
 is a valid message (same message, same summary) and of every v0 encode
 vector; bit flips, cut frames, wrong lengths, types and versions, bad fields
 and the 512/513-byte limit; and v0 lines with `SET_ENCODING`. The firmware's
-`bin1` codec (P6-T13) is tested against the same bytes.
+`bin1` codec (P6-T13) is tested against the same bytes (`test_protocol_bin1`).
 
 ### Bandwidth
 
@@ -554,6 +561,5 @@ fits up to 2 channels × 5 fields, 3 × 4 or 4 × 3.
 
 So in `bin1`, 500 Hz fits in half of a 921,600 baud link for up to 7 channels
 × 2 fields, 6 × 3, 4 × 4 or 3 × 5; the owner's 2 joints × 3 fields could go above
-1 kHz. `--native` measures the frames the firmware really sends once it
-speaks `bin1` (P6-T13): `tools/measure_bandwidth.py --native PROGRAM
---encoding bin1`.
+1 kHz. `--native` measures the frames the firmware really sends in `bin1`
+(P6-T13): `tools/measure_bandwidth.py --native PROGRAM --encoding bin1`.
