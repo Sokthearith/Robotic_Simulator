@@ -526,6 +526,11 @@ bool findSetting(const char* object, const char* key, size_t* value, size_t* end
 
 }  // namespace
 
+bool hasSetting(const char* object, const char* key) {
+  size_t v = 0, end = 0;
+  return findSetting(object, key, &v, &end);
+}
+
 bool settingNumber(const char* object, const char* key, double* out) {
   size_t v = 0, end = 0;
   return findSetting(object, key, &v, &end) && readNumber(object, v, out);

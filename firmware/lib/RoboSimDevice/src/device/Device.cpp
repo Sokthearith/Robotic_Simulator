@@ -563,7 +563,10 @@ void RoboSimDevice::onConfigureJoint(const HostMessage& m) {
       refused = text(msg, TEXT("limits or gains out of range"));
     } else if (slot.info.settings != nullptr &&
                !slot.info.settings->configure(cj.motor(), cj.encoder())) {
-      refused = formatText(msg, TEXT("channel %u's drivers refused these settings"), ch);
+      const char* why = slot.info.settings->refusal();
+      refused = why != nullptr
+                    ? formatText(msg, TEXT("channel %u: %s"), ch, why)
+                    : formatText(msg, TEXT("channel %u's drivers refused these settings"), ch);
     } else {
       const Result r = c.configure(limits, cj.has_pid ? &gains : nullptr, stop_mode);
       if (r != Result::Ok) refused = text(msg, TEXT("invalid configuration"));
@@ -588,6 +591,9 @@ void RoboSimDevice::onEnable(const HostMessage& m) {
   const size_t last = target.present ? target.ch + 1u : count_;
   Fault fault = Fault::None;
   size_t faulted = 0;
+  Result check = Result::Ok;
+  char why[kMsgSize];
+  why[0] = '\0';
   {
     BoardLock lock(*board_);
     // All or nothing: refuse if any of them has a latched fault (FakeDevice).
@@ -595,9 +601,33 @@ void RoboSimDevice::onEnable(const HostMessage& m) {
       fault = channels_[i].channel->state().fault;
       faulted = i;
     }
-    if (fault == Fault::None) {
+    // Then the channels' own checks (an ODrive that doesn't answer, ...).
+    for (size_t i = first; i < last && fault == Fault::None && check == Result::Ok; ++i) {
+      IChannel& c = *channels_[i].channel;
+      check = c.checkEnable();
+      if (check != Result::Ok) {
+        faulted = i;
+        fault = c.state().fault;  // Faulted: the one it just latched
+        if (c.refusal() != nullptr) {
+          formatText(why, TEXT("channel %u: %s"), static_cast<unsigned>(i), c.refusal());
+        }
+      }
+    }
+    if (fault == Fault::None && check == Result::Ok) {
       for (size_t i = first; i < last; ++i) channels_[i].channel->enable();
     }
+  }
+  if (check != Result::Ok && why[0] != '\0') {
+    const char* code = fault != Fault::None ? faultCode(fault)
+                       : check == Result::NotEnabled ? kNotEnabled
+                       : check == Result::Invalid    ? kInvalid
+                                                     : kConfig;
+    sendNack(m.s, code, why);
+    return;
+  }
+  if (check != Result::Ok && fault == Fault::None) {
+    sendResult(m.s, check, faulted, fault, TEXT(""));
+    return;
   }
   if (fault != Fault::None) {
     char msg[kMsgSize];
@@ -794,12 +824,18 @@ void RoboSimDevice::onSetGains(const HostMessage& m) {
   Result r;
   {
     BoardLock lock(*board_);
-    r = channels_[sg.ch].channel->setGains(settings, sg.count);
+    IChannel& c = *channels_[sg.ch].channel;
+    r = c.setGains(settings, sg.count);
+    if (r != Result::Ok && c.refusal() != nullptr) {
+      formatText(msg, TEXT("channel %u: %s"), ch, c.refusal());
+    } else if (r != Result::Ok) {
+      formatText(msg, TEXT("channel %u can't take these gain values"), ch);
+    }
   }
   if (r == Result::Ok) {
     sendAck(m.s);
   } else {
-    sendNack(m.s, kInvalid, formatText(msg, TEXT("channel %u can't take these gain values"), ch));
+    sendNack(m.s, kInvalid, msg);
   }
 }
 

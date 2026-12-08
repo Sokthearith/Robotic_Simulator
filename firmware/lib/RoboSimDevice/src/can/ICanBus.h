@@ -63,6 +63,26 @@ class ICanBus {
   /// may recover from bus off on its own; healthy() says when it is back.
   virtual bool healthy() const = 0;
   virtual CanBusStats stats() const = 0;
+  /// send(), but ahead of the frames already queued (not of one the
+  /// controller already holds). For a safety command right after
+  /// dropPending() (the ODrive channel's IDLE). The default: send().
+  virtual bool sendFirst(const CanFrame& frame) { return send(frame); }
+  /// Drop every standard-id frame queued but not yet sent whose
+  /// `id & mask == match` (extended ids are never matched):
+  /// those in a software queue, and the one in the controller's transmit
+  /// buffer if it can be aborted. Frames that don't match keep their order.
+  /// Called from the control tick, so it never blocks (a back end aborts
+  /// with a register write, never a controller reset).
+  /// How many were dropped. For the ODrive channel: when no node
+  /// acknowledges (every drive unpowered) a controller retries its frame
+  /// forever and the queue behind it waits, so a disabled axis drops its
+  /// stale commands before it queues IDLE (SAFETY.md rule 1). The default:
+  /// a back end without a queue of its own drops nothing.
+  virtual uint8_t dropPending(uint32_t mask, uint32_t match) {
+    (void)mask;
+    (void)match;
+    return 0;
+  }
 };
 
 }  // namespace robosim

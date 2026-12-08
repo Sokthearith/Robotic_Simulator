@@ -91,9 +91,17 @@ void SimODrive::onFrame(const CanFrame& f) {
       }
       break;
     }
+    case cs::Cmd::SetLimits: {
+      cs::DriveLimits limits;
+      if (cs::decode(f, &limits) && usable(limits.vel_limit) && usable(limits.current_limit)) {
+        config_.vel_limit = limits.vel_limit;
+        config_.current_lim = limits.current_limit;
+      }
+      break;
+    }
     case cs::Cmd::GetEncoderEstimates:
       if (f.rtr) {
-        send(cs::encoderEstimates(node_, cs::EncoderEstimates{pos_, vel_}));
+        send(cs::encoderEstimates(node_, cs::EncoderEstimates{static_cast<float>(pos_), vel_}));
       }
       break;
     case cs::Cmd::GetIq:
@@ -114,13 +122,13 @@ void SimODrive::onFrame(const CanFrame& f) {
 
 void SimODrive::enterClosedLoop() {
   state_ = cs::AxisState::ClosedLoopControl;
-  input_pos_ = pos_;
+  input_pos_ = static_cast<float>(pos_);
   input_vel_ = 0.0f;
   vel_ff_ = 0.0f;
-  pos_sp_ = pos_;
+  pos_sp_ = static_cast<float>(pos_);
   vel_sp_ = 0.0f;
   integrator_ = 0.0f;
-  traj_.reset(pos_);
+  traj_.reset(static_cast<float>(pos_));
   traj_done_ = true;
 }
 
@@ -178,7 +186,7 @@ void SimODrive::step(float dt) {
   if (config_.encoder_ms > 0) {
     encoder_due_ -= dt;
     if (encoder_due_ <= 1e-6f) {
-      send(cs::encoderEstimates(node_, cs::EncoderEstimates{pos_, vel_}));
+      send(cs::encoderEstimates(node_, cs::EncoderEstimates{static_cast<float>(pos_), vel_}));
       encoder_due_ += static_cast<float>(config_.encoder_ms) * 1e-3f;
       if (encoder_due_ <= 0.0f) {
         encoder_due_ = static_cast<float>(config_.encoder_ms) * 1e-3f;
@@ -204,7 +212,7 @@ void SimODrive::control(float dt) {
       } else {
         pos_sp_ = input_pos_;
       }
-      vel_cmd = config_.pos_gain * (pos_sp_ - pos_) + ff;
+      vel_cmd = config_.pos_gain * static_cast<float>(pos_sp_ - pos_) + ff;
       break;
     }
     case cs::ControlMode::VelocityControl:
@@ -214,7 +222,7 @@ void SimODrive::control(float dt) {
       } else {
         vel_cmd = input_vel_;
       }
-      pos_sp_ = pos_;
+      pos_sp_ = static_cast<float>(pos_);
       break;
     case cs::ControlMode::TorqueControl:
     case cs::ControlMode::VoltageControl:
@@ -252,7 +260,7 @@ void SimODrive::move(float dt) {
   if (w != 0.0f && (w_new > 0.0f) != (w > 0.0f)) {
     w_new = 0.0f;  // friction stopped it this step
   }
-  pos_ += 0.5f * (w + w_new) * dt / kTwoPi;
+  pos_ += static_cast<double>(0.5f * (w + w_new) * dt / kTwoPi);
   vel_ = w_new / kTwoPi;
 }
 

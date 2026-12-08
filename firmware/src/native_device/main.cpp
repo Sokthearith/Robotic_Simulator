@@ -6,6 +6,12 @@
 //     pio run -e native_device -d firmware
 //     firmware/.pio/build/native_device/program --pty [--channels N] [--watchdog-ms MS]
 //     firmware/.pio/build/native_device/program --tcp [HOST:]PORT [...]
+//     firmware/.pio/build/native_device/program --pty --odrive N [...]
+//
+// --odrive N (P5-T11, ADR-0014): the first N channels are ODriveChannels on
+// one simulated CAN bus (SimCanBus, 250 kbit/s) with a simulated ODrive each
+// (SimODrive, node ids 2, 3, …); the other channels stay SimAxis. The same
+// conformance checks then run against the ODrive channel's code.
 //
 // Its command line matches FakeDevice's (python -m robotic_simulator.hardware.
 // devices.fake --pty | --tcp [HOST:]PORT), so either can be used in its place:
@@ -30,9 +36,13 @@
 #include <sys/select.h>
 #include <unistd.h>
 
+#include <memory>
 #include <string>
 
 #include "RoboSimDevice.h"
+#include "odrive/ODriveChannel.h"
+#include "sim/SimCanBus.h"
+#include "sim/SimODrive.h"
 #include "commands.h"
 #include "posix_board.h"
 #include "pty_transport.h"
@@ -48,6 +58,31 @@ constexpr const char* kFirmwareVersion = "0.1.0";  // lib/RoboSimDevice/library.
 constexpr uint64_t kTickUs = 1000;                  // the control rate: 1 kHz
 constexpr float kTickS = 0.001f;
 constexpr int kMaxCatchUpTicks = 1000;  // after a long stall, don't replay more than 1 s
+constexpr uint8_t kFirstNodeId = 2;     // the owner's bench: --odrive's first drive
+
+// --odrive's drives. A stiffer position loop than the ODrive's default 20
+// (pos_gain 40: the hold after a stop settles in about 0.15 s, inside the
+// conformance suite's windows) and a little friction. The channel must hold
+// the same gains as the drive (it reports and changes the ODrive's own).
+robosim::SimODrive::Config simDriveConfig() {
+  robosim::SimODrive::Config c;
+  c.pos_gain = 40.0f;
+  return c;
+}
+robosim::SimODrive::Plant simDrivePlant() {
+  robosim::SimODrive::Plant p;
+  p.friction = 2e-4f;
+  return p;
+}
+robosim::ODriveChannel::Config simChannelConfig() {
+  robosim::ODriveChannel::Config c;
+  c.pos_gain = simDriveConfig().pos_gain;
+  c.vel_gain = simDriveConfig().vel_gain;
+  c.vel_integrator_gain = simDriveConfig().vel_integrator_gain;
+  c.gains_known = true;  // the simulated drive starts with exactly these
+  c.current_limit = simDriveConfig().current_lim;  // as a board sets kCurrentLimitA
+  return c;
+}
 
 volatile sig_atomic_t g_signal = 0;
 
@@ -57,13 +92,14 @@ struct Options {
   bool tcp = false;  // else --pty
   std::string host = "127.0.0.1";
   long port = 0;
-  long channels = 2;
+  long channels = -1;  // not given: 2, or --odrive's N if larger
   long watchdog_ms = 250;
+  long odrive = 0;
 };
 
 const char* const kUsage =
     "usage: program (--pty | --tcp [HOST:]PORT) [--channels CHANNELS] "
-    "[--watchdog-ms WATCHDOG_MS]\n";
+    "[--watchdog-ms WATCHDOG_MS] [--odrive N]\n";
 
 /// A whole positive number, or false.
 bool parseCount(const char* text, long* out) {
@@ -120,7 +156,9 @@ int parseArgs(int argc, char** argv, Options* o) {
           "                             HOST defaults to 127.0.0.1, PORT 0 picks a free one (a\n"
           "                             board uses 5757). The address is the first line on stdout\n"
           "  --channels CHANNELS        number of channels, 1 to 7 (default 2)\n"
-          "  --watchdog-ms WATCHDOG_MS  watchdog timeout (default 250)\n",
+          "  --watchdog-ms WATCHDOG_MS  watchdog timeout (default 250)\n"
+          "  --odrive N                 the first N channels are ODrive channels on a\n"
+          "                             simulated CAN bus, simulated ODrives at node ids 2..\n",
           stdout);
       return 0;
     }
@@ -153,7 +191,7 @@ int parseArgs(int argc, char** argv, Options* o) {
       tcp = true;
       continue;
     }
-    if (arg == "--channels" || arg == "--watchdog-ms") {
+    if (arg == "--channels" || arg == "--watchdog-ms" || arg == "--odrive") {
       if (!has_value) {
         if (i + 1 >= argc) {
           fprintf(stderr, "%serror: argument %s: expected one argument\n", kUsage, arg.c_str());
@@ -161,7 +199,9 @@ int parseArgs(int argc, char** argv, Options* o) {
         }
         value = argv[++i];
       }
-      long* target = arg == "--channels" ? &o->channels : &o->watchdog_ms;
+      long* target = arg == "--channels"   ? &o->channels
+                     : arg == "--odrive" ? &o->odrive
+                                         : &o->watchdog_ms;
       if (!parseCount(value.c_str(), target)) {
         fprintf(stderr, "%serror: argument %s: invalid int value: '%s'\n", kUsage, arg.c_str(),
                 value.c_str());
@@ -189,6 +229,12 @@ struct Program {
   robosim::SimAxis axes[robosim::RoboSimDevice::kMaxChannels];
   robosim::RoboSimDevice device{kDeviceName, kBoardName, kFirmwareVersion};
   size_t channels = 0;
+  // --odrive: channels 0 .. odrives-1.
+  robosim::SimCanBus can;
+  robosim::ODriveBus odrive_bus{can};
+  std::unique_ptr<robosim::SimODrive> drives[robosim::RoboSimDevice::kMaxChannels];
+  std::unique_ptr<robosim::ODriveChannel> odrive_channels[robosim::RoboSimDevice::kMaxChannels];
+  size_t odrives = 0;
   uint64_t next_tick = 0;
 
   /// The control ticks that are due: the plant moves with the last output,
@@ -197,7 +243,8 @@ struct Program {
     const uint64_t now = board.micros();
     int n = 0;
     while (now >= next_tick) {
-      for (size_t i = 0; i < channels; ++i) axes[i].motor.step(kTickS);
+      for (size_t i = odrives; i < channels; ++i) axes[i].motor.step(kTickS);
+      if (odrives > 0) can.advance(kTickS);  // frames delivered, the drives step
       device.controlTick(kTickS);
       next_tick += kTickUs;
       if (++n == kMaxCatchUpTicks) {
@@ -235,6 +282,15 @@ struct Program {
   }
 
   static void settle(void* self) { static_cast<Program*>(self)->run(); }
+
+  static void block(void* self, size_t ch, bool on) {
+    Program& p = *static_cast<Program*>(self);
+    if (ch < p.odrives) {
+      p.drives[ch]->setBlocked(on);
+    } else {
+      p.axes[ch].motor.setBlocked(on);
+    }
+  }
 };
 
 void reply(const std::string& line) {
@@ -250,13 +306,31 @@ int main(int argc, char** argv) {
   const int code = parseArgs(argc, argv, &options);
   if (code >= 0) return code;
 
-  static Program p;  // ~100 KB: not on the stack
+  static Program p;  // ~500 KB (the CAN log): not on the stack
+  if (options.channels < 0) options.channels = options.odrive > 2 ? options.odrive : 2;
   if (options.channels < 1 || options.watchdog_ms < 1 || options.watchdog_ms > 3600000) {
     fprintf(stderr, "error: --channels must be 1 or more and --watchdog-ms 1 .. 3600000\n");
     return 2;
   }
+  const long max_odrives = static_cast<long>(robosim::ODriveBus::kMaxAxes);
+  if (options.odrive < 0 || options.odrive > max_odrives || options.odrive > options.channels) {
+    fprintf(stderr, "error: --odrive must be 0 .. %ld and at most --channels (%ld)\n",
+            max_odrives, options.channels);
+    return 2;
+  }
+  if (options.odrive > 0) p.can.begin();
+  for (long i = 0; i < options.odrive; ++i) {
+    const uint8_t node = static_cast<uint8_t>(kFirstNodeId + i);
+    p.drives[i].reset(new robosim::SimODrive(p.can, node, simDriveConfig(), simDrivePlant()));
+    p.odrive_channels[i].reset(new robosim::ODriveChannel(p.odrive_bus, node, simChannelConfig()));
+  }
+  p.odrives = static_cast<size_t>(options.odrive);
   for (long i = 0; i < options.channels; ++i) {
-    if (!p.device.addChannel(p.axes[i].channel)) {
+    const bool added =
+        i < options.odrive
+            ? p.device.addChannel(*p.odrive_channels[i], p.odrive_channels[i]->channelInfo())
+            : p.device.addChannel(p.axes[i].channel);
+    if (!added) {
       fprintf(stderr,
               "error: %ld channels: STATUS or TELEMETRY wouldn't fit one protocol line "
               "(at most %ld)\n",
@@ -295,15 +369,21 @@ int main(int argc, char** argv) {
 
   p.device.begin(p.link(), p.board);
   p.next_tick = p.board.micros() + kTickUs;
+  if (p.odrives > 0) {
+    // As the ESP32 app: the simulated ODrives' first heartbeats arrive
+    // before the host can connect (ENABLE needs one). They send at once.
+    const uint64_t until = p.board.micros() + 5 * kTickUs;
+    while (p.board.micros() < until) p.tick();
+  }
 
   reply(where);
   fprintf(stderr,
-          "RoboSimDevice native_device (%ld channels) on %s. %s; Ctrl-C to stop.\n"
+          "RoboSimDevice native_device (%ld channels, %ld ODrive) on %s. %s; Ctrl-C to stop.\n"
           "Test hooks on stdin, %s\n",
-          options.channels, where.c_str(), hint, kCommandsHelp);
+          options.channels, options.odrive, where.c_str(), hint, kCommandsHelp);
   fflush(stderr);
 
-  Hooks hooks{p.device, p.board, p.axes, &Program::settle, &p};
+  Hooks hooks{p.device, p.board, p.axes, &Program::block, &Program::settle, &p};
   bool stdin_open = true;
   std::string pending;  // a stdin line being read
 

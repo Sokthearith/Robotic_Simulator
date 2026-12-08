@@ -129,6 +129,13 @@ CanFrame setVelGains(uint8_t node, const VelGains& gains) {
   return f;
 }
 
+CanFrame setLimits(uint8_t node, const DriveLimits& limits) {
+  CanFrame f = frame(node, Cmd::SetLimits, 8);
+  putF32(f.data, limits.vel_limit);
+  putF32(f.data + 4, limits.current_limit);
+  return f;
+}
+
 CanFrame request(uint8_t node, Cmd cmd) {
   CanFrame f = frame(node, cmd, 8);
   f.rtr = true;
@@ -222,6 +229,15 @@ bool decode(const CanFrame& f, VelGains* out) {
   }
   out->vel_gain = getF32(f.data);
   out->vel_integrator_gain = getF32(f.data + 4);
+  return true;
+}
+
+bool decode(const CanFrame& f, DriveLimits* out) {
+  if (!dataFrame(f, 8)) {
+    return false;
+  }
+  out->vel_limit = getF32(f.data);
+  out->current_limit = getF32(f.data + 4);
   return true;
 }
 

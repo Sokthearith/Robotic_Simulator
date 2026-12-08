@@ -49,6 +49,7 @@ enum class Cmd : uint8_t {
   SetControllerMode = 0x0B,
   SetInputPos = 0x0C,
   SetInputVel = 0x0D,
+  SetLimits = 0x0F,  ///< vel_limit (turns/s) and current_lim (A), as f32 (P5-T11)
   GetIq = 0x14,
   GetVbusVoltage = 0x17,
   ClearErrors = 0x18,
@@ -165,6 +166,12 @@ struct Iq {
   float measured = 0.0f;  ///< A
 };
 
+/// Set_Limits: controller.config.vel_limit and motor.config.current_lim.
+struct DriveLimits {
+  float vel_limit = 0.0f;      ///< turns/s
+  float current_limit = 0.0f;  ///< A
+};
+
 struct VelGains {
   float vel_gain = 0.0f;             ///< Nm/(turns/s)
   float vel_integrator_gain = 0.0f;  ///< Nm/turn
@@ -181,6 +188,7 @@ CanFrame setInputVel(uint8_t node, const InputVel& in);
 CanFrame clearErrors(uint8_t node);
 CanFrame setPosGain(uint8_t node, float pos_gain);
 CanFrame setVelGains(uint8_t node, const VelGains& gains);
+CanFrame setLimits(uint8_t node, const DriveLimits& limits);
 /// The remote frame asking for a Get_* reply (len 8, as DCLabRobot sends it).
 CanFrame request(uint8_t node, Cmd cmd);
 CanFrame encoderEstimates(uint8_t node, const EncoderEstimates& est);
@@ -197,6 +205,7 @@ bool decode(const CanFrame& f, InputPos* out);
 bool decode(const CanFrame& f, InputVel* out);
 bool decode(const CanFrame& f, Iq* out);
 bool decode(const CanFrame& f, VelGains* out);
+bool decode(const CanFrame& f, DriveLimits* out);
 /// Set_Axis_State's requested state (any u32; the ODrive ignores unknown ones).
 bool decodeAxisState(const CanFrame& f, uint32_t* out);
 /// One f32 at byte 0: Set_Pos_Gain, Get_Vbus_Voltage.

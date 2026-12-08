@@ -62,6 +62,20 @@ bool SimCanBus::send(const CanFrame& frame) {
     ++stats_.tx_dropped;
     return false;
   }
+  if (tx_model_.buffers > 0) {
+    // Into the lowest free buffer, as an MCP2515 driver picks one; logged
+    // when it goes on the wire.
+    for (uint8_t i = 0; i < tx_model_.buffers; ++i) {
+      if (tx_order_[i] == 0) {
+        tx_frame_[i] = frame;
+        tx_order_[i] = ++tx_seq_;
+        ++stats_.sent;
+        return true;
+      }
+    }
+    ++stats_.tx_dropped;
+    return false;
+  }
   ++stats_.sent;
   const bool dropped = lose(host_rule_);
   log(frame, Direction::HostToNodes, dropped);
@@ -117,6 +131,12 @@ void SimCanBus::deliver() {
   }
 }
 
+void SimCanBus::stepNodes(float dt) {
+  for (uint8_t i = 0; i < node_count_; ++i) {
+    nodes_[i]->step(dt);
+  }
+}
+
 void SimCanBus::advance(float dt) {
   if (!(dt > 0.0f)) {
     deliver();
@@ -125,10 +145,86 @@ void SimCanBus::advance(float dt) {
   now_s_frac_ += static_cast<double>(dt) * 1e6;
   const uint32_t whole = static_cast<uint32_t>(now_s_frac_);
   now_s_frac_ -= whole;
-  now_us_ += whole;
+  if (tx_model_.buffers == 0) {
+    now_us_ += whole;
+    deliver();
+    stepNodes(dt);
+    return;
+  }
+  // The transmit buffers drain one frame per frame_us through the tick; the
+  // nodes step up to each frame's end, then hear it.
+  const uint32_t end = now_us_ + whole;
+  float left = dt;
+  for (int b = tx_held_ ? -1 : nextTxBuffer(); b >= 0; b = nextTxBuffer()) {
+    const uint32_t start = wire_free_us_ > now_us_ ? wire_free_us_ : now_us_;
+    const uint32_t done = start + tx_model_.frame_us;
+    if (done > end) {
+      break;
+    }
+    float step = static_cast<float>(done - now_us_) * 1e-6f;
+    if (step > left) step = left;
+    now_us_ = done;
+    deliver();
+    if (step > 0.0f) {
+      stepNodes(step);
+      left -= step;
+    }
+    transmit(static_cast<uint8_t>(b));
+    wire_free_us_ = done;
+  }
+  now_us_ = end;
   deliver();
-  for (uint8_t i = 0; i < node_count_; ++i) {
-    nodes_[i]->step(dt);
+  if (left > 0.0f) {
+    stepNodes(left);
+  }
+}
+
+void SimCanBus::setTxModel(const TxModel& model) {
+  tx_model_ = model;
+  if (tx_model_.buffers > kMaxTxBuffers) tx_model_.buffers = kMaxTxBuffers;
+  for (uint32_t& o : tx_order_) o = 0;
+  wire_free_us_ = now_us_;
+}
+
+uint8_t SimCanBus::dropPending(uint32_t mask, uint32_t match) {
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < tx_model_.buffers; ++i) {
+    if (tx_order_[i] != 0 && !tx_frame_[i].extended && (tx_frame_[i].id & mask) == match) {
+      tx_order_[i] = 0;
+      ++n;
+    }
+  }
+  return n;
+}
+
+uint8_t SimCanBus::txBusy() const {
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < tx_model_.buffers; ++i) n += tx_order_[i] != 0 ? 1 : 0;
+  return n;
+}
+
+int SimCanBus::nextTxBuffer() const {
+  int pick = -1;
+  for (int i = 0; i < tx_model_.buffers; ++i) {
+    if (tx_order_[i] == 0) continue;
+    if (tx_model_.highest_first) {
+      pick = i;  // the highest busy one wins
+    } else if (pick < 0 || tx_order_[i] < tx_order_[pick]) {
+      pick = i;
+    }
+  }
+  return pick;
+}
+
+void SimCanBus::transmit(uint8_t buffer) {
+  const CanFrame frame = tx_frame_[buffer];
+  tx_order_[buffer] = 0;
+  const bool dropped = lose(host_rule_);
+  log(frame, Direction::HostToNodes, dropped);
+  if (!dropped) {
+    for (uint8_t i = 0; i < node_count_; ++i) {
+      nodes_[i]->onFrame(frame);
+    }
   }
 }
 
