@@ -20,9 +20,11 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import math
 import os
 import socket
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -42,6 +44,7 @@ from robotic_simulator.conformance import (
     run,
 )
 from robotic_simulator.conformance import cli as tool
+from robotic_simulator.conformance.checks import REST_VEL
 from robotic_simulator.conformance.report import json_schema_text
 from robotic_simulator.conformance.targets import (
     FAKE_COMMAND,
@@ -49,6 +52,7 @@ from robotic_simulator.conformance.targets import (
     message_type,
     parse_tcp_address,
 )
+from robotic_simulator.hardware.devices.fake import SimChannel, start_fake_tcp_device
 from robotic_simulator.hardware.protocol import messages as m
 from robotic_simulator.hardware.protocol.json0 import encode
 from robotic_simulator.hardware.transports import loopback_pair
@@ -287,3 +291,64 @@ async def test_a_board_like_device_passes_and_skips_what_needs_a_program(link: s
             assert skipped == {c.id for c in CHECKS if c.hooks or c.fresh}
     finally:
         await device.stop()
+
+
+# --------------------------------------------------------------------------
+# A board whose joint coasts when disabled (an ODrive in IDLE): the last check
+# may leave it moving, and SET_ZERO must wait for it to stop (P5-H5)
+@dataclass
+class CoastingChannel(SimChannel):
+    """A FakeDevice channel that keeps moving after STOP disable, slowing with
+    time constant ``decay_s`` (None: it never stops)."""
+
+    coast: float = 0.0
+    decay_s: float | None = 0.15
+
+    def stop(self, mode: m.StopMode) -> None:
+        if mode == "disable" and self.enabled:
+            self.coast = self.vel
+        super().stop(mode)
+
+    def step(self, dt: float, following_error_limit: float) -> str | None:
+        if self.enabled or self.coast == 0.0:
+            return super().step(dt, following_error_limit)
+        self.pos += self.coast * dt
+        self.vel = self.coast
+        self.sp = self.pos
+        if self.decay_s is not None:
+            self.coast *= math.exp(-dt / self.decay_s)
+            if abs(self.coast) < 1e-4:
+                self.coast = 0.0
+        return None
+
+
+async def coasting_set_zero(decay_s: float | None) -> tuple[Report, CoastingChannel]:
+    server, device = await start_fake_tcp_device(channels=1)
+    try:
+        channel = CoastingChannel(0, device.channels[0].limits, decay_s=decay_s)
+        channel.coast = 0.5  # rad/s: still moving from the last check
+        device.channels[0] = channel
+        report = await run(
+            TcpTarget(server.host, server.port),
+            "motion",
+            allow_motion=True,
+            only=["motion.set_zero"],
+        )
+        return report, channel
+    finally:
+        await device.close()
+
+
+async def test_set_zero_on_a_board_waits_for_a_coasting_joint_to_stop() -> None:
+    report, channel = await coasting_set_zero(decay_s=0.15)
+    (result,) = report.checks
+    assert result.result == "pass", result.message
+    assert channel.coast == 0.0  # it waited for the joint to stop
+
+
+async def test_a_joint_that_never_stops_fails_set_zero_with_a_plain_reason() -> None:
+    report, _ = await coasting_set_zero(decay_s=None)
+    (result,) = report.checks
+    assert result.result == "fail"
+    assert "channel 0 still moving at 0.5 rad/s" in (result.message or "")
+    assert f"below {REST_VEL:g} rad/s" in (result.message or "")
