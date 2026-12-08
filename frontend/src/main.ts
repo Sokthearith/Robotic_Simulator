@@ -121,6 +121,7 @@ async function boot(): Promise<void> {
     wizard.setJoints(movingJoints(model));
     hardware.setJoints(model.joint_order);
     graphs.setJoints(movingJoints(model));
+    tuning.setJoints(movingJoints(model));
   };
   // Phase 3: motion on hardware. Refused IK moves are shown like refused joint commands.
   app.onRefusal = (err) => hardware.reportRefusal(err);
@@ -142,7 +143,11 @@ async function boot(): Promise<void> {
     hardware,
     openWizard: () => wizard.open(),
   });
-  mountTuning(document.getElementById('tuning-panel')!, { ws, hardware });
+  const tuning = mountTuning(document.getElementById('tuning-panel')!, {
+    ws,
+    hardware,
+    openWizard: () => wizard.open(),
+  });
   app.start();
   if (SELFTEST) {
     void runSelfTest(app);

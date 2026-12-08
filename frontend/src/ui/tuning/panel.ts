@@ -1,0 +1,967 @@
+/**
+ * The tuning panel's DOM (P5-T8, UI_DESIGN.md §7a): a collapsible panel on
+ * the right, shown only in Advanced mode, working on one mapped joint:
+ *
+ * - **PID gains**: one field per name in the channel's `gains` capability
+ *   (hidden, with a sentence, when the device has no `pid_tuning`); Apply
+ *   sends `hw.gains`; a `CONFIRM_NEEDED` answer opens a dialog naming each
+ *   held-back gain's old and new value, and Send anyway resends with `confirm`.
+ * - **Step test**: a step size in the joint's display unit, Run (`hw.step`,
+ *   motors on), the response chart with the input ramp and the metrics in words.
+ * - **Recordings**: Record / Stop (`hw.record.*`), this tab's list, Download CSV.
+ * - **Fit a model**: `analysis.sysid` on a recording, the parameters with units,
+ *   R² (with a warning when low) and the model's curve over the data.
+ *
+ * The words and checks are in DOM-free modules (`gains.ts`, `units.ts`,
+ * `metrics.ts`, `recordings.ts`, `fit.ts`, `errors.ts`), unit-tested. Only
+ * capabilities are read, never board types or gain names (CLAUDE.md).
+ */
+import type uPlot from 'uplot';
+import type { AnalysisModel, ConfirmDetails, HwStepResult, JointJson, ModelKind } from '../../api/messages';
+import { WsRequestError, type ConnectionStatus, type WsClient } from '../../api/ws';
+import type { HardwareShell, ShellState } from '../../app/hardware';
+import type { ViewMode } from '../viewMode';
+import { chartLines, drawChart, FIT_STYLE, STEP_STYLE, swatch, type ChartLine } from './chart';
+import { tuningErrorWords, type TuningAction } from './errors';
+import { MODEL_CHOICES, modelLabel, paramLines, r2Words } from './fit';
+import {
+  appliedWords,
+  confirmLines,
+  confirmQuestion,
+  gainFields,
+  isConfirmDetails,
+  pidAvailability,
+  tuneTargets,
+  validateGains,
+  type TuneTarget,
+} from './gains';
+import { metricLines, stepSummary } from './metrics';
+import {
+  fitChoices,
+  NO_RECORDINGS,
+  parseSeconds,
+  recordingWords,
+  reduceRecordings,
+  type RecordingsEvent,
+} from './recordings';
+import { fallbackUnits, fmtAmount, jointUnits, parseDelta, stepLimit, type JointUnits } from './units';
+
+export interface PanelDeps {
+  ws: Pick<WsClient, 'on' | 'onStatus' | 'request'>;
+  hardware: Pick<HardwareShell, 'state' | 'subscribe'>;
+  view: ViewMode;
+  /** Opens the connect wizard: the empty state's next action. */
+  openWizard?: () => void;
+}
+
+type Attrs = Record<string, string | number | boolean | null | undefined | ((ev: Event) => void)>;
+type Child = Node | string | null | undefined | false;
+
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Attrs = {},
+  ...children: Child[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (typeof value === 'function') el.addEventListener(key.slice(2), value);
+    else if (key === 'class') el.className = String(value);
+    else el.setAttribute(key, value === true ? '' : String(value));
+  }
+  for (const child of children) if (child !== null && child !== false && child !== undefined) el.append(child);
+  return el;
+}
+
+/** A name as part of an element id. */
+function idPart(name: string): string {
+  return name.replace(/[^\w-]/g, '_');
+}
+
+/** The recorded signal under a model, in words. */
+const SIGNAL_WORDS: Record<string, string> = { pos: 'position', vel: 'speed', target: 'target' };
+
+/** Typing again clears an input's error mark (set by a refused Apply / Run / Record). */
+function clearInvalid(ev: Event): void {
+  (ev.currentTarget as HTMLElement).removeAttribute('aria-invalid');
+}
+
+type Busy = 'gains' | 'step' | 'record' | 'fit';
+
+/** A button that stays focusable when it can't be used, and says why (as *Enable motors* does). */
+interface Action {
+  button: HTMLButtonElement;
+  reason: HTMLElement;
+}
+
+export class TuningPanel {
+  private expanded = false;
+  private units = new Map<string, JointUnits>();
+  private order: string[] = [];
+  private targets: TuneTarget[] = [];
+  private selected: string | null = null;
+  /** The last `hw.gains` reply per joint: what the backend knows it sent. */
+  private readonly applied = new Map<string, Record<string, number>>();
+  private gainKey = '';
+  private readonly gainInputs = new Map<string, HTMLInputElement>();
+  private readonly busy = new Set<Busy>();
+  private recordings = NO_RECORDINGS;
+  private recordingsKey = '';
+  private readonly stepResults = new Map<string, HwStepResult>();
+  private fit: AnalysisModel | null = null;
+  private pendingConfirm: { joint: string; gains: Record<string, number> } | null = null;
+  private stepChart: uPlot | null = null;
+  private fitChart: uPlot | null = null;
+  private readonly unsubscribe: (() => void)[] = [];
+
+  private readonly toggle: HTMLButtonElement;
+  private readonly summary: HTMLElement;
+  private readonly body: HTMLElement;
+  private readonly empty: HTMLElement;
+  private readonly emptyText: HTMLElement;
+  private readonly emptyAction: HTMLButtonElement;
+  private readonly main: HTMLElement;
+  private readonly jointSelect: HTMLSelectElement;
+  private readonly jointNote: HTMLElement;
+  private readonly pidOff: HTMLElement;
+  private readonly pidOn: HTMLElement;
+  private readonly gainsBox: HTMLElement;
+  private readonly apply: Action;
+  private readonly appliedNote: HTMLElement;
+  private readonly stepDelta: HTMLInputElement;
+  private readonly stepDeltaLabel: HTMLElement;
+  private readonly run: Action;
+  private readonly stepResult: HTMLElement;
+  private readonly stepSummary: HTMLElement;
+  private readonly stepLegend: HTMLElement;
+  private readonly stepChartEl: HTMLElement;
+  private readonly metrics: HTMLElement;
+  private readonly recSeconds: HTMLInputElement;
+  private readonly record: Action;
+  private readonly stop: Action;
+  private readonly recEmpty: HTMLElement;
+  private readonly recList: HTMLElement;
+  private readonly fitModel: HTMLSelectElement;
+  private readonly fitRecording: HTMLSelectElement;
+  private readonly fitHelp: HTMLElement;
+  private readonly fitRun: Action;
+  private readonly fitResult: HTMLElement;
+  private readonly fitTitle: HTMLElement;
+  private readonly fitParams: HTMLElement;
+  private readonly fitR2: HTMLElement;
+  private readonly fitWarning: HTMLElement;
+  private readonly fitLegend: HTMLElement;
+  private readonly fitChartEl: HTMLElement;
+  private readonly msg: Record<Busy, HTMLElement>;
+  private readonly dialog: HTMLDialogElement;
+  private readonly confirmQuestionEl: HTMLElement;
+  private readonly confirmList: HTMLElement;
+
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly deps: PanelDeps,
+  ) {
+    root.classList.add('tn-panel');
+    this.toggle = h(
+      'button',
+      {
+        id: 'tn-toggle',
+        type: 'button',
+        class: 'tn-toggle',
+        'aria-expanded': 'false',
+        'aria-controls': 'tn-body',
+        onclick: () => this.setExpanded(!this.expanded),
+      },
+      h('span', { class: 'tn-chevron', 'aria-hidden': 'true' }, '▸'),
+      'Tuning',
+    );
+    this.summary = h('span', { id: 'tn-summary', class: 'tn-summary' });
+
+    // ---- empty state ----
+    this.emptyText = h('p', { id: 'tn-empty-text' });
+    this.emptyAction = h('button', {
+      id: 'tn-empty-action',
+      type: 'button',
+      class: 'tn-btn tn-btn-primary',
+      onclick: () => this.deps.openWizard?.(),
+    });
+    this.empty = h('div', { id: 'tn-empty', class: 'tn-empty' }, this.emptyText, this.emptyAction);
+
+    // ---- joint ----
+    this.jointSelect = h('select', {
+      id: 'tn-joint',
+      class: 'tn-input',
+      onchange: () => {
+        this.selected = this.jointSelect.value || null;
+        this.render();
+      },
+    });
+    this.jointNote = h('p', { id: 'tn-joint-note', class: 'tn-note' });
+
+    const msg = (id: string) => h('p', { id, class: 'tn-msg', role: 'status', 'aria-live': 'polite' });
+    this.msg = {
+      gains: msg('tn-pid-msg'),
+      step: msg('tn-step-msg'),
+      record: msg('tn-rec-msg'),
+      fit: msg('tn-fit-msg'),
+    };
+
+    // ---- PID ----
+    this.pidOff = h('p', { id: 'tn-pid-off', class: 'tn-note' });
+    this.gainsBox = h('div', { id: 'tn-gains', class: 'tn-gains' });
+    this.apply = this.action('tn-apply', 'Apply', true, () => void this.applyGains(false));
+    this.appliedNote = h('p', { id: 'tn-applied', class: 'tn-note' });
+    this.pidOn = h(
+      'div',
+      { id: 'tn-pid-on' },
+      h('p', { class: 'tn-help' }, 'The gains this channel lists. An empty field keeps its value.'),
+      h(
+        'form',
+        {
+          id: 'tn-pid-form',
+          class: 'tn-form',
+          'aria-labelledby': 'tn-pid-title',
+          onsubmit: (ev: Event) => {
+            ev.preventDefault();
+            void this.applyGains(false);
+          },
+        },
+        this.gainsBox,
+        h('div', { class: 'tn-actions' }, this.apply.button),
+        this.apply.reason,
+      ),
+      this.appliedNote,
+      this.msg.gains,
+    );
+
+    // ---- step test ----
+    this.stepDeltaLabel = h('label', { for: 'tn-step-delta' }, 'Step size');
+    this.stepDelta = h('input', {
+      id: 'tn-step-delta',
+      class: 'tn-input tn-num',
+      type: 'text',
+      inputmode: 'decimal',
+      autocomplete: 'off',
+      value: '2',
+      'aria-describedby': 'tn-step-help',
+      oninput: clearInvalid,
+    });
+    this.run = this.action('tn-step-run', 'Run step', true, () => void this.runStep());
+    this.stepSummary = h('p', { id: 'tn-step-summary', class: 'tn-note' });
+    this.stepLegend = h('ul', { class: 'tn-legend', 'aria-hidden': 'true' });
+    this.stepChartEl = h('div', {
+      id: 'tn-step-chart',
+      class: 'tn-chart',
+      role: 'img',
+      'aria-label':
+        'Step response: the target (input) dashed and the position solid, over time. The numbers are below.',
+    });
+    this.metrics = h('ul', { id: 'tn-metrics', class: 'tn-metrics' });
+    this.stepResult = h(
+      'div',
+      { id: 'tn-step-result', class: 'tn-result', hidden: true },
+      this.stepSummary,
+      this.stepLegend,
+      this.stepChartEl,
+      this.metrics,
+    );
+
+    // ---- recordings ----
+    this.recSeconds = h('input', {
+      id: 'tn-rec-seconds',
+      class: 'tn-input tn-num',
+      type: 'text',
+      inputmode: 'decimal',
+      autocomplete: 'off',
+      placeholder: '60',
+      oninput: clearInvalid,
+    });
+    this.record = this.action('tn-rec-start', 'Record', true, () => void this.startRecording());
+    this.stop = this.action('tn-rec-stop', 'Stop', false, () => void this.stopRecording());
+    this.recEmpty = h(
+      'p',
+      { id: 'tn-rec-empty', class: 'tn-note' },
+      'No recordings yet. Press Record, or run a step test.',
+    );
+    this.recList = h('ul', { id: 'tn-rec-list', class: 'tn-rec-list' });
+
+    // ---- fit ----
+    this.fitModel = h(
+      'select',
+      { id: 'tn-fit-model', class: 'tn-input', onchange: () => this.renderFit() },
+      ...MODEL_CHOICES.map((m) => h('option', { value: m.value }, m.label)),
+    );
+    this.fitRecording = h('select', { id: 'tn-fit-recording', class: 'tn-input' });
+    this.fitHelp = h('p', { id: 'tn-fit-help', class: 'tn-help' });
+    this.fitRun = this.action('tn-fit-run', 'Fit', true, () => void this.runFit());
+    this.fitTitle = h('p', { id: 'tn-fit-title', class: 'tn-result-title' });
+    this.fitParams = h('ul', { id: 'tn-fit-params', class: 'tn-metrics' });
+    this.fitR2 = h('p', { id: 'tn-fit-r2', class: 'tn-r2' });
+    this.fitWarning = h('p', { id: 'tn-fit-warning', class: 'tn-warning', hidden: true });
+    this.fitLegend = h('ul', { class: 'tn-legend', 'aria-hidden': 'true' });
+    this.fitChartEl = h('div', {
+      id: 'tn-fit-chart',
+      class: 'tn-chart',
+      role: 'img',
+      'aria-label':
+        "The recorded data solid and the model's response dashed, over time. R² above says how well they match.",
+    });
+    this.fitResult = h(
+      'div',
+      { id: 'tn-fit-result', class: 'tn-result', hidden: true },
+      this.fitTitle,
+      this.fitParams,
+      this.fitR2,
+      this.fitWarning,
+      this.fitLegend,
+      this.fitChartEl,
+    );
+
+    const section = (id: string, title: string, ...children: Child[]) =>
+      h(
+        'section',
+        { id: `tn-${id}`, class: 'tn-section', 'aria-labelledby': `tn-${id}-title` },
+        h('h3', { id: `tn-${id}-title`, class: 'tn-section-title' }, title),
+        ...children,
+      );
+
+    this.main = h(
+      'div',
+      { id: 'tn-main', class: 'tn-main' },
+      h('div', { class: 'tn-field' }, h('label', { for: 'tn-joint' }, 'Joint'), this.jointSelect),
+      this.jointNote,
+      section('pid', 'PID gains', this.pidOff, this.pidOn),
+      section(
+        'step',
+        'Step test',
+        h(
+          'p',
+          { id: 'tn-step-help', class: 'tn-help' },
+          'Moves the joint by a small step (at most 5° or 5 mm) and measures how it answers. The motors must be on.',
+        ),
+        h('div', { class: 'tn-field' }, this.stepDeltaLabel, this.stepDelta),
+        h('div', { class: 'tn-actions' }, this.run.button),
+        this.run.reason,
+        this.msg.step,
+        this.stepResult,
+      ),
+      section(
+        'rec',
+        'Recordings',
+        h(
+          'p',
+          { class: 'tn-help', id: 'tn-rec-help' },
+          "Records every mapped joint's telemetry at the device's full rate, for a spreadsheet (CSV) or a model fit.",
+        ),
+        h(
+          'div',
+          { class: 'tn-field' },
+          h('label', { for: 'tn-rec-seconds' }, 'Length (s, empty for 60)'),
+          this.recSeconds,
+        ),
+        h('div', { class: 'tn-actions' }, this.record.button, this.stop.button),
+        this.record.reason,
+        this.stop.reason,
+        this.msg.record,
+        this.recEmpty,
+        this.recList,
+      ),
+      section(
+        'fit',
+        'Fit a model',
+        h(
+          'p',
+          { class: 'tn-help' },
+          'System identification: find a simple model of the joint from a recording. A step test makes a good one.',
+        ),
+        h('div', { class: 'tn-field' }, h('label', { for: 'tn-fit-model' }, 'Model'), this.fitModel),
+        this.fitHelp,
+        h('div', { class: 'tn-field' }, h('label', { for: 'tn-fit-recording' }, 'Recording'), this.fitRecording),
+        h('div', { class: 'tn-actions' }, this.fitRun.button),
+        this.fitRun.reason,
+        this.msg.fit,
+        this.fitResult,
+      ),
+    );
+
+    this.body = h('div', { id: 'tn-body', class: 'tn-body', hidden: true }, this.empty, this.main);
+
+    // ---- the confirm dialog ----
+    this.confirmQuestionEl = h('p', { id: 'tn-confirm-question' });
+    this.confirmList = h('ul', { id: 'tn-confirm-list', class: 'tn-confirm-list' });
+    this.dialog = h(
+      'dialog',
+      {
+        id: 'tn-confirm',
+        class: 'tn-dialog',
+        'aria-labelledby': 'tn-confirm-title',
+        'aria-describedby': 'tn-confirm-question',
+      },
+      h('h2', { id: 'tn-confirm-title', class: 'tn-dialog-title' }, 'Check the new gains'),
+      this.confirmQuestionEl,
+      this.confirmList,
+      h(
+        'p',
+        { class: 'tn-help' },
+        'A big jump in a gain can make the joint shake or overshoot hard. Keep STOP within reach.',
+      ),
+      h(
+        'div',
+        { class: 'tn-actions tn-dialog-actions' },
+        h(
+          'button',
+          { id: 'tn-confirm-cancel', type: 'button', class: 'tn-btn', onclick: () => this.cancelConfirm() },
+          'Cancel',
+        ),
+        h(
+          'button',
+          {
+            id: 'tn-confirm-send',
+            type: 'button',
+            class: 'tn-btn tn-btn-primary',
+            onclick: () => this.sendConfirmed(),
+          },
+          'Send anyway',
+        ),
+      ),
+    );
+    this.dialog.addEventListener('cancel', (ev) => {
+      ev.preventDefault();
+      this.cancelConfirm();
+    });
+
+    root.replaceChildren(
+      h('div', { class: 'tn-head' }, h('h2', { class: 'tn-title' }, this.toggle), this.summary),
+      this.body,
+      this.dialog,
+    );
+
+    // A theme switch changes the CSS colours the canvases copied: draw them again.
+    let dark = document.documentElement.classList.contains('dark');
+    const theme = new MutationObserver(() => {
+      if (document.documentElement.classList.contains('dark') === dark) return;
+      dark = !dark;
+      this.drawCharts();
+    });
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    this.unsubscribe.push(() => theme.disconnect());
+
+    this.unsubscribe.push(
+      deps.ws.on('hw.gains', (m) => {
+        this.applied.set(m.joint, { ...m.gains });
+        if (m.joint === this.selected) for (const [name, v] of Object.entries(m.gains)) this.setGainInput(name, v);
+        this.render();
+      }),
+      deps.ws.on('hw.recording', (m) =>
+        this.onRecordings({ type: 'recording', recording: m.recording, origin: 'record' }),
+      ),
+      deps.ws.on('hw.step_result', (m) => {
+        this.stepResults.set(m.joint, m);
+        this.onRecordings({ type: 'recording', recording: m.recording, origin: 'step' });
+        if (m.joint === this.selected) this.drawCharts();
+      }),
+      deps.ws.on('analysis.model', (m) => {
+        this.fit = m;
+        this.render();
+        this.drawCharts();
+      }),
+      deps.ws.onStatus((status: ConnectionStatus) => {
+        if (status === 'open') this.onRecordings({ type: 'session' });
+      }),
+      deps.hardware.subscribe((s) => this.onShell(s)),
+      deps.view.subscribe((advanced) => {
+        root.hidden = !advanced;
+        if (!advanced && this.dialog.open) this.cancelConfirm();
+      }),
+    );
+    this.onShell(deps.hardware.state);
+  }
+
+  dispose(): void {
+    for (const off of this.unsubscribe) off();
+    this.stepChart?.destroy();
+    this.fitChart?.destroy();
+  }
+
+  /** The loaded robot's moving joints: labels and display units (degrees, mm). */
+  setJoints(joints: readonly JointJson[]): void {
+    this.units = new Map(joints.map((j) => [j.name, jointUnits(j)]));
+    this.order = joints.map((j) => j.name);
+    this.onShell(this.deps.hardware.state);
+    this.drawCharts();
+  }
+
+  // ---- state ----------------------------------------------------------------
+
+  private unitsOf(joint: string): JointUnits {
+    return this.units.get(joint) ?? fallbackUnits(joint);
+  }
+
+  private get target(): TuneTarget | null {
+    return this.targets.find((t) => t.joint === this.selected) ?? null;
+  }
+
+  private onShell(s: Readonly<ShellState>): void {
+    this.targets = tuneTargets(s.devices, s.mapping, this.order);
+    if (!this.targets.some((t) => t.joint === this.selected)) this.selected = this.targets[0]?.joint ?? null;
+    this.render();
+  }
+
+  private onRecordings(e: RecordingsEvent): void {
+    this.recordings = reduceRecordings(this.recordings, e);
+    this.render();
+  }
+
+  private setExpanded(expanded: boolean): void {
+    this.expanded = expanded;
+    this.toggle.setAttribute('aria-expanded', String(expanded));
+    this.root.classList.toggle('tn-open', expanded);
+    this.body.hidden = !expanded;
+    if (expanded) this.drawCharts();
+  }
+
+  private note(what: Busy, text: string, error = false): void {
+    const el = this.msg[what];
+    el.textContent = text;
+    el.classList.toggle('tn-msg-error', error);
+  }
+
+  private action(id: string, label: string, primary: boolean, onPress: () => void): Action {
+    const reason = h('p', { id: `${id}-reason`, class: 'tn-reason', hidden: true });
+    const button = h(
+      'button',
+      {
+        id,
+        type: 'button',
+        class: primary ? 'tn-btn tn-btn-primary' : 'tn-btn',
+        'aria-disabled': 'false',
+        onclick: () => {
+          if (button.getAttribute('aria-disabled') === 'true') {
+            reason.classList.add('tn-reason-flash');
+            setTimeout(() => reason.classList.remove('tn-reason-flash'), 600);
+            return;
+          }
+          onPress();
+        },
+      },
+      label,
+    );
+    button.dataset.label = label;
+    return { button, reason };
+  }
+
+  /** Can't be used now: say why (or `null`: usable). `busyText` replaces the label while a request runs. */
+  private setAction(a: Action, blocked: string | null, busyText: string | null = null): void {
+    const off = blocked !== null || busyText !== null;
+    a.button.setAttribute('aria-disabled', String(off));
+    a.button.textContent = busyText ?? a.button.dataset.label ?? '';
+    if (busyText !== null) a.button.setAttribute('aria-busy', 'true');
+    else a.button.removeAttribute('aria-busy');
+    a.reason.textContent = blocked ?? '';
+    a.reason.hidden = blocked === null;
+    if (blocked !== null) a.button.setAttribute('aria-describedby', a.reason.id);
+    else a.button.removeAttribute('aria-describedby');
+  }
+
+  // ---- rendering ------------------------------------------------------------
+
+  private render(): void {
+    const s = this.deps.hardware.state;
+    const t = this.target;
+    // Empty states (UI_DESIGN.md §5): each offers its next action.
+    let empty: { text: string; action: string } | null = null;
+    if (!s.devices.length) {
+      empty = {
+        text: 'Tuning needs a device: connect one (or the simulated device), then map its channels to joints.',
+        action: 'Connect a device',
+      };
+    } else if (!this.targets.length) {
+      empty = {
+        text: 'No joint is mapped to a channel yet. Map one in the connect wizard to tune it.',
+        action: 'Open the connect wizard',
+      };
+    }
+    this.empty.hidden = empty === null;
+    this.main.hidden = empty !== null;
+    if (empty) {
+      this.emptyText.textContent = empty.text;
+      this.emptyAction.textContent = empty.action;
+      this.emptyAction.hidden = !this.deps.openWizard;
+      this.summary.textContent = s.devices.length ? 'map a joint first' : 'no device';
+      return;
+    }
+    const u = this.unitsOf(t!.joint);
+    this.summary.textContent = `${u.label} · ${t!.pidTuning && t!.gains.length ? 'PID, ' : ''}step test, recordings`;
+    this.renderJoints();
+    const where = `${t!.device}, channel ${t!.channel}.`;
+    this.jointNote.textContent =
+      t!.control === 'you' ? where : `${where} Another tab controls this device: tune it from there.`;
+    this.renderPid(t!);
+    this.renderStep(t!, s);
+    this.renderRecordings(t!);
+    this.renderFit();
+  }
+
+  private renderJoints(): void {
+    const key = this.targets.map((t) => `${t.joint}:${this.unitsOf(t.joint).label}`).join('|');
+    if (this.jointSelect.dataset.key !== key) {
+      this.jointSelect.dataset.key = key;
+      this.jointSelect.replaceChildren(
+        ...this.targets.map((t) => h('option', { value: t.joint }, this.unitsOf(t.joint).label)),
+      );
+    }
+    if (this.selected && this.jointSelect.value !== this.selected) this.jointSelect.value = this.selected;
+  }
+
+  private renderPid(t: TuneTarget): void {
+    const avail = pidAvailability(t);
+    this.pidOff.hidden = avail.ok;
+    this.pidOn.hidden = !avail.ok;
+    if (!avail.ok) {
+      this.pidOff.textContent = avail.reason;
+      this.gainKey = '';
+      return;
+    }
+    const applied = this.applied.get(t.joint);
+    const key = `${t.joint}|${avail.names.join(',')}`;
+    if (key !== this.gainKey) {
+      this.gainKey = key;
+      this.gainInputs.clear();
+      this.gainsBox.replaceChildren(
+        ...gainFields(avail.names, applied).map((f) => {
+          const id = `tn-gain-${idPart(f.name)}`;
+          const input = h('input', {
+            id,
+            class: 'tn-input tn-num',
+            type: 'text',
+            inputmode: 'decimal',
+            autocomplete: 'off',
+            spellcheck: 'false',
+            value: f.value,
+            placeholder: 'unchanged',
+            oninput: clearInvalid,
+            'data-gain': f.name,
+          });
+          this.gainInputs.set(f.name, input);
+          return h('div', { class: 'tn-gain' }, h('label', { for: id }, f.name), input);
+        }),
+      );
+      this.note('gains', '');
+    }
+    const words = applied ? appliedWords(applied, avail.names) : '';
+    this.appliedNote.textContent = words
+      ? `Last applied: ${words}`
+      : "Nothing applied from this tab yet: the board uses its own values, which it can't report.";
+    this.setAction(
+      this.apply,
+      t.control === 'you' ? null : 'Another tab controls this device, so gains are set from there.',
+      this.busy.has('gains') ? 'Applying…' : null,
+    );
+  }
+
+  private renderStep(t: TuneTarget, s: Readonly<ShellState>): void {
+    const u = this.unitsOf(t.joint);
+    this.stepDeltaLabel.textContent = `Step size (${u.word}, at most ${stepLimit(u)})`;
+    let blocked: string | null = null;
+    if (t.control !== 'you') blocked = 'Another tab controls this device: run the step test from there.';
+    else if (!t.streamsPos) blocked = "This device doesn't stream positions, so a step can't be measured.";
+    else if (!s.motion.enabled)
+      blocked = 'Turn the motors on first (Enable motors, top right): a step test moves the joint.';
+    this.setAction(this.run, blocked, this.busy.has('step') ? 'Running…' : null);
+    const result = this.stepResults.get(t.joint);
+    this.stepResult.hidden = !result;
+    if (!result) return;
+    this.stepResult.dataset.recording = result.recording.id;
+    this.stepSummary.textContent = stepSummary(result.metrics, u);
+    this.metrics.replaceChildren(
+      ...metricLines(result.metrics, result.tracking, u).map((line) =>
+        h(
+          'li',
+          {
+            id: `tn-metric-${line.key}`,
+            'data-value': line.value === null ? '' : String(line.value),
+            class: line.value === null ? 'tn-absent' : null,
+          },
+          line.text,
+        ),
+      ),
+    );
+  }
+
+  private renderRecordings(t: TuneTarget): void {
+    const active = this.recordings.active;
+    this.setAction(
+      this.record,
+      t.control === 'you' ? null : 'Another tab controls this device: record from there.',
+      this.busy.has('record') && !active ? 'Starting…' : null,
+    );
+    this.setAction(this.stop, active ? null : 'Nothing is recording.', null);
+    const items = this.recordings.items;
+    this.recEmpty.hidden = items.length > 0;
+    const key = items.map((it) => `${it.recording.id}:${it.recording.recording}:${it.recording.frames}`).join('|');
+    if (key === this.recordingsKey) return;
+    this.recordingsKey = key;
+    const label = (j: string) => this.unitsOf(j).label;
+    this.recList.replaceChildren(
+      ...items.map((it) => {
+        const id = idPart(it.recording.id);
+        return h(
+          'li',
+          { id: `tn-rec-${id}`, class: 'tn-rec' },
+          h('span', { class: 'tn-rec-words' }, recordingWords(it, label)),
+          it.recording.recording
+            ? h('span', { class: 'tn-rec-live' }, 'Recording…')
+            : h(
+                'a',
+                {
+                  id: `tn-rec-csv-${id}`,
+                  class: 'tn-link',
+                  href: it.recording.csv,
+                  download: `${it.recording.id}.csv`,
+                  'aria-label': `Download recording ${it.n} as CSV`,
+                },
+                'Download CSV',
+              ),
+        );
+      }),
+    );
+  }
+
+  private renderFit(): void {
+    const joint = this.selected;
+    if (!joint) return;
+    const model = this.fitModel.value as ModelKind;
+    this.fitHelp.textContent = MODEL_CHOICES.find((m) => m.value === model)?.help ?? '';
+    const choices = fitChoices(this.recordings, joint);
+    const label = (j: string) => this.unitsOf(j).label;
+    const key = choices.map((c) => c.recording.id).join('|');
+    if (this.fitRecording.dataset.key !== key) {
+      const keep = this.fitRecording.value;
+      this.fitRecording.dataset.key = key;
+      this.fitRecording.replaceChildren(
+        ...choices.map((c) => h('option', { value: c.recording.id }, recordingWords(c, label))),
+      );
+      if (choices.some((c) => c.recording.id === keep)) this.fitRecording.value = keep;
+    }
+    this.setAction(
+      this.fitRun,
+      choices.length
+        ? null
+        : `Record ${label(joint)} first (Record, or a step test): a model is fitted to a recording.`,
+      this.busy.has('fit') ? 'Fitting…' : null,
+    );
+    const fit = this.fit && this.fit.joint === joint ? this.fit : null;
+    this.fitResult.hidden = !fit;
+    if (!fit) return;
+    this.fitTitle.textContent = `${modelLabel(fit.model)} for ${label(fit.joint)}`;
+    this.fitParams.replaceChildren(
+      ...paramLines(fit).map((p) => h('li', { id: `tn-param-${idPart(p.name)}` }, p.text)),
+    );
+    const r2 = r2Words(fit.r2);
+    this.fitR2.textContent = r2.text;
+    this.fitR2.dataset.r2 = String(fit.r2);
+    this.fitWarning.hidden = r2.warning === null;
+    this.fitWarning.textContent = r2.warning ?? '';
+  }
+
+  private drawCharts(): void {
+    const joint = this.selected;
+    this.stepChart?.destroy();
+    this.stepChart = null;
+    this.fitChart?.destroy();
+    this.fitChart = null;
+    if (!joint) return;
+    const u = this.unitsOf(joint);
+    const step = this.stepResults.get(joint);
+    if (step) {
+      const { lines, unit } = chartLines(step.series, u, (s) => STEP_STYLE[s.name] ?? null);
+      // Position and target share an axis; the error is small, so it goes in the words, not on this chart.
+      const drawn = lines.filter((l) => l.style !== STEP_STYLE.err);
+      this.stepChart = drawChart(this.stepChartEl, drawn, unit);
+      this.legend(this.stepLegend, drawn);
+    }
+    const fit = this.fit && this.fit.joint === joint ? this.fit : null;
+    if (fit) {
+      const last = fit.series.length - 1;
+      const { lines, unit } = chartLines(fit.series, u, (s, i) =>
+        i === last && last > 0
+          ? FIT_STYLE.model
+          : { ...FIT_STYLE.data, label: `${FIT_STYLE.data.label} ${SIGNAL_WORDS[s.name] ?? s.name}` },
+      );
+      this.fitChart = drawChart(this.fitChartEl, lines, unit);
+      this.legend(this.fitLegend, lines);
+    }
+  }
+
+  private legend(el: HTMLElement, lines: readonly ChartLine[]): void {
+    el.replaceChildren(...lines.map((l) => h('li', {}, swatch(l.style), l.style.label)));
+  }
+
+  private setGainInput(name: string, v: number): void {
+    const input = this.gainInputs.get(name);
+    if (input) input.value = String(v);
+  }
+
+  // ---- requests -------------------------------------------------------------
+
+  private async request<T>(what: Busy, send: () => Promise<T>): Promise<T | WsRequestError | Error> {
+    this.busy.add(what);
+    this.render();
+    try {
+      return await send();
+    } catch (err) {
+      return err instanceof Error ? err : new Error(String(err));
+    } finally {
+      this.busy.delete(what);
+      this.render();
+    }
+  }
+
+  private fail(what: Busy, err: Error, action: TuningAction): void {
+    const e =
+      err instanceof WsRequestError
+        ? {
+            code: err.code,
+            message: err.message,
+            ...(err.hint ? { hint: err.hint } : {}),
+            ...(err.detailData !== undefined ? { details: err.detailData } : {}),
+          }
+        : { code: 'ERROR', message: err.message };
+    this.note(what, tuningErrorWords(e, action), true);
+  }
+
+  private async applyGains(confirm: boolean, gains?: Record<string, number>): Promise<void> {
+    const t = this.target;
+    if (!t || this.busy.has('gains')) return;
+    const avail = pidAvailability(t);
+    if (!avail.ok) return;
+    let toSend = gains;
+    if (!toSend) {
+      const values: Record<string, string> = {};
+      for (const [name, input] of this.gainInputs) values[name] = input.value;
+      const check = validateGains(values, avail.names);
+      for (const [name, input] of this.gainInputs) {
+        input.setAttribute('aria-invalid', String(!check.ok && check.errors.some((e) => e.name === name)));
+      }
+      if (!check.ok) {
+        this.note('gains', `Not sent: ${check.errors.map((e) => e.message).join(' ')}`, true);
+        return;
+      }
+      toSend = check.gains;
+    }
+    const joint = t.joint;
+    const reply = await this.request('gains', () =>
+      this.deps.ws.request({ type: 'hw.gains', joint, gains: toSend, ...(confirm ? { confirm: true } : {}) }),
+    );
+    if (reply instanceof Error) {
+      if (reply instanceof WsRequestError && reply.code === 'CONFIRM_NEEDED' && isConfirmDetails(reply.detailData)) {
+        this.openConfirm(joint, toSend, reply.detailData);
+        return;
+      }
+      this.fail('gains', reply, 'gains');
+      return;
+    }
+    const sent = Object.keys(toSend);
+    this.note(
+      'gains',
+      `Sent to ${this.unitsOf(joint).label}: ${sent.map((n) => `${n} ${reply.gains[n] ?? toSend[n]}`).join(', ')}.`,
+    );
+  }
+
+  private openConfirm(joint: string, gains: Record<string, number>, details: ConfirmDetails): void {
+    this.pendingConfirm = { joint, gains };
+    this.confirmQuestionEl.textContent = confirmQuestion(details, this.unitsOf(joint).label);
+    this.confirmList.replaceChildren(...confirmLines(details).map((line) => h('li', {}, line)));
+    this.note('gains', 'Waiting for you to check the new gains.');
+    if (!this.dialog.open) this.dialog.showModal();
+    (this.dialog.querySelector('#tn-confirm-cancel') as HTMLButtonElement | null)?.focus();
+  }
+
+  private closeConfirm(): void {
+    if (this.dialog.open) this.dialog.close();
+    this.pendingConfirm = null;
+    if (!this.root.hidden) this.apply.button.focus();
+  }
+
+  private cancelConfirm(): void {
+    if (!this.pendingConfirm) {
+      if (this.dialog.open) this.dialog.close();
+      return;
+    }
+    this.closeConfirm();
+    this.note('gains', 'Not sent: you cancelled. The gains are unchanged.');
+  }
+
+  private sendConfirmed(): void {
+    const pending = this.pendingConfirm;
+    this.closeConfirm();
+    if (!pending || pending.joint !== this.selected) return;
+    void this.applyGains(true, pending.gains);
+  }
+
+  private async runStep(): Promise<void> {
+    const t = this.target;
+    if (!t || this.busy.has('step')) return;
+    const u = this.unitsOf(t.joint);
+    const delta = parseDelta(this.stepDelta.value, u);
+    this.stepDelta.setAttribute('aria-invalid', String(!delta.ok));
+    if (!delta.ok) {
+      this.note('step', delta.error, true);
+      return;
+    }
+    this.note('step', `Running a ${fmtAmount(delta.display, u, 3)} step on ${u.label}…`);
+    const reply = await this.request('step', () =>
+      this.deps.ws.request({ type: 'hw.step', joint: t.joint, delta: delta.si }),
+    );
+    if (reply instanceof Error) {
+      this.fail('step', reply, 'step');
+      return;
+    }
+    this.note('step', 'Done: the result is below, and the recording is in the list.');
+  }
+
+  private async startRecording(): Promise<void> {
+    if (this.busy.has('record')) return;
+    const seconds = parseSeconds(this.recSeconds.value);
+    this.recSeconds.setAttribute('aria-invalid', String(!seconds.ok));
+    if (!seconds.ok) {
+      this.note('record', seconds.error, true);
+      return;
+    }
+    const reply = await this.request('record', () =>
+      this.deps.ws.request({
+        type: 'hw.record.start',
+        ...(seconds.seconds === undefined ? {} : { seconds: seconds.seconds }),
+      }),
+    );
+    if (reply instanceof Error) {
+      this.fail('record', reply, 'record');
+      return;
+    }
+    this.note('record', `Recording for up to ${seconds.seconds ?? 60} s. Press Stop to end it sooner.`);
+  }
+
+  private async stopRecording(): Promise<void> {
+    const reply = await this.request('record', () => this.deps.ws.request({ type: 'hw.record.stop' }));
+    if (reply instanceof Error) {
+      this.fail('record', reply, 'record');
+      return;
+    }
+    this.note('record', 'Stopped. Download it below, or fit a model to it.');
+  }
+
+  private async runFit(): Promise<void> {
+    const joint = this.selected;
+    const recording = this.fitRecording.value;
+    if (!joint || !recording || this.busy.has('fit')) return;
+    const model = this.fitModel.value as ModelKind;
+    const reply = await this.request('fit', () =>
+      this.deps.ws.request({ type: 'analysis.sysid', recording, joint, model }),
+    );
+    if (reply instanceof Error) {
+      this.fail('fit', reply, 'fit');
+      return;
+    }
+    this.note('fit', 'Fitted: the parameters and the curve are below.');
+  }
+}
