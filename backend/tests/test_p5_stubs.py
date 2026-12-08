@@ -1,7 +1,8 @@
 """Phase 5's stubs (P5-T1): the contract is in place before the handlers, and
 until they land the app behaves as before. A new request answers
-``NOT_AVAILABLE`` (not ``BAD_MESSAGE``), the CSV route answers 501, and the
-analysis functions name the task that brings them."""
+``NOT_AVAILABLE`` (not ``BAD_MESSAGE``), the CSV route answers 404 (no recorder
+yet, so no recording; P5-T5), and the analysis functions name the task that
+brings them."""
 
 from __future__ import annotations
 
@@ -66,9 +67,9 @@ def test_a_bad_new_request_is_still_a_bad_message(client: TestClient) -> None:
         assert answer["code"] == "BAD_MESSAGE"
 
 
-def test_the_recording_csv_route_answers_501(client: TestClient) -> None:
+def test_the_recording_csv_route_answers_404_without_a_recorder(client: TestClient) -> None:
     response = client.get("/api/recordings/r-1.csv")
-    assert response.status_code == 501
+    assert response.status_code == 404
 
 
 @pytest.mark.parametrize(
