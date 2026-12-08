@@ -41,7 +41,7 @@
 
 | Step | What | Status |
 |---|---|---|
-| 1 | Contracts and stubs (merged first) | 📋 |
+| 1 | Contracts and stubs (merged first) | ✅ P5-T1 |
 | 2 | Analysis math: step metrics, tracking error, filters, system identification | 📋 |
 | 3 | Live gains and simulated dynamics (FakeDevice, firmware) | 📋 |
 | 4 | Recordings, CSV and the tuning API | 📋 |
@@ -122,7 +122,7 @@ profiles/esp32_odrive_can.example.yaml
 ## Step 1: Contracts and stubs
 
 ### Tasks
-- [ ] **P5-T1** Everything shared, **for Phase 5 and Phase 6**, in one small
+- [x] **P5-T1** Everything shared, **for Phase 5 and Phase 6**, in one small
   PR merged first, so no two tasks in either plan edit the same file:
   - WebSocket messages (schemas, `messages.ts`, contract examples both
     sides, WEBSOCKET_API §5/§6): `hw.telemetry_rate {device, hz}`,

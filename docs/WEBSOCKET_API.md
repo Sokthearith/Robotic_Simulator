@@ -222,14 +222,14 @@ sequenceDiagram
 
 | Type | Payload | When |
 |---|---|---|
-| `hw.device` | `{device, status: "connected" \| "disconnected", transport, info?, capabilities?, control: "you" \| "other" \| "none", faults: [{channel?, code}], telemetry: [field], reason?}` | After `session.hello` (one per connected device), and on connect, disconnect (with `reason`, e.g. unplugged, or the network connection lost), control changes and fault clears. `transport` describes the link: `{kind: "serial", port, baud}` or `{kind: "tcp", host, port}`. `info` is the `HELLO_ACK` (`device`, `board`, `fw`, `protocol`, `uid`, `channels`), `capabilities` the `CAPABILITIES` (`watchdog_ms`, `max_telemetry_hz`, `features`, `channels`). A fault without `channel` is device-wide |
+| `hw.device` | `{device, status: "connected" \| "disconnected", transport, info?, capabilities?, control: "you" \| "other" \| "none", faults: [{channel?, code}], telemetry: [field], telemetry_hz?, reason?}` | After `session.hello` (one per connected device), and on connect, disconnect (with `reason`, e.g. unplugged, or the network connection lost), control changes and fault clears. `transport` describes the link: `{kind: "serial", port, baud}` or `{kind: "tcp", host, port}`. `info` is the `HELLO_ACK` (`device`, `board`, `fw`, `protocol`, `uid`, `channels`), `capabilities` the `CAPABILITIES` (`watchdog_ms`, `max_telemetry_hz`, `features`, `channels`; a channel's optional `gains` lists the names `hw.gains` takes, Phase 5). `telemetry_hz` is the telemetry rate (📋 Phase 5, the reply to `hw.telemetry_rate`). A fault without `channel` is device-wide |
 | `hw.mapping` | `{joints: [{joint, device, channel, gear_ratio, direction, zero_offset}]}` | After `hw.map`, and when entries are dropped |
 | `hw.motion` | `{enabled, speed}` | Reply to `hw.enable`, `hw.disable` and `hw.speed`. Also sent on its own when motion ends without being asked: a fault on a mapped device, leaving hardware mode, a new robot, the device going away |
 | `hw.zeroed` | `{joint, device, channel, value, actuator}` | Reply to `hw.set_zero` |
 | `hw.stopped` | `{devices}` | Reply to `hw.stop` |
 | `hw.status` | `{device, link: "ok" \| "degraded" \| "lost", rtt_ms?}` | On every change and every second (status bar) |
 | `hw.fault` | `{device, channel?, code, message}` | When the device reports a fault (fault banner). It stays latched until `hw.clear_fault` |
-| `hw.telemetry` | `{device, t, channels: [{pos?, vel?, cur?, err?, out?}]}` | At the telemetry rate (50 Hz, capped by the device). `t` is the device clock in seconds; each channel has the fields `hw.device` lists in `telemetry`, with protocol names (`out` is the controller output). Dropped for a client that falls behind |
+| `hw.telemetry` | `{device, t, channels: [{pos?, vel?, cur?, err?, out?}]}` | At the telemetry rate (50 Hz, capped by the device). `t` is the device clock in seconds; each channel has the fields `hw.device` lists in `telemetry`, with protocol names (`out` is the controller output). Dropped for a client that falls behind. 📋 Phase 5 (P5-T6): at most **100 per second per device** reach the browser (the newest frame wins), whatever the device's rate; recordings keep every frame |
 
 **One controller, many observers.** Every session receives every device's
 events. The session that connects a device controls it; the others get
@@ -310,7 +310,8 @@ Good to know:
   they need every joint mapped, and `hw.map` refuses such a channel.
 - **Telemetry speed.** The backend asks every device for telemetry at 50 Hz,
   or at the device's `max_telemetry_hz` if that is lower. It never asks for
-  more, and no request lets a client pick the rate.
+  more. 📋 Phase 5 adds `hw.telemetry_rate` ([below](#control-and-analysis--phase-5)),
+  still capped by `max_telemetry_hz`.
 - **Hardware profiles** ([HARDWARE_ABSTRACTION.md §5](HARDWARE_ABSTRACTION.md#5-hardware-profile-separate-from-the-robot-file))
   are given to the session in the backend (`SessionHardware.use_profile`);
   no WebSocket message loads one yet. A profile is checked against every
@@ -323,6 +324,45 @@ Good to know:
   same, and can describe a smaller board for tests (`features`, per channel
   `motor`, `encoder`, `control`, `telemetry`, and `max_telemetry_hz`; see
   `hardware/devices/fake.py`).
+
+### Control and analysis (📋 Phase 5)
+
+The messages for tuning a joint's controller, recording telemetry and
+analysing it ([PLAN-phase-5.md](PLAN-phase-5.md); ADRs
+[0011](adr/0011-live-gain-tuning.md), [0012](adr/0012-telemetry-recording-and-analysis.md),
+[0013](adr/0013-step-test-through-the-motion-path.md)). The types are in place
+(P5-T1); **until P5-T6 lands every one answers `NOT_AVAILABLE`**, and a
+malformed one still `BAD_MESSAGE`. Recording ids come from `hw.recording`;
+a recording is downloaded as CSV from `GET /api/recordings/{id}.csv`
+(P5-T5; no list endpoint).
+
+| Type | Payload | Reply |
+|---|---|---|
+| `hw.telemetry_rate` | `{device, hz}` | `hw.device` with `telemetry_hz`. `hz` ≥ 1 and ≤ the device's `max_telemetry_hz`, else `NOT_SUPPORTED`. The browser still gets ≤ 100 `hw.telemetry` per second. Controller only (`HW_BUSY`) |
+| `hw.gains` | `{joint, gains: {name: value}, confirm?}` | `hw.gains {joint, device, channel, gains}`, every gain of the channel after the change. Sends `SET_GAINS` ([DEVICE_PROTOCOL.md §3](DEVICE_PROTOCOL.md#3-messages)), motors enabled or not. Values finite and ≥ 0 (else `BAD_MESSAGE`). The joint mapped (`HW_NOT_READY`); the device lists `pid_tuning` and the channel's `gains` lists every name (`NOT_SUPPORTED`); controller only (`HW_BUSY`). A value **more than 10× its current one**, or non-zero where `kp` / `pos_gain` was 0, is refused with **`CONFIRM_NEEDED`** unless `confirm: true`, so a typo like 400 for 4 needs a second click. Nothing is sent when refused |
+| `hw.record.start` | `{seconds?}` | `hw.recording` (`recording: true`). Records every mapped joint's telemetry; stops by itself after `seconds` (0–60, default 60) with an unsolicited `hw.recording`. One at a time: a new start stops the last |
+| `hw.record.stop` | `{}` | `hw.recording` (`recording: false`) |
+| `hw.step` | `{joint, delta}` | `hw.step_result`. A step test ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)): a `hw.jog` by `delta`, with every `hw.jog` check (5° / 5 mm, limits, collision, motors enabled), recorded until the joint settles or 3 s, then measured |
+| `analysis.filter` | `{recording, joint, field, kind, params?}` | `analysis.series`. `field`: a telemetry field or `target` (`pos + err`). `kind: "low_pass"`, params `{cutoff_hz, zero_phase?}`; `kind: "kalman"` (on `pos`), params `{q, r?}`: without `r`, from the encoder resolution. An unknown recording or joint is `BAD_MESSAGE` |
+| `analysis.sysid` | `{recording, joint, model: "fopdt" \| "dc_motor"}` | `analysis.model`. `fopdt` fits `K/(τs+1)·e^(−θs)` on velocity, `dc_motor` `K/(s(τs+1))` on position. Data too short or too flat is `BAD_MESSAGE` with the reason |
+
+| Server message | Payload |
+|---|---|
+| `hw.gains` | `{joint, device, channel, gains}` |
+| `hw.recording` | `{recording: {id, joints, fields, seconds, frames, recording, csv}}`. `csv` is the download path, `/api/recordings/{id}.csv` |
+| `hw.step_result` | `{joint, recording, metrics: {initial, target, rise_time?, overshoot, peak_time?, settling_time?, steady_state_error, band}, tracking: {rms, max_abs, mean_abs, samples}, series}`. Times in s from the step's start, `overshoot` in % of the step; a missing time didn't happen (never settled). `series`: `target` (the commanded ramp), `pos`, and `err` when streamed |
+| `analysis.series` | `{recording, joint, field, kind, series}`: the filtered signal; for `kalman` also its velocity |
+| `analysis.model` | `{recording, joint, model, params, units, r2, series}`: the parameters with their units, R², and the data with the model's response for an overlay |
+
+A **series** is `{name, unit, t: [s], y: [...]}`, at most 2,000 points
+(decimated), times from the recording's start.
+
+```json
+{ "v": 1, "type": "error", "re": "c-42", "code": "CONFIRM_NEEDED",
+  "message": "kp 40 is more than 10 times its current value (2.5), so nothing was sent",
+  "hint": "Check the value, then send it again with confirm",
+  "details": ["kp: 2.5 -> 40"] }
+```
 
 ## 6. Error codes
 
@@ -341,7 +381,8 @@ Good to know:
 | `HW_TIMEOUT` | The device didn't acknowledge in time, or a network device didn't accept the connection within 2 s |
 | `HW_NOT_READY` | Hardware motion isn't possible yet: not in hardware mode, motors not enabled (motion, `hw.jog`, `hw.speed`), unmapped joints, no position telemetry, the robot file lacks limits, a position outside the limits, a mapping change or `hw.set_zero` while enabled |
 | `NOT_SUPPORTED` | The device can't do it, by its `CAPABILITIES`; nothing was sent. `hw.set_zero` without `set_zero` in `features`; `hw.map` to a channel without `position` control or `pos` telemetry, or with a profile's motor or encoder type the channel doesn't list ([§5, What the device can do](#what-the-device-can-do)) |
-| `NOT_AVAILABLE` | Not in this phase yet. Nothing answers it since Phase 4 (`tcp` works); the code stays for compatibility |
+| `NOT_AVAILABLE` | Not in this version yet: a valid request whose handler hasn't landed (Phase 5's control and analysis requests until P5-T6, [§5](#control-and-analysis--phase-5)) |
+| `CONFIRM_NEEDED` | `hw.gains`: a gain more than 10× its current value (or non-zero where `kp` / `pos_gain` was 0); nothing was sent. Send it again with `confirm: true` (📋 Phase 5, P5-T6) |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
 ## 7. Types in code
@@ -352,7 +393,8 @@ Good to know:
 - **Frontend:** `frontend/src/api/messages.ts`, a discriminated union on `type`;
   the client is `frontend/src/api/ws.ts` (request/reply by `id`, `state`
   subscriptions, reconnect with backoff).
-- **Contract test:** `backend/tests/contract/ws_examples.json` holds an example
-  of every message type. `backend/tests/test_ws_contract.py` round-trips them
-  through pydantic; `frontend/tests/unit/wsContract.test.ts` checks the same
-  examples against the TypeScript types. Change all three together.
+- **Contract test:** `backend/tests/contract/ws_examples.json` and
+  `ws_examples.p5.json` (Phase 5's messages) hold an example of every message
+  type. `backend/tests/test_ws_contract.py` round-trips them through pydantic;
+  `frontend/tests/unit/wsContract.test.ts` and `wsContract.p5.test.ts` check
+  the same examples against the TypeScript types. Change them together.

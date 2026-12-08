@@ -12,9 +12,17 @@ from pydantic import ValidationError
 
 from robotic_simulator.api import schemas as s
 
-EXAMPLES = json.loads(
-    (Path(__file__).parent / "contract" / "ws_examples.json").read_text(encoding="utf-8")
-)
+
+def _examples(name: str) -> dict:
+    return json.loads((Path(__file__).parent / "contract" / name).read_text(encoding="utf-8"))
+
+
+# ws_examples.p5.json adds Phase 5's messages (its own file so the TypeScript
+# halves can be owned by different tasks; together they cover every type).
+EXAMPLES = {
+    side: [*_examples("ws_examples.json")[side], *_examples("ws_examples.p5.json")[side]]
+    for side in ("client", "server")
+}
 ADAPTERS = {"client": s.client_message_adapter, "server": s.server_message_adapter}
 TYPES = {"client": s.CLIENT_MESSAGE_TYPES, "server": s.SERVER_MESSAGE_TYPES}
 CASES = [

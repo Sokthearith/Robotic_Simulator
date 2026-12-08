@@ -90,9 +90,9 @@ describe('WebSocket contract', () => {
     expect(json.server).toEqual(server);
   });
 
-  it('every message type has an example', () => {
-    expect(new Set(client.map((m) => m.type))).toEqual(new Set(CLIENT_MESSAGE_TYPES));
-    expect(new Set(server.map((m) => m.type))).toEqual(new Set(SERVER_MESSAGE_TYPES));
+  it('every example is a known message type (all types: wsContract.p5.test.ts)', () => {
+    for (const m of client) expect(CLIENT_MESSAGE_TYPES).toContain(m.type);
+    for (const m of server) expect(SERVER_MESSAGE_TYPES).toContain(m.type);
   });
 
   it('every server example passes the envelope check after a JSON round trip', () => {

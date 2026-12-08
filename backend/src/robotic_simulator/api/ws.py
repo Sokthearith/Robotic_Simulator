@@ -55,6 +55,24 @@ def _error(code: s.ErrorCode, message: str, re: str | None = None, **kw: Any) ->
     return s.ErrorMessage(re=re, code=code, message=message, **kw)
 
 
+def _not_available_yet(msg: BaseModel, replies: list[BaseModel]) -> list[BaseModel]:
+    """A valid request whose handler hasn't landed yet (the contract comes first,
+    Phase 5 P5-T1) answers ``NOT_AVAILABLE``, not ``BAD_MESSAGE``."""
+    match replies:
+        case [s.ErrorMessage(code="BAD_MESSAGE", message=text)] if text.startswith(
+            "unhandled message type"
+        ):
+            kind = getattr(msg, "type", "?")
+            return [
+                _error(
+                    "NOT_AVAILABLE",
+                    f"'{kind}' isn't available in this version yet",
+                    re=getattr(msg, "id", None),
+                )
+            ]
+    return replies
+
+
 def parse_client_message(text: str) -> BaseModel:
     """A validated client message, or the ``error`` message to send back."""
     try:
@@ -175,8 +193,10 @@ class _Connection:
                 self.wake.set()
 
     async def _handle(self, msg: BaseModel) -> list[BaseModel]:
-        if getattr(msg, "type", "").startswith("hw.") and not isinstance(msg, s.HwJog):
-            return await self.hw.handle(msg)
+        kind = getattr(msg, "type", "")
+        # hw.* and analysis.* (recordings live with the hardware session, Phase 5)
+        if kind.startswith(("hw.", "analysis.")) and not isinstance(msg, s.HwJog):
+            return _not_available_yet(msg, await self.hw.handle(msg))
         leaving = isinstance(msg, s.SessionSetMode) and msg.mode == "simulation"
         if (leaving and self.session.mode == "hardware") or (
             isinstance(msg, s.SessionLoadRobot)
