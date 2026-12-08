@@ -7,6 +7,8 @@
   and one ``DeviceManager`` for the whole backend (``app.state.hardware``),
   which stops every device when the app shuts down (SAFETY.md rule 5)
 - ``POST /api/report``         the browser self-test report (only with ``--report``)
+- ``GET  /api/robots/{name}/workspace``  the workspace cloud (``api/workspace.py``, P7-T4)
+- ``GET  /api/motion/last.csv``  the last move's samples (``api/motion.py``, P7-T3)
 
 The v4 REST endpoints (``/api/config``, ``/api/ik``, ``/api/fk``) and their
 shared, stateful engines were removed in the Phase 1.5 final integration.
@@ -25,7 +27,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from robotic_simulator import __version__
-from robotic_simulator.api import editor, recordings
+from robotic_simulator.api import editor, motion, recordings, workspace
 from robotic_simulator.api.ws import create_ws_router
 from robotic_simulator.hardware.manager import DeviceManager
 from robotic_simulator.model import RobotCatalog, RobotDescriptionError
@@ -137,6 +139,8 @@ def create_app(
     app.include_router(create_ws_router(catalog, manager=devices))
     app.include_router(recordings.router)  # GET /api/recordings/{id}.csv (P5-T5)
     app.include_router(editor.router)  # /api/editor/* (Phase 6)
+    app.include_router(workspace.router)  # GET /api/robots/{name}/workspace (P7-T4)
+    app.include_router(motion.router)  # GET /api/motion/last.csv (P7-T3)
 
     if web_dir is not None and (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
