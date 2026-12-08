@@ -62,8 +62,8 @@ following-error limit, and `kCurrentLimitA`). The host side is
 
 | Build | RAM | Flash |
 |---|---|---|
-| `esp32_odrive` (TWAI) | 20.1 % (65 968 B) | 26.7 % (349 377 B) |
-| `esp32_odrive_mcp2515` | 20.2 % (66 088 B) | 26.6 % (348 345 B) |
+| `esp32_odrive` (TWAI) | 20.1 % (65 968 B) | 26.7 % (349 669 B) |
+| `esp32_odrive_mcp2515` | 20.2 % (66 096 B) | 26.6 % (348 897 B) |
 
 ## Wiring
 
@@ -178,9 +178,11 @@ isn't answering: no heartbeat for 500 ms`. At boot the app waits up to
 250 ms for the first heartbeat before it reads the host, so a host that
 connects (and resets the board) and enables at once isn't refused. And whenever the axis is
 disabled (a fault, `STOP`, `DISABLE`) the channel first drops its frames
-still waiting, aborting the one in the controller if needed, then queues
-IDLE: a `CLOSED_LOOP` held for an unpowered drive never reaches it at
-power-up.
+still waiting, aborting the one in the controller if needed (on the MCP2515
+one register write clears TXB0's transmit request; on TWAI the controller
+is stopped and started), then queues IDLE at the head of the queue: a
+`CLOSED_LOOP` held for an unpowered drive never reaches it at power-up, and
+on a working bus IDLE is on the wire within the next tick.
 
 **Faults.** The channel latches `DRIVER` (and puts the axis in IDLE) when a
 heartbeat carries an axis error, when no heartbeat or estimate came for

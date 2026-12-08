@@ -17,11 +17,14 @@
 //   tick (more when receive() runs several times), against ~0.5 ms a frame
 //   on the wire at 250 kbit/s: enough for the ~420 frames/s of two axes.
 // - dropPending(): removes matching frames from the software queue; if the
-//   frame waiting in transmit buffer 0 matches, the chip is reset and set
-//   up again, the only way this library offers to abort it (SPI RESET
-//   clears TXREQ). With no other node on the bus to acknowledge (every
-//   drive unpowered) the chip retries that frame forever, and it would reach
-//   the drive at power-up.
+//   frame waiting in transmit buffer 0 matches, it is aborted by clearing
+//   TXB0CTRL.TXREQ (one SPI BIT MODIFY, a few µs; autowp-mcp2515 keeps
+//   modifyRegister private, so this class does that one transaction itself
+//   with the library's SPI settings). A frame already on the wire finishes
+//   or fails and isn't retried. With no other node on the bus to
+//   acknowledge (every drive unpowered) the chip would retry it forever and
+//   it would reach the drive at power-up. Nothing here blocks: the chip is
+//   never reset outside begin().
 // - Bus off: the MCP2515 recovers on its own; healthy() is false meanwhile
 //   (read every kStatusPeriodMs) and the software queue is emptied, so no
 //   stale command reaches the drive afterwards.
@@ -69,6 +72,8 @@ class Mcp2515CanBus : public ICanBus {
 
   /// How often the error flags are read (bus off, overruns).
   static constexpr uint32_t kStatusPeriodMs = 100;
+  /// How often refresh() tries setUp() again on a chip that never came up.
+  static constexpr uint32_t kSetupRetryMs = 1000;
 
   explicit Mcp2515CanBus(const Config& config, SPIClass& spi = SPI)
       : config_(config), spi_(spi) {}
@@ -88,6 +93,7 @@ class Mcp2515CanBus : public ICanBus {
   bool healthy() const override { return healthy_; }
   CanBusStats stats() const override { return stats_; }
   uint8_t dropPending(uint32_t mask, uint32_t match) override;
+  bool sendFirst(const CanFrame& frame) override;
 
   const Config& config() const { return config_; }
   /// The MCP2515's EFLG register at the last status read.
@@ -106,8 +112,13 @@ class Mcp2515CanBus : public ICanBus {
   void refresh(bool force);
   /// Hand the oldest queued frame to transmit buffer 0 if it is free.
   void pump();
-  /// Reset the chip and set the bit rate and normal mode again.
+  /// Reset the chip and set the bit rate and normal mode. Blocks for 10 to
+  /// 20 ms (autowp's reset() waits): begin() only, and refresh() retrying a
+  /// chip that never came up (at most once a second).
   bool setUp();
+  /// SPI BIT MODIFY / READ, as autowp does them (its own are private).
+  void bitModify(uint8_t address, uint8_t mask, uint8_t data);
+  uint8_t readRegister(uint8_t address);
 
   Config config_;
   SPIClass& spi_;
@@ -118,6 +129,8 @@ class Mcp2515CanBus : public ICanBus {
   CanTxFifo tx_;
   CanFrame txb0_;  ///< the frame last loaded into transmit buffer 0
   bool healthy_ = false;
+  bool configured_ = false;  ///< setUp() succeeded: healthy_ needs it
+  uint32_t last_setup_ms_ = 0;
   uint8_t flags_ = 0;
   uint32_t last_status_ms_ = 0;
   CanBusStats stats_;

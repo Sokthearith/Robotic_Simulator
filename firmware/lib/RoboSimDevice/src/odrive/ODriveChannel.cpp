@@ -492,6 +492,7 @@ void ODriveChannel::clearFault() {
   if (fault_ != Fault::None || hb_error_ != 0) {
     if (send(cs::clearErrors(node_))) {  // the ODrive's own latched error too
       clear_sent_ = true;
+      hb_since_clear_ = 0;
     }
   }
   if (fault_ != Fault::None) {
@@ -603,6 +604,11 @@ void ODriveChannel::checkDrive() {
   }
   if (hb_new_) {
     hb_new_ = false;
+    if (clear_sent_ && hb_error_ != 0 && hb_since_clear_ < 255 && ++hb_since_clear_ >= 2) {
+      // The first heartbeat may predate the Clear_Errors; the second still
+      // carries an error: it didn't clear (ENABLE then reports it as DRIVER).
+      clear_sent_ = false;
+    }
     if (hb_error_ != 0) {
       // Latched while enabled; while disabled only a new error is (a stale
       // heartbeat sent before a Clear_Errors mustn't latch it again).
@@ -725,6 +731,11 @@ bool ODriveChannel::send(const CanFrame& frame) {
   return bus_ != nullptr && bus_->can().send(frame);
 }
 
+bool ODriveChannel::sendIdleFrame() {
+  // Ahead of the queue: other nodes' frames may wait there (ours were just dropped).
+  return bus_ != nullptr && bus_->can().sendFirst(cs::setAxisState(node_, cs::AxisState::Idle));
+}
+
 void ODriveChannel::sendIdle() {
   if (bus_ != nullptr &&
       bus_->can().dropPending(0x1FFFFFE0u, static_cast<uint32_t>(node_) << 5) > 0) {
@@ -732,8 +743,13 @@ void ODriveChannel::sendIdle() {
     pos_gain_pending_ = known_[0];
     vel_gains_pending_ = known_[1] && known_[2];
     est_requested_ = false;
+    idle_pending_ = !sendIdleFrame();
+    if (clear_sent_ && !send(cs::clearErrors(node_))) {
+      clear_sent_ = false;  // a dropped Clear_Errors goes again (idempotent), or isn't pending
+    }
+    return;
   }
-  idle_pending_ = !send(cs::setAxisState(node_, cs::AxisState::Idle));
+  idle_pending_ = !sendIdleFrame();
 }
 
 // ---- frames from the ODrive ----------------------------------------------------------------

@@ -14,7 +14,9 @@
 //   control task  core 1, priority 10: device.controlTick(0.001f) at 1 kHz;
 //                 the channel reads and writes the CAN bus there
 //
-// HELLO within 50 ms of boot: setup() has no delay() and no blocking call.
+// HELLO is answered within about 50 ms of boot once the ODrive is heard;
+// setup() waits for the ODrive's first heartbeat, at most
+// kFirstHeartbeatWaitMs (250 ms) when it is silent, and has no other delay.
 #include <Arduino.h>
 #include <RoboSimDevice.h>
 #include <boards/esp32/Esp32Board.h>

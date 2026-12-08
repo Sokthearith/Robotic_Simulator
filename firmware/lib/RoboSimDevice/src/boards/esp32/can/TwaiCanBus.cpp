@@ -91,6 +91,16 @@ bool TwaiCanBus::send(const CanFrame& frame) {
   return true;
 }
 
+bool TwaiCanBus::sendFirst(const CanFrame& frame) {
+  if (!running_ || !healthy_ || frame.len > 8 || !tx_.pushFront(frame)) {
+    ++stats_.tx_dropped;
+    return false;
+  }
+  ++stats_.sent;
+  pump();
+  return true;
+}
+
 void TwaiCanBus::pump() {
   const CanFrame* next = tx_.front();
   if (next == nullptr || !running_) {
@@ -120,7 +130,7 @@ uint8_t TwaiCanBus::dropPending(uint32_t mask, uint32_t match) {
   uint8_t dropped = tx_.removeMatching(mask, match);
   twai_status_info_t s;
   if (running_ && twai_get_status_info(&s) == ESP_OK && s.msgs_to_tx > 0 &&
-      (in_controller_.id & mask) == match) {
+      !in_controller_.extended && (in_controller_.id & mask) == match) {
     // Still waiting for the bus: abort it (reset mode aborts a transmission).
     twai_stop();
     running_ = twai_start() == ESP_OK;

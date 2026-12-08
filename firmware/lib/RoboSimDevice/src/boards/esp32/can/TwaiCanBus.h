@@ -67,6 +67,7 @@ class TwaiCanBus : public ICanBus {
   bool healthy() const override { return healthy_; }
   CanBusStats stats() const override { return stats_; }
   uint8_t dropPending(uint32_t mask, uint32_t match) override;
+  bool sendFirst(const CanFrame& frame) override;
 
   const Config& config() const { return config_; }
   /// Frames waiting in the software queue.

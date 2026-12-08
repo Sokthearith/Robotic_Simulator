@@ -26,6 +26,16 @@ class CanTxFifo {
     ++count_;
     return true;
   }
+  /// Queue `frame` ahead of every other (an urgent one). false: full.
+  bool pushFront(const CanFrame& frame) {
+    if (count_ >= kCapacity) {
+      return false;
+    }
+    head_ = static_cast<uint8_t>((head_ + kCapacity - 1) % kCapacity);
+    items_[head_] = frame;
+    ++count_;
+    return true;
+  }
   /// The oldest frame, or nullptr when empty.
   const CanFrame* front() const { return count_ > 0 ? &items_[head_] : nullptr; }
   void pop() {
@@ -35,13 +45,13 @@ class CanTxFifo {
     }
   }
   void clear() { head_ = count_ = 0; }
-  /// Remove every frame whose `id & mask == match` (standard or extended),
-  /// keeping the others in order. How many were removed.
+  /// Remove every standard-id (11-bit) frame whose `id & mask == match`,
+  /// keeping the others (extended ids included) in order. How many were removed.
   uint8_t removeMatching(uint32_t mask, uint32_t match) {
     uint8_t kept = 0;
     for (uint8_t i = 0; i < count_; ++i) {
       const CanFrame f = items_[(head_ + i) % kCapacity];
-      if ((f.id & mask) != match) {
+      if (f.extended || (f.id & mask) != match) {
         items_[(head_ + kept) % kCapacity] = f;
         ++kept;
       }
