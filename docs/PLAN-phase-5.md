@@ -351,7 +351,7 @@ profiles/esp32_odrive_can.example.yaml
 ## Step 6: ODrive over CAN
 
 ### Tasks
-- [ ] **P5-T10** The simulated CAN side: `odrive/CanSimple.{h,cpp}` (the
+- [x] **P5-T10** The simulated CAN side: `odrive/CanSimple.{h,cpp}` (the
   ODrive 0.5.x CANSimple frames used: `Heartbeat` 0x01, `Set_Axis_State`
   0x07, `Get_Encoder_Estimates` 0x09, `Set_Controller_Mode` 0x0B,
   `Set_Input_Pos` 0x0C, `Set_Input_Vel` 0x0D, `Get_Iq` 0x14,
