@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -20,7 +21,12 @@ import yaml
 from robotic_simulator.kinematics.fk import forward_kinematics
 from robotic_simulator.model.loader import load_robot_text
 from robotic_simulator.model.robot import RobotModel
-from robotic_simulator.model.urdf_import import UrdfImport, UrdfImportError, import_urdf
+from robotic_simulator.model.urdf_import import (
+    MAX_ELEMENTS,
+    UrdfImport,
+    UrdfImportError,
+    import_urdf,
+)
 
 DATA = Path(__file__).parent / "data" / "urdf"
 FIXTURES = ["industrial_6axis.urdf", "scara.urdf", "unsupported_elements.urdf"]
@@ -643,3 +649,41 @@ def test_errors_name_the_element(text: str, message: str) -> None:
 def test_not_text_is_refused() -> None:
     with pytest.raises(UrdfImportError, match="given as text"):
         import_urdf(b"<robot/>")  # type: ignore[arg-type]
+
+
+# ---- size: the import is linear and capped (an upload must not stall the backend) ----
+def chain(n: int) -> str:
+    links = "".join(f'<link name="l{i}"/>' for i in range(n + 1))
+    joints = "".join(
+        f'<joint name="j{i}" type="fixed"><parent link="l{i}"/><child link="l{i + 1}"/></joint>'
+        for i in range(n)
+    )
+    return f'<robot name="long">{links}{joints}</robot>'
+
+
+def test_a_chain_at_the_cap_imports_quickly() -> None:
+    t0 = time.perf_counter()
+    result = import_urdf(chain(MAX_ELEMENTS - 1))  # MAX_ELEMENTS links
+    assert len(result.robot["links"]) == MAX_ELEMENTS
+    assert time.perf_counter() - t0 < 2.0  # linear: name checks use sets, not lists
+
+
+def test_too_many_links_or_joints_are_refused_in_plain_words() -> None:
+    expected = f"{MAX_ELEMENTS + 1} <link> elements; the import takes up to {MAX_ELEMENTS}"
+    with pytest.raises(UrdfImportError, match=expected):
+        import_urdf(chain(MAX_ELEMENTS))
+
+
+def test_a_huge_text_is_refused_before_parsing() -> None:
+    text = "<robot name='t'><link name='a'/>" + "<!-- padding -->" * 400_000 + "</robot>"
+    with pytest.raises(UrdfImportError, match="million characters long; the import takes up to 5"):
+        import_urdf(text)
+
+
+def test_a_mesh_scale_must_be_positive() -> None:
+    text = (
+        '<robot name="t"><link name="a"><visual><geometry>'
+        '<mesh filename="meshes/a.glb" scale="1 0 1"/></geometry></visual></link></robot>'
+    )
+    with pytest.raises(UrdfImportError, match="mesh scale must be greater than 0"):
+        import_urdf(text)

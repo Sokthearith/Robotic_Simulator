@@ -73,6 +73,12 @@ class UrdfImportError(ValueError):
     """The text is not a URDF this importer can read. The message says why."""
 
 
+MAX_TEXT = 5_000_000
+"""The longest URDF text imported, in characters."""
+MAX_ELEMENTS = 2_000
+"""The most links, and the most joints, a URDF may have (real arms have tens)."""
+
+
 def import_urdf(text: str) -> UrdfImport:
     """Turn a URDF string into a robot-file dict plus warnings.
 
@@ -83,6 +89,11 @@ def import_urdf(text: str) -> UrdfImport:
     """
     if not isinstance(text, str):
         raise UrdfImportError("a URDF must be given as text")
+    if len(text) > MAX_TEXT:
+        raise UrdfImportError(
+            f"this URDF is {len(text) / 1e6:.1f} million characters long; the import takes"
+            f" up to {MAX_TEXT / 1e6:g} million (a robot arm is usually well under 1)"
+        )
     _refuse_unsafe(text)
     try:
         root = ET.fromstring(text)
@@ -226,6 +237,12 @@ class _Importer:
         joint_els = [el for el in root if _local(el.tag) == "joint"]
         if not link_els:
             raise UrdfImportError("this URDF has no <link>: a robot needs at least one")
+        for kind, els in (("link", link_els), ("joint", joint_els)):
+            if len(els) > MAX_ELEMENTS:
+                raise UrdfImportError(
+                    f"this URDF has {len(els)} <{kind}> elements; the import takes up to"
+                    f" {MAX_ELEMENTS} (a robot arm has tens)"
+                )
         link_orig = self.unique_names(link_els, "link")
         joint_orig = self.unique_names(joint_els, "joint")
 
@@ -304,12 +321,14 @@ class _Importer:
 
     def unique_names(self, els: list[ET.Element], kind: str) -> list[str]:
         names: list[str] = []
+        seen: set[str] = set()
         for k, el in enumerate(els):
             name = (el.get("name") or "").strip()
             if not name:
                 raise UrdfImportError(f'<{kind}> #{k + 1} has no name="…"')
-            if name in names:
+            if name in seen:
                 raise UrdfImportError(f"two <{kind}> elements are called '{name}'")
+            seen.add(name)
             names.append(name)
         return names
 
@@ -318,6 +337,7 @@ class _Importer:
         """Check the links form one tree; return its root and its leaves (URDF names)."""
         parent_joint: dict[str, str] = {}
         children: dict[str, list[str]] = {}
+        links = set(link_orig)
         for el in joint_els:
             name = el.get("name", "")
             ends = {}
@@ -326,7 +346,7 @@ class _Importer:
                 link = end_el.get("link") if end_el is not None else None
                 if not link:
                     raise UrdfImportError(f"joint '{name}' has no <{end} link=\"…\"/>")
-                if link not in link_orig:
+                if link not in links:
                     raise UrdfImportError(
                         f"joint '{name}': {end} link '{link}' is not a <link> in this URDF"
                     )
@@ -546,6 +566,10 @@ class _Importer:
         shape: dict[str, Any] = {"shape": "mesh", "uri": uri}
         if geo.get("scale") is not None:
             shape["scale"] = self.floats(geo, "scale", 3, where)
+            if any(k <= 0 for k in shape["scale"]):
+                raise UrdfImportError(
+                    f"{where}: mesh scale must be greater than 0, got '{geo.get('scale')}'"
+                )
         return shape
 
     def inertial(self, el: ET.Element, link: str) -> dict[str, Any] | None:

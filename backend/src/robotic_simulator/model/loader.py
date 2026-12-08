@@ -94,8 +94,14 @@ def _locate(path: DataPath, data: Any, message: str) -> str:
 
     The field part is left out when the message already names that field.
     """
-    where = _describe(path, data, with_field=not (path and str(path[-1]) in message))
+    where = _describe(path, data, with_field=not (path and _names(message, str(path[-1]))))
     return f"{where}: {message}" if where else message
+
+
+def _names(message: str, key: str) -> bool:
+    """Whether ``message`` names the field ``key`` (a whole word; never a one-letter
+    key like D-H's ``d`` or ``a``, which reads as part of other words)."""
+    return len(key) > 1 and re.search(rf"(?<!\w){re.escape(key)}(?!\w)", message) is not None
 
 
 def _describe(path: DataPath, data: Any, with_field: bool = True) -> str:
@@ -485,15 +491,17 @@ class _Builder:
             len(parts) < 2
             or parts[0] != "meshes"
             or not uri.lower().endswith(".glb")
-            or "\\" in uri
-            or ":" in uri
+            or uri.lower().endswith("/.glb")
+            or any(c in uri for c in "\\:%?#")
+            or any(part != part.strip() or not part.isprintable() for part in parts)
             or any(part in ("", ".", "..") for part in parts)
         ):
             self.error(
                 (*path, "uri"),
                 f"uri {uri!r} must be a .glb file in the meshes folder next to the robot"
                 " file, written like meshes/upper_arm.glb (no '..', no '/' at the start, no"
-                " drive or URL); GLB is the one mesh format supported",
+                " drive or URL, no %, ? or #, no space at either end of a name); GLB is the"
+                " one mesh format supported",
             )
         scale = (v.scale,) * 3 if isinstance(v.scale, int | float) else tuple(v.scale)
         if any(k <= 0 for k in scale):

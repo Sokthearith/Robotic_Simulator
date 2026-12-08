@@ -13,7 +13,14 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    WithJsonSchema,
+    field_validator,
+)
 
 from robotic_simulator.model.units import QUANTITY_PATTERN, Kind, parse_quantity, unit_pattern
 
@@ -124,6 +131,14 @@ class Mesh(ShapeBase):
     scale: float | tuple[float, float, float] = Field(
         default=1.0, description="One factor, or x, y, z factors"
     )
+
+    @field_validator("scale", mode="before")
+    @classmethod
+    def _numbers_only(cls, v: Any) -> Any:
+        values = v if isinstance(v, list | tuple) else [v]
+        if any(isinstance(x, bool) for x in values):
+            raise ValueError("scale is a number, or a list of 3 numbers, not true or false")
+        return v
 
 
 Shape = Annotated[Box | Cylinder | Sphere | Hull | Mesh, Field(discriminator="shape")]

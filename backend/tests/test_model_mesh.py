@@ -126,6 +126,11 @@ def test_a_mesh_is_not_a_collision_shape() -> None:
         "meshes/",
         "upper_arm.glb",
         "parts/upper_arm.glb",
+        "meshes/.glb",
+        "meshes/%2e%2e/a.glb",
+        "meshes/ a.glb",
+        "meshes/sub /a.glb",
+        "meshes/a.glb?x=1",
     ],
 )
 def test_a_uri_outside_the_robots_folder_or_not_glb_is_refused(uri: str) -> None:
@@ -138,6 +143,11 @@ def test_a_uri_outside_the_robots_folder_or_not_glb_is_refused(uri: str) -> None
 @pytest.mark.parametrize("uri", ["meshes/upper_arm.glb", "meshes/arm/Upper-Arm v2.GLB"])
 def test_a_relative_glb_is_accepted(uri: str) -> None:
     load(robot(visuals=[{**MESH, "uri": uri}], collisions=[BOX]))
+
+
+def test_scale_is_a_number_not_true_or_false() -> None:
+    text = problems(robot(visuals=[{**MESH, "scale": True}], collisions=[BOX]))
+    assert "scale is a number" in text, text
 
 
 @pytest.mark.parametrize("scale", [0, -1, [1, 0, 1]])

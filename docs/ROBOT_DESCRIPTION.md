@@ -409,6 +409,11 @@ In the served form:
 - Every joint has `limits` (`lower`, `upper`, `velocity`, `acceleration`,
   `null` when absent), a unit-length `axis`, a `label` (its `display.label`
   or its name) and a `display_unit`.
+- A joint the file describes by a D-H row (§4a) also has `dh: {theta, d, a,
+  alpha}` (SI), next to the `origin` and `axis` computed from it. Other joints
+  have no `dh` key, so robots without D-H rows are served as before.
+- A `mesh` shape's `params` are `{uri, scale}`, with `scale` always three
+  factors `[x, y, z]`, and its `collide` is always `false`.
 - `home` is a list in `joint_order`.
 - `display.paths` always has the keys `lissajous`, `circle` and `box`, `null` for a path the file doesn't list.
 
