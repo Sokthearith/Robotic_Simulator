@@ -144,6 +144,34 @@ def test_dc_motor_takes_a_moving_start_and_an_offset_position() -> None:
     assert fit.params["tau"] == pytest.approx(tau, rel=0.05)
 
 
+def test_the_reviewers_late_step_case_noise_free() -> None:
+    """#77 review (w1-sub): a step at the middle of the window fitted K ≈ 2e15."""
+    t = np.arange(1000) * 0.002
+    u = (t >= 1.0).astype(float)
+    s = t - 1.0
+    y = np.where(s > 0, 2.0 * (1 - np.exp(-s / 0.1)), 0.0)
+    fit = fit_model(t, u, y, "fopdt")
+    assert fit.params["K"] == pytest.approx(2.0, rel=0.01)
+    assert fit.params["tau"] == pytest.approx(0.1, rel=0.02)
+    assert fit.params["theta"] == pytest.approx(0.0, abs=2 * 0.002)
+    assert fit.r2 > 0.999
+
+
+@pytest.mark.parametrize("where", [0.5, 0.6, 0.7, 0.8, 0.85])
+def test_fopdt_finds_a_plant_whose_input_first_changes_late(where: float) -> None:
+    """The step anywhere in the window (a step test recorded around the step)."""
+    k, tau, theta, n, dt = -2.11, 0.08, 0.042, 500, 0.002
+    u = np.zeros(n)
+    u[int(where * n) :] = 1.0
+    rng = np.random.default_rng(int(where * 100))
+    y = _noisy(rng, fopdt_plant(k, tau, theta, u, dt))
+    fit = fit_model(np.arange(n) * dt, u, y, "fopdt")
+    assert fit.params["K"] == pytest.approx(k, rel=0.05)
+    assert fit.params["tau"] == pytest.approx(tau, rel=0.05)
+    assert abs(fit.params["theta"] - theta) <= 2 * dt
+    assert fit.r2 > 0.95
+
+
 def test_unevenly_spaced_samples_are_resampled() -> None:
     """Telemetry timestamps jitter; the fit still finds the plant."""
     rng = np.random.default_rng(5)
@@ -191,6 +219,7 @@ def _ramp(n: int = 100) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     [
         (lambda t, u, y: (t[:10], u[:10], y[:10]), "too short: 10 samples"),
         (lambda t, u, y: (t, np.zeros_like(u), y), "the input doesn't change"),
+        (lambda t, u, y: (t, u * 1e-300, y), "the input doesn't change"),
         (lambda t, u, y: (t, u, np.full_like(y, 0.3)), "the output doesn't change"),
         (lambda t, u, y: (t[::-1], u, y), "the times must increase"),
         (lambda t, u, y: (t, u, np.where(t > 0.1, np.nan, y)), "non-finite"),

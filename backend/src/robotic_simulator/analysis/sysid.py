@@ -41,6 +41,11 @@ from robotic_simulator.analysis.types import FloatArray, ModelFit, ModelKind, Se
 MIN_SAMPLES = 20
 """Fewer samples than this is refused as too short."""
 MAX_DELAY_FRACTION = 0.5
+INPUT_RESOLUTION = 1e-12
+"""An input that changes by less than this (relative to its size, at least 1) is flat."""
+KEEP_AFTER_CHANGE = 0.25
+"""FOPDT: a delay must leave at least this share of the samples after the input's
+first change, so the delayed response still overlaps the data it is scored on."""
 """The dead time is searched up to this fraction of the recording."""
 # The search over log τ, in two stages on block-averaged data: (samples at
 # most, blocks at most this fraction of τ, golden-section tolerance). The
@@ -66,7 +71,9 @@ def fit_model(
     ``y_unit`` and ``u_unit`` only label the result (``K``'s unit and the
     response's). Raises ``ValueError`` with a plain reason for data that can't
     give a model: too short, an input or output that doesn't change, times
-    that don't increase, non-finite values."""
+    that don't increase, non-finite values. A fit with ``r2`` near 0 found
+    no model in the data (e.g. an output that is only noise): show R² with
+    the parameters."""
     t, u, y = _checked(t, u, y)
     grid, dt = _uniform_time(t)
     ug = np.interp(grid, t, u)
@@ -107,7 +114,7 @@ def _checked(t: FloatArray, u: FloatArray, y: FloatArray) -> tuple[FloatArray, .
         raise ValueError("the data has missing or non-finite values")
     if np.any(np.diff(t) <= 0):
         raise ValueError("the times must increase from one sample to the next")
-    if np.ptp(u) == 0:
+    if np.ptp(u) <= INPUT_RESOLUTION * max(1.0, float(np.max(np.abs(u)))):
         raise ValueError(
             "the input doesn't change: a model needs a step or another change in the input"
         )
@@ -148,6 +155,9 @@ class _Lag:
         # by up to n − 1 more, so 3n − 2 points keep it from wrapping into y.
         self.size = _fast_size(2 * self.n - 1 if y is None else 3 * self.n - 2)
         self.U = np.fft.rfft(u, self.size)
+        changed = np.flatnonzero(u)
+        self.first = int(changed[0]) if len(changed) else self.n
+        """The first sample where ``u`` isn't 0: ``x`` is 0 before it."""
         self.Y = None if y is None else np.fft.rfft(y, self.size)
         self.s_y = 0.0 if y is None else float(np.sum(y))
         self.s_yy = 0.0 if y is None else float(np.sum(y * y))
@@ -276,7 +286,10 @@ def _fopdt_scorer(
     ``K``, the offset, and the lag's output ``x`` (before the delay and ``K``).
     The lag's ``u`` starts at 0 (steady before the recording)."""
     n = lag.n
-    max_delay = max(1, int(n * MAX_DELAY_FRACTION))
+    # A delay that pushes x's whole response past the end leaves a regressor of
+    # FFT round-off, whose "fit" can look perfect: keep part of the response.
+    after = n - lag.first
+    max_delay = max(1, min(int(n * MAX_DELAY_FRACTION), after - int(after * KEEP_AFTER_CHANGE)))
     s_y, s_yy = lag.s_y, lag.s_yy
 
     def score(log_tau: float) -> tuple[float, int, float, float, FloatArray]:
@@ -287,7 +300,10 @@ def _fopdt_scorer(
         s_xx = _head_sums(x * x, max_delay)
         s_x = _head_sums(x, max_delay)
         det = s_xx * n - s_x * s_x
-        ok = det > 1e-12 * np.maximum(s_xx * n, 1e-300)
+        # Measured against the whole response (s_xx[0]), not each delay's own
+        # sums, which are both tiny when only round-off is left.
+        scale = max(float(s_xx[0]), 1e-300)
+        ok = (s_xx > 1e-9 * scale) & (det > 1e-12 * scale * n)
         k = np.where(ok, (s_xy * n - s_x * s_y) / np.where(ok, det, 1.0), 0.0)
         c = np.where(ok, (s_xx * s_y - s_x * s_xy) / np.where(ok, det, 1.0), s_y / n)
         error = np.where(ok, s_yy - k * s_xy - c * s_y, np.inf)
