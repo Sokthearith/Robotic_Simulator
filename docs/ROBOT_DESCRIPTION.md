@@ -15,11 +15,10 @@
 > as the first line of a robot file to get autocompletion and inline checks.
 >
 >
-> **Phase 6** ([PLAN-phase-6.md](PLAN-phase-6.md)): 📋 joints described by a
-> D-H row (§4a, P6-T2), 📋 GLB mesh visuals (§3, P6-T2 and P6-T5), 📋 robots
-> made in the robot editor (§13, P6-T6) and 📋 URDF import and export (§12,
-> P6-T3 and P6-T4). This page describes them already; the loader refuses
-> `dh` and `mesh` with a plain message until P6-T2 merges.
+> **Phase 6** ([PLAN-phase-6.md](PLAN-phase-6.md)): ✅ joints described by a
+> D-H row (§4a, P6-T2), 🟡 GLB mesh visuals (§3: ✅ loaded since P6-T2, 📋
+> drawn from P6-T5), 📋 robots made in the robot editor (§13, P6-T6) and 📋
+> URDF import and export (§12, P6-T3 and P6-T4).
 >
 > **Examples:** [`robots/two_link_arm.yaml`](../robots/two_link_arm.yaml) (start
 > here), [`robots/scara.yaml`](../robots/scara.yaml),
@@ -85,16 +84,17 @@ home:        { <joint_name>: <value> }  # optional; default 0 (or nearest in-lim
 | `cylinder` | `radius`, `length` (or `radius_top`, `radius_bottom`); optional `radius_inner`, `segments` | Axis along local **Z**, centred on its origin (unlike Three.js, which uses Y; the viewer converts). `radius_top` is at +Z. `radius_inner` makes a hollow tube. `segments` is a viewer hint only (e.g. 6 for a hex bolt) |
 | `sphere` | `radius` | |
 | `hull` | `r1`, `r2`, `length`, `thickness`; optional `holes: [{center: [x, y], radius}]` | 2D convex hull of a circle r1 at the origin and a circle r2 at +X·length, extruded along Z (centred). The rounded link-plate shape from v4. Holes go straight through |
-| `mesh` | `uri: meshes/x.glb`; optional `scale: [x, y, z]` (default 1) | 📋 Phase 6 (P6-T2 loads it, P6-T5 draws it; [ADR-0018](adr/0018-glb-meshes-and-urdf.md)). The loader refuses it until then. See below |
+| `mesh` | `uri: meshes/x.glb`; optional `scale: [x, y, z]` (default 1) | 🟡 Phase 6: ✅ loaded (P6-T2), 📋 drawn from P6-T5 ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)). Visual only. See below |
 
-**Meshes (📋 Phase 6).** A `mesh` is a binary glTF file (`.glb`, the only
+**Meshes (🟡 Phase 6).** A `mesh` is a binary glTF file (`.glb`, the only
 format; convert STL or DAE with e.g. Blender first). Its `uri` is relative to
-the robot file, under a `meshes/` folder next to it: no `..`, no absolute
-path, no URL. glTF is Y-up; the viewer turns it into our Z-up frame once, at
-load, then applies `scale` and the shape's `origin`. A mesh is **visual
-only**: it is never used as collision geometry (its `collide` is ignored), so
-give the link collision primitives in `collisions` (a box or a cylinder
-around it is enough). A link whose only shapes are meshes is left out of the
+the robot file and starts with `meshes/`, the folder next to it: no `..`, no
+absolute path, no URL. `scale` is one factor or one per axis (a file in
+millimetres: `0.001`). glTF is Y-up; the viewer turns it into our Z-up frame
+once, at load, then applies `scale` and the shape's `origin`. A mesh is
+**visual only**: it is never used as collision geometry (`collide: true` and
+a mesh under `collisions` are refused), so give the link collision primitives
+in `collisions` (a box or a cylinder around it is enough). A link whose only shapes are meshes is left out of the
 collision check, and the loader warns. While a mesh loads, or if it fails to,
 the viewer draws the link's collision primitives instead.
 
@@ -140,7 +140,7 @@ Bare numbers are metres. Any length may also be written as a string, e.g.
 - **Joint vector order:** the order of non-fixed joints in the file. This is
   the order used everywhere: API, sliders and hardware.
 
-### 4a. Joints from a D-H row (📋 Phase 6)
+### 4a. Joints from a D-H row (✅ Phase 6)
 
 Instead of `origin` and `axis`, a joint may give its **Denavit–Hartenberg**
 row ([ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md)), the way
@@ -168,7 +168,17 @@ z, move a along the new x, turn α about the new x.
   supported.
 - The loader turns each row into an `origin` and `axis`, so FK, IK,
   collision, the viewer and URDF export work as before. `GET /api/robots/{name}`
-  serves the joint with both its `origin` and its `dh` row (§10).
+  serves the joint with both its `origin` and its `dh` row (§10); joints
+  without a row are served as before, without `dh`.
+- **Where the child link's frame is.** The joint's origin is the row's θ and
+  d (`Rz(θ)·Tz(d)`, after the previous row's a and α), and its axis is z. So
+  the child link's frame sits on the joint axis, turned by θ + q, with x
+  pointing along `a`: draw the link from 0 to `a` along x. The link's shapes,
+  its end effectors and any `origin` joint on it are relative to this frame.
+  The textbook frame *i* is this frame moved by `a` along x and turned by α
+  about x; the next D-H row starts there. So if the last row has `a` or α,
+  give the end effector `origin: {xyz: [a, 0, 0], rpy: [α, 0, 0]}` to put the
+  tool on frame *n*.
 
 **Tree rule:** every link except `base_link` is the `child` of exactly one
 joint. Branches are allowed, so a link may be the parent of several joints.
@@ -399,6 +409,11 @@ In the served form:
 - Every joint has `limits` (`lower`, `upper`, `velocity`, `acceleration`,
   `null` when absent), a unit-length `axis`, a `label` (its `display.label`
   or its name) and a `display_unit`.
+- A joint the file describes by a D-H row (§4a) also has `dh: {theta, d, a,
+  alpha}` (SI), next to the `origin` and `axis` computed from it. Other joints
+  have no `dh` key, so robots without D-H rows are served as before.
+- A `mesh` shape's `params` are `{uri, scale}`, with `scale` always three
+  factors `[x, y, z]`, and its `collide` is always `false`.
 - `home` is a list in `joint_order`.
 - `display.paths` always has the keys `lissajous`, `circle` and `box`, `null` for a path the file doesn't list.
 

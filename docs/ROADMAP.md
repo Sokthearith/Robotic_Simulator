@@ -91,7 +91,7 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 | FakeDevice with simulated motor dynamics and PID | 📋 |
 | ODrive (MKS ODrive Mini) over CAN from the ESP32, TWAI and MCP2515, with a simulated ODrive ([ADR-0014](adr/0014-odrive-can-channel.md)) | 📋 |
 | A simple Arduino API on top of the library ([ADR-0015](adr/0015-simple-arduino-api.md)) | 📋 |
-| Binary protocol v1 | 📋 decided by the v0 bandwidth measurement (P5-T9) |
+| Binary protocol v1 | ➡️ moved to Phase 6: P5-T9 measured v0 at 73 % of a 921,600 baud link for 500 Hz × 2 channels × 3 fields (rule: ≤ 50 %) |
 
 ## Phase 6: Robot editor, URDF and meshes · 📋 planned ([detailed plan](PLAN-phase-6.md))
 
@@ -101,6 +101,7 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 | GLB meshes; URDF import and export ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)) | 📋 |
 | Per-joint hardware setup from capabilities and a catalog; sketch generation ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) | 📋 |
 | More robots | 📋 |
+| Binary protocol v1 (`bin1`): COBS frames, fixed structs for the fast messages, v0 fallback ([ADR-0020](adr/0020-binary-protocol-v1.md)) | 📋 |
 
 ## Future · 🔮
 
@@ -131,6 +132,7 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 | 14 | D-H in the robot description ([ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md)) | Phase 6 | ✅ Accepted by delegation: standard D-H rows, converted by the loader |
 | 15 | Meshes and URDF ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)) | Phase 6 | ✅ Accepted by delegation: GLB only; a URDF subset, no xacro |
 | 16 | Editor files and hardware setup ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) | Phase 6 | ✅ Accepted by delegation: a user data folder; a backend catalog |
+| 17 | Binary protocol v1 ([ADR-0020](adr/0020-binary-protocol-v1.md)) | Phase 6 | ✅ Accepted by delegation: COBS frames; structs for the fast messages, v0 JSON body for the rest |
 
 Decisions "accepted by delegation" were taken by window 1 under the owner's
 instruction of 2026-12-08; the owner may overrule any of them.

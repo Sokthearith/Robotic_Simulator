@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A three-axis arm full of things the importer doesn't carry over, written
+  for the URDF import tests (P6-T3): STL and DAE meshes, a collision mesh,
+  <transmission>, <gazebo>, <ros2_control>, a <mimic> and other joint
+  extras, a texture, a transparent colour and a CamelCase link name. Each
+  must give one warning naming it, and the rest must still import.
+-->
+<robot name="Demo-Bot">
+  <material name="glass">
+    <color rgba="0.8 0.9 1.0 0.4"/>
+  </material>
+  <material name="wood">
+    <texture filename="package://demo/textures/wood.png"/>
+  </material>
+
+  <link name="base_link">
+    <visual name="base_shell">
+      <origin xyz="0 0 0.02"/>
+      <geometry><mesh filename="package://demo/meshes/base.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="glass"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.05"/>
+      <geometry><box size="0.2 0.2 0.1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="upperArm">
+    <visual>
+      <origin xyz="0.15 0 0" rpy="0 1.5707963267948966 0"/>
+      <geometry><mesh filename="package://demo/meshes/upper_arm.dae"/></geometry>
+      <material name="wood"/>
+    </visual>
+    <collision>
+      <geometry><mesh filename="package://demo/meshes/upper_arm_collision.stl"/></geometry>
+    </collision>
+  </link>
+
+  <link name="forearm">
+    <visual>
+      <origin xyz="0.1 0 0"/>
+      <geometry><box size="0.2 0.04 0.04"/></geometry>
+    </visual>
+  </link>
+
+  <link name="finger"/>
+
+  <joint name="shoulder" type="revolute">
+    <parent link="base_link"/>
+    <child link="upperArm"/>
+    <origin xyz="0 0 0.1" rpy="0 0 0.5"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.5" upper="1.5" effort="10" velocity="1.0"/>
+    <dynamics damping="0.7" friction="0.1"/>
+    <safety_controller soft_lower_limit="-1.4" soft_upper_limit="1.4" k_position="15" k_velocity="10"/>
+  </joint>
+
+  <joint name="elbow" type="revolute">
+    <parent link="upperArm"/>
+    <child link="forearm"/>
+    <origin xyz="0.3 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.0" upper="2.0" effort="10" velocity="1.0"/>
+    <calibration rising="0.0"/>
+  </joint>
+
+  <joint name="finger_joint" type="prismatic">
+    <parent link="forearm"/>
+    <child link="finger"/>
+    <origin xyz="0.2 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.04" effort="5" velocity="0.1"/>
+    <mimic joint="elbow" multiplier="0.01" offset="0"/>
+  </joint>
+
+  <transmission name="shoulder_trans">
+    <type>transmission_interface/SimpleTransmission</type>
+    <joint name="shoulder">
+      <hardwareInterface>hardware_interface/PositionJointInterface</hardwareInterface>
+    </joint>
+    <actuator name="shoulder_motor"><mechanicalReduction>50</mechanicalReduction></actuator>
+  </transmission>
+
+  <gazebo>
+    <plugin name="gazebo_ros_control" filename="libgazebo_ros_control.so"/>
+  </gazebo>
+
+  <gazebo reference="forearm">
+    <material>Gazebo/Orange</material>
+  </gazebo>
+
+  <ros2_control name="DemoSystem" type="system">
+    <hardware><plugin>mock_components/GenericSystem</plugin></hardware>
+    <joint name="shoulder"><command_interface name="position"/></joint>
+  </ros2_control>
+</robot>

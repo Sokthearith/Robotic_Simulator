@@ -19,6 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from robotic_simulator.model import dh
 from robotic_simulator.model import robot as m
 from robotic_simulator.model import schema as s
 from robotic_simulator.model.units import Kind, parse_quantity
@@ -93,8 +94,14 @@ def _locate(path: DataPath, data: Any, message: str) -> str:
 
     The field part is left out when the message already names that field.
     """
-    where = _describe(path, data, with_field=not (path and str(path[-1]) in message))
+    where = _describe(path, data, with_field=not (path and _names(message, str(path[-1]))))
     return f"{where}: {message}" if where else message
+
+
+def _names(message: str, key: str) -> bool:
+    """Whether ``message`` names the field ``key`` (a whole word; never a one-letter
+    key like D-H's ``d`` or ``a``, which reads as part of other words)."""
+    return len(key) > 1 and re.search(rf"(?<!\w){re.escape(key)}(?!\w)", message) is not None
 
 
 def _describe(path: DataPath, data: Any, with_field: bool = True) -> str:
@@ -283,6 +290,13 @@ class _Builder:
         self.doc = doc
         self.filename = filename
         self.problems: list[Problem] = []
+        self.warnings: list[str] = []
+        # The D-H row of the joint that moves each link: the next row starts from it
+        self.dh_rows = {
+            j.child: m.DhRow(j.dh.theta, j.dh.d, j.dh.a, j.dh.alpha)
+            for j in parsed.joints
+            if j.dh is not None
+        }
 
     def error(self, path: DataPath, message: str) -> None:
         text = _locate(path, self.doc.data, message)
@@ -335,6 +349,7 @@ class _Builder:
             collision=collision,
             display=display,
             source=self.filename,
+            warnings=tuple(self.warnings),
         )
 
     def unique(self, names: list[str], section: str, label: str) -> list[str]:
@@ -359,6 +374,14 @@ class _Builder:
         collisions = tuple(
             self.shape(c, ("links", i, "collisions", k)) for k, c in enumerate(link.collisions)
         )
+        if any(v.shape == "mesh" for v in visuals) and not any(
+            s.collide for s in (*visuals, *collisions)
+        ):
+            self.warnings.append(
+                f"link '{link.name}' has a mesh but no collision shape: the mesh is only"
+                " drawn, so collision checks and the self-test don't see this link."
+                " Add a box, cylinder, sphere or hull (collide: true, or under collisions)"
+            )
         return m.Link(
             name=link.name,
             visuals=visuals,
@@ -438,16 +461,52 @@ class _Builder:
                 "holes": tuple(holes),
             }
         else:
-            self.error((*path, "shape"), "mesh shapes are not supported yet (planned for Phase 6)")
-            params = {"uri": v.uri, "scale": v.scale}
+            params = self.mesh(v, path)
         return m.Shape(
             shape=v.shape,
             params=params,
             origin=self.origin(v.origin),
             name=v.name,
             material=v.material,
-            collide=v.collide,
+            collide=v.collide and v.shape != "mesh",
         )
+
+    def mesh(self, v: s.Mesh, path: DataPath) -> dict[str, Any]:
+        """A GLB visual (ADR-0018): a relative ``.glb`` path, drawn only."""
+        if "collisions" in path:
+            self.error(
+                (*path, "shape"),
+                "a mesh is only drawn, so it can't be a collision shape:"
+                " move it to visuals and give the link a box, cylinder, sphere or hull here",
+            )
+        elif "collide" in v.model_fields_set and v.collide:
+            self.error(
+                (*path, "collide"),
+                "a mesh is only drawn (collide: false); collision checks use the link's"
+                " boxes, cylinders, spheres and hulls",
+            )
+        uri = v.uri
+        parts = uri.split("/")
+        if (
+            len(parts) < 2
+            or parts[0] != "meshes"
+            or not uri.lower().endswith(".glb")
+            or uri.lower().endswith("/.glb")
+            or any(c in uri for c in "\\:%?#")
+            or any(part != part.strip() or not part.isprintable() for part in parts)
+            or any(part in ("", ".", "..") for part in parts)
+        ):
+            self.error(
+                (*path, "uri"),
+                f"uri {uri!r} must be a .glb file in the meshes folder next to the robot"
+                " file, written like meshes/upper_arm.glb (no '..', no '/' at the start, no"
+                " drive or URL, no %, ? or #, no space at either end of a name); GLB is the"
+                " one mesh format supported",
+            )
+        scale = (v.scale,) * 3 if isinstance(v.scale, int | float) else tuple(v.scale)
+        if any(k <= 0 for k in scale):
+            self.error((*path, "scale"), f"scale must be greater than 0, got {v.scale}")
+        return {"uri": uri, "scale": scale}
 
     @staticmethod
     def origin(o: s.Origin) -> m.Origin:
@@ -500,10 +559,16 @@ class _Builder:
             if value is not None and value <= 0:
                 self.error((*lp, field), f"limits.{field} must be greater than 0")
 
-        norm = math.sqrt(sum(a * a for a in j.axis))
-        if j.type != "fixed" and norm < 1e-9:
-            self.error((*path, "axis"), "axis must not be [0, 0, 0]")
-        axis = tuple(a / norm for a in j.axis) if norm >= 1e-9 else (0.0, 0.0, 1.0)
+        row = None
+        if j.dh is not None:
+            row = m.DhRow(j.dh.theta, j.dh.d, j.dh.a, j.dh.alpha)
+            origin, axis = self.dh_joint(j, row, path)
+        else:
+            origin = self.origin(j.origin)
+            norm = math.sqrt(sum(a * a for a in j.axis))
+            if j.type != "fixed" and norm < 1e-9:
+                self.error((*path, "axis"), "axis must not be [0, 0, 0]")
+            axis = tuple(a / norm for a in j.axis) if norm >= 1e-9 else (0.0, 0.0, 1.0)
 
         unit = j.display.unit if j.display else None
         allowed = {"prismatic": ("mm", "m")}.get(j.type, ("deg", "rad"))
@@ -528,13 +593,36 @@ class _Builder:
             type=j.type,
             parent=j.parent,
             child=j.child,
-            origin=self.origin(j.origin),
+            origin=origin,
             axis=axis,  # type: ignore[arg-type]
             limits=limits,
             label=(j.display.label if j.display and j.display.label else j.name),
             display_unit=unit,
             hardware=hardware,
+            dh=row,
         )
+
+    def dh_joint(
+        self, j: s.Joint, row: m.DhRow, path: DataPath
+    ) -> tuple[m.Origin, tuple[float, float, float]]:
+        """A D-H row as the joint's origin and axis (z), from the parent's D-H frame."""
+        assert j.dh is not None
+        both = [f for f in ("origin", "axis") if f in j.model_fields_set]
+        if both:
+            self.error(
+                (*path, "dh"),
+                f"give either dh or {' and '.join(both)}, not both:"
+                " the D-H row sets the joint's origin and axis",
+            )
+        if j.dh.convention == "modified":
+            self.error(
+                (*path, "dh", "convention"),
+                "only the standard (distal) D-H convention is supported, not the modified"
+                " (Craig) one: write the row as theta, d about and along z(i-1), then a,"
+                " alpha along and about x(i) (ROBOT_DESCRIPTION.md §4a)",
+            )
+        origin = dh.joint_origin(row, self.dh_rows.get(j.parent))
+        return origin, (0.0, 0.0, 1.0)
 
     def tree(self, link_names: list[str]) -> None:
         f = self.f

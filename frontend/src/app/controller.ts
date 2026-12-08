@@ -132,7 +132,12 @@ export class App {
     if (this.robot !== name) return; // the user picked another robot meanwhile
 
     this.model = model;
-    this.rig = buildRobot(model);
+    const rig = buildRobot(model);
+    this.rig = rig;
+    // A GLB mesh that doesn't load is drawn as its link's collision shapes; say so.
+    void rig.meshes.then((problems) => {
+      if (this.rig === rig && problems.length) this.ui.showNotice(problems.join(' '));
+    });
     this.viewer.setRobot(this.rig.root);
     this.viewer.setGhost(new GhostRobot(model, this.dark));
     this.lastState = null;

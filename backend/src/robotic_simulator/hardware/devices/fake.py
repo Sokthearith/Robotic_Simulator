@@ -110,7 +110,8 @@ Behaviour (DEVICE_PROTOCOL.md §3-6):
   valid message re-arms it; motion needs ``CLEAR_FAULT`` and ``ENABLE``.
   ``HELLO`` also turns telemetry off, so a new session starts clean.
 - **Faults** (§6) are reported with ``FAULT`` at once.
-  - ``LIMIT`` (driving past ``limits.min``/``max``) does a decel stop.
+  - ``LIMIT`` (driving past ``limits.min``/``max``, or a measured speed over
+    1.2 × ``limits.vel``, as the firmware does) does a decel stop.
   - ``FOLLOWING_ERROR``, ``ENCODER`` and the driver faults disable the channel.
   - ``ESTOP`` disables every channel.
   - ``WATCHDOG``: see above.
@@ -190,6 +191,10 @@ PHYSICS_PERIOD_S = 0.005
 """How often the physics runs when nothing else asks for it, so faults show up on time."""
 WRITE_TIMEOUT_S = 0.5
 """A write that blocks this long is dropped (a pseudo-terminal nobody reads)."""
+
+OVERSPEED_FACTOR = 1.2
+"""A measured speed over this × ``limits.vel`` latches ``LIMIT`` (a decel stop),
+as the firmware's ``Channel::kOverspeedFactor`` does: the motor is running away."""
 
 DEFAULT_LIMITS = m.JointLimits(min=-2 * math.pi, max=2 * math.pi, vel=6.0, acc=30.0)
 MOTORS = ("stepper_closed_loop",)
@@ -384,6 +389,8 @@ class SimChannel:
             self.pos = new
         lim = self.limits
         if (self.pos > lim.max and self.sp_vel > 0) or (self.pos < lim.min and self.sp_vel < 0):
+            return "LIMIT"
+        if abs(self.vel) > OVERSPEED_FACTOR * lim.vel:  # Channel.cpp: kOverspeedFactor
             return "LIMIT"
         if abs(self.err) > following_error_limit:
             return "FOLLOWING_ERROR"

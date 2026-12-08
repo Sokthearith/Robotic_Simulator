@@ -1,8 +1,8 @@
 """Phase 6's shared files (P6-T1): the editor API stubs and the profile ``board`` block.
 
 docs/PLAN-phase-6.md, Step 1 acceptance: the main app is unchanged; every
-editor route exists and answers 501 with the task that builds it; the robot
-model still refuses ``dh`` and ``mesh`` in plain words until P6-T2.
+editor route exists and answers 501 with the task that builds it. Since P6-T2
+the model takes ``dh`` and ``mesh`` (details in ``test_dh.py``, ``test_model_mesh.py``).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from robotic_simulator.api.app import create_app
 from robotic_simulator.hardware.profiles import HardwareProfileError
 from robotic_simulator.hardware.profiles.loader import load_profile_text
-from robotic_simulator.model.loader import RobotDescriptionError, load_robot_text
+from robotic_simulator.model.loader import load_robot_text
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,7 +32,6 @@ ROUTES = [
     ("DELETE", "/api/editor/robots/my_arm", "P6-T6"),
     ("POST", "/api/editor/urdf/import", "P6-T6"),
     ("GET", "/api/editor/robots/two_link_arm.urdf", "P6-T6"),
-    ("GET", "/api/robots/two_link_arm/meshes/demo/link.glb", "P6-T5"),
     ("GET", "/api/editor/hardware/catalog", "P6-T9"),
     ("POST", "/api/editor/hardware/check", "P6-T9"),
     ("PUT", "/api/editor/profiles/bench", "P6-T9"),
@@ -58,7 +57,7 @@ def test_the_robot_routes_are_unchanged(client: TestClient) -> None:
 
 
 # --------------------------------------------------------------------------
-# Until P6-T2: dh and mesh are refused, in plain words
+# Since P6-T2: dh and mesh load
 ARM = (ROOT / "robots" / "two_link_arm.yaml").read_text("utf-8")
 SHOULDER = "    origin: {xyz: [0, 0, 0.12]}    # on top of the pedestal\n    axis: [0, 0, 1]"
 PLATE = '{name: upper plate, shape: hull, r1: 0.04, r2: 0.03, length: "300mm", thickness: 0.03'
@@ -69,18 +68,19 @@ def test_the_unchanged_arm_loads() -> None:
     load_robot_text(ARM, "two_link_arm.yaml")
 
 
-def test_dh_is_refused_until_p6_t2() -> None:
+def test_a_dh_row_loads_since_p6_t2() -> None:
     text = ARM.replace(SHOULDER, '    dh: {theta: 0, d: "120mm", a: 0, alpha: 0}')
-    with pytest.raises(RobotDescriptionError, match="dh") as info:
-        load_robot_text(text, "two_link_arm.yaml")
-    assert len(info.value.problems) <= 3, info.value
+    old = load_robot_text(ARM, "two_link_arm.yaml").joint("shoulder")
+    new = load_robot_text(text, "two_link_arm.yaml").joint("shoulder")
+    assert new.origin == old.origin and new.axis == old.axis
+    assert new.dh is not None and new.dh.d == pytest.approx(0.12)
 
 
-def test_a_mesh_is_refused_until_p6_t2() -> None:
+def test_a_mesh_loads_since_p6_t2() -> None:
     text = ARM.replace(PLATE, "{name: upper plate, shape: mesh, uri: meshes/upper.glb")
-    with pytest.raises(RobotDescriptionError, match="mesh") as info:
-        load_robot_text(text, "two_link_arm.yaml")
-    assert len(info.value.problems) <= 3, info.value
+    model = load_robot_text(text, "two_link_arm.yaml")
+    [mesh] = [v for link in model.links for v in link.visuals if v.shape == "mesh"]
+    assert mesh.params["uri"] == "meshes/upper.glb" and not mesh.collide
 
 
 # --------------------------------------------------------------------------
