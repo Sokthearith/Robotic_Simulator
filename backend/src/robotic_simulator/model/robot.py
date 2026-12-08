@@ -66,6 +66,17 @@ class HardwareMapping:
 
 
 @dataclass(frozen=True)
+class DhRow:
+    """A standard D-H row, SI (ADR-0017). The joint variable adds to ``theta``
+    (revolute, continuous) or to ``d`` (prismatic)."""
+
+    theta: float
+    d: float
+    a: float
+    alpha: float
+
+
+@dataclass(frozen=True)
 class Joint:
     name: str
     type: JointType
@@ -77,6 +88,8 @@ class Joint:
     label: str
     display_unit: Literal["deg", "rad", "mm", "m"] | None
     hardware: HardwareMapping | None = None
+    dh: DhRow | None = None
+    """The row the file gave; ``origin`` and ``axis`` are computed from it."""
 
     @property
     def moves(self) -> bool:
@@ -171,6 +184,8 @@ class RobotModel:
     display: DisplayConfig = field(default_factory=DisplayConfig)
     source: str | None = None
     """File the model was loaded from (not served)."""
+    warnings: tuple[str, ...] = ()
+    """What loaded but may surprise, in plain words (not served; the editor shows them)."""
 
     @property
     def joint_order(self) -> tuple[str, ...]:
@@ -190,6 +205,10 @@ class RobotModel:
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)
         data.pop("source")
+        data.pop("warnings")
+        for joint in data["joints"]:  # served only where the file gives one
+            if joint["dh"] is None:
+                del joint["dh"]
         return {
             "schema": "robot-description/0.1",
             **data,

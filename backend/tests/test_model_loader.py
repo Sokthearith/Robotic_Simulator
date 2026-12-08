@@ -298,9 +298,9 @@ CASES = {
         "robots/mini.yaml:12: link 'link1', visual #1: length (0.005) must be greater"
         " than |r1 - r2|",
     ),
-    "mesh not supported yet": (
-        edit("{shape: cylinder, radius: 0.1, length: 0.4,", "{shape: mesh, uri: a.glb,"),
-        "robots/mini.yaml:9: link 'base', visual #1: mesh shapes are not supported yet",
+    "mesh outside the robot's folder": (
+        edit("{shape: cylinder, radius: 0.1, length: 0.4,", "{shape: mesh, uri: ../a.glb,"),
+        "robots/mini.yaml:9: link 'base', visual #1: uri '../a.glb' must be a .glb file in the",
     ),
     "display unit for the wrong joint type": (
         edit("    axis: [0, 0, -2]\n", "    axis: [0, 0, -2]\n    display: {unit: deg}\n"),
