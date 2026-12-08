@@ -175,6 +175,11 @@ models in `backend/src/robotic_simulator/model/schema.py`. After changing
 them, run `.venv/bin/python tools/make_robot_schema.py`; a test fails if
 the committed file is stale.
 
+### Kinematics speed
+
+`.venv/bin/python tools/bench_kinematics.py` times FK, the Jacobian and IK
+for every robot file and checks the 6-DOF IK goal (median < 5 ms).
+
 ### Firmware
 
 The firmware is one PlatformIO project in `firmware/`

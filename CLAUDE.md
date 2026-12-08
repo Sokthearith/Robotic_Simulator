@@ -1,9 +1,9 @@
 # Working on Robotic_Simulator (instructions for AI assistants and contributors)
 
-Read [`docs/README.md`](docs/README.md) first. Parallel autonomous sessions follow
-[`docs/agents/autopilot-prompt.md`](docs/agents/autopilot-prompt.md). The project goals are in
-[`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and the current work is in
-[`docs/PLAN-phase-4.md`](docs/PLAN-phase-4.md).
+Read [`docs/README.md`](docs/README.md) first. The project goals are in
+[`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and the status of every phase is in
+[`docs/ROADMAP.md`](docs/ROADMAP.md) (Phases 1.5–6 are closed; the owner decides
+what comes next).
 
 ## Ground rules
 
