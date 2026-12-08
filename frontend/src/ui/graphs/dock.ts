@@ -39,8 +39,8 @@ const MIN_MAIN_H = 120;
 export interface GraphStats {
   /** The last `setData` times (ms), each with uPlot's draw. */
   setDataMs: number[];
-  /** Median of `setDataMs`. */
-  medianMs: number;
+  /** Median of `setDataMs`, worked out when read. */
+  readonly medianMs: number;
   /** Seconds and samples drawn per joint. */
   spanS: Record<string, number>;
   points: Record<string, number>;
@@ -183,7 +183,9 @@ export class TelemetryDock {
   private selfScaling = false;
   private readonly stats: GraphStats = {
     setDataMs: [],
-    medianMs: Number.NaN,
+    get medianMs(): number {
+      return this.setDataMs.length ? median(this.setDataMs) : Number.NaN;
+    },
     spanS: {},
     points: {},
     xRange: {},
@@ -307,6 +309,13 @@ export class TelemetryDock {
     document.addEventListener('keydown', onKey);
     this.unsubscribe.push(() => document.removeEventListener('keydown', onKey));
 
+    const onWindow = () => {
+      const max = Math.max(MIN_HEIGHT, Math.round(window.innerHeight * 0.7));
+      this.setHeight(Math.min(this.height, max));
+    };
+    window.addEventListener('resize', onWindow);
+    this.unsubscribe.push(() => window.removeEventListener('resize', onWindow));
+
     const resize = new ResizeObserver(() => this.resizeCharts());
     resize.observe(this.chartsEl);
     this.unsubscribe.push(() => resize.disconnect());
@@ -315,6 +324,7 @@ export class TelemetryDock {
     const theme = new MutationObserver(() => {
       if (document.documentElement.classList.contains('dark') === dark) return;
       dark = !dark;
+      this.layoutKey = ''; // if the charts are hidden now, the next rebuild makes them again
       this.rebuild(true);
     });
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
@@ -385,6 +395,7 @@ export class TelemetryDock {
       if (this.ringMapping.get(m.joint) !== key) {
         this.ringMapping.set(m.joint, key);
         this.rings.get(m.joint)?.clear();
+        this.shown.delete(m.joint); // a frozen view would mix the old conversion with the new header
       }
     }
     for (const joint of [...this.rings.keys()]) {
@@ -507,6 +518,7 @@ export class TelemetryDock {
           this.selected = on
             ? joints.filter((j) => j === joint || this.selected.includes(j))
             : this.selected.filter((j) => j !== joint);
+          if (!on) this.shown.delete(joint); // ticked again later, it shows its window from then
           this.renderChoices();
           this.rebuild(true);
         }),
@@ -619,6 +631,12 @@ export class TelemetryDock {
       this.toolbar.hidden = !this.cards.length;
       this.root.classList.toggle('tg-has-charts', this.cards.length > 0);
       this.resizeCharts();
+      if (this.zoomed) {
+        // New charts show the whole frozen window: the zoom is gone, so say so.
+        this.zoomed = false;
+        this.stats.zoomed = false;
+        this.renderPause();
+      }
       // New charts start empty: fill them now (live, the next frames keep them going).
       this.draw(this.paused);
     }
@@ -794,7 +812,9 @@ export class TelemetryDock {
   private draw(frozen: boolean): void {
     for (const c of this.cards) {
       const ring = this.rings.get(c.joint);
-      if (!frozen && ring) this.shown.set(c.joint, ring.window(WINDOW_S));
+      // Live: the newest window. Paused: what was frozen, or, for a joint ticked
+      // (or remapped) while paused, its window now, frozen from here on.
+      if (ring && (!frozen || !this.shown.has(c.joint))) this.shown.set(c.joint, ring.window(WINDOW_S));
       const shown = this.shownOf(c.joint);
       const info = this.info(c.joint);
       for (const ch of c.charts) {
@@ -826,7 +846,6 @@ export class TelemetryDock {
     const t = this.stats.setDataMs;
     t.push(ms);
     if (t.length > TIMINGS_KEPT) t.splice(0, t.length - TIMINGS_KEPT);
-    this.stats.medianMs = median(t);
   }
 
   private renderValues(c: Card): void {

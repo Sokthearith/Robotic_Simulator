@@ -244,12 +244,19 @@ test('telemetry dock: Advanced only, live graphs, pause, zoom, export CSV, keybo
     await expect(resize).toHaveAttribute('aria-valuenow', String(h0 + 20));
     await page.keyboard.press('ArrowDown');
     await expect(resize).toHaveAttribute('aria-valuenow', String(h0));
-    // Space is STOP while a device is connected: Enter ticks a box.
+    // Space is STOP while a device is connected: Enter ticks a box. Ticked while
+    // paused, a joint shows its window of that moment, not an empty chart.
+    await pause.click();
+    await expect(pause).toHaveText('Resume');
     await page.locator('#tg-joint-elbow').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#tg-joint-elbow')).toBeChecked();
     await expect(page.locator('#tg-joint-elbow')).toBeFocused(); // focus survives the redraw
     await expect(page.locator('#tg-card-elbow')).toBeVisible();
+    await expect.poll(async () => (await stats(page)).points.elbow ?? 0).toBeGreaterThan(0);
+    await expect(page.locator('#tg-val-elbow-pos')).not.toHaveText('—');
+    await pause.click();
+    await expect(pause).toHaveText('Pause');
     await page.locator('#tg-extra-cur').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#tg-val-shoulder-cur')).toHaveText(/^\d+\.\d\d A$/);

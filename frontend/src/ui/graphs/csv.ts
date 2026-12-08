@@ -67,6 +67,9 @@ export function buildCsv(traces: readonly CsvTrace[], meta: CsvMeta): CsvResult 
     `# exported: ${oneLine(meta.exportedAt)}`,
     `# window: ${csvNumber(meta.from)} s to ${csvNumber(meta.to)} s (device clock)`,
   ];
+  if (meta.devices.length > 1) {
+    lines.push("# t is each device's own clock: rows of different devices are not on one time base");
+  }
   for (const d of meta.devices) {
     const parts = [d.fw ? `fw ${d.fw}` : null, d.hz ? `${d.hz} Hz` : null].filter(Boolean);
     lines.push(oneLine(`# device ${d.device}${parts.length ? `: ${parts.join(', ')}` : ''}`));

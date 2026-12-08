@@ -75,6 +75,7 @@ describe('buildCsv', () => {
         '# Robotic Simulator telemetry: the live view exported from the browser (at most 100 frames/s per device)',
         '# exported: 2026-12-08T10:15:30.123Z',
         '# window: 1 s to 1.02 s (device clock)',
+        "# t is each device's own clock: rows of different devices are not on one time base",
         '# device dev1: fw 0.5.0, 50 Hz',
         '# device dev2',
         '# joint shoulder: dev1 channel 0, gear_ratio 1, direction 1, zero_offset 0; streams pos vel err out',
