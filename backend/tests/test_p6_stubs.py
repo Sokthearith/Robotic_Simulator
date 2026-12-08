@@ -32,7 +32,6 @@ ROUTES = [
     ("DELETE", "/api/editor/robots/my_arm", "P6-T6"),
     ("POST", "/api/editor/urdf/import", "P6-T6"),
     ("GET", "/api/editor/robots/two_link_arm.urdf", "P6-T6"),
-    ("GET", "/api/robots/two_link_arm/meshes/demo/link.glb", "P6-T5"),
     ("GET", "/api/editor/hardware/catalog", "P6-T9"),
     ("POST", "/api/editor/hardware/check", "P6-T9"),
     ("PUT", "/api/editor/profiles/bench", "P6-T9"),
