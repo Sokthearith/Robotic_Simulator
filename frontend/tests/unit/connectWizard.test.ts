@@ -13,10 +13,17 @@ import type {
 } from '../../src/api/messages';
 import { WsRequestError, type Outgoing } from '../../src/api/ws';
 import {
+  browserMemory,
   ConnectWizard,
   ConnectWizardView,
+  DEFAULT_TCP_PORT,
   deviceWhere,
+  formatAddress,
   formatValue,
+  MAX_RECENT,
+  NETWORK_NOTICE,
+  parseNetAddress,
+  type WizardMemory,
   JOG_ANGLE,
   SETTLE_TIMEOUT_MS,
   type WizardClient,
@@ -35,6 +42,8 @@ class FakeClient {
   answer: (msg: Outgoing) => Reply = (msg) => this.backend(msg);
   ports: PortEntry[] = [PORT_A, PORT_B];
   mapping: JointMapping[] = [];
+  /** What the next connected device can do (default: FakeDevice's full set). */
+  deviceCaps: Pick<NonNullable<Parameters<typeof device>[1]>, 'features' | 'support'> = {};
   // Step ④: the session's mode and motors, and the joints q1, q2, q3 (SI).
   mode: Mode = 'simulation';
   enabled = false;
@@ -104,12 +113,15 @@ class FakeClient {
       case 'hw.connect':
         return msg.transport === 'fake'
           ? device('dev1', {
+              ...this.deviceCaps,
               channels: msg.channels ?? 2,
               transport: { kind: 'loopback', name: 'host' },
             })
-          : device('dev1', {
-              transport: { kind: 'serial', port: msg.port, baud: msg.baud },
-            });
+          : msg.transport === 'tcp'
+            ? device('dev1', { transport: { kind: 'tcp', host: msg.host, port: msg.port ?? 5757 } })
+            : device('dev1', {
+                transport: { kind: 'serial', port: msg.port, baud: msg.baud },
+              });
       case 'hw.map': {
         this.mapping = this.mapping.filter((m) => m.joint !== msg.joint);
         if (msg.device !== undefined && msg.channel !== undefined) {
@@ -191,6 +203,10 @@ function device(
     status?: HwDevice['status'];
     reason?: string;
     transport?: Record<string, unknown>;
+    /** Default `['set_zero']`, like FakeDevice. */
+    features?: string[];
+    /** Per channel: its `control` and `telemetry` (default position and velocity, pos and vel). */
+    support?: Record<number, { control?: string[]; telemetry?: string[] }>;
   } = {},
 ): HwDevice {
   const channels = opts.channels ?? 2;
@@ -211,13 +227,13 @@ function device(
     capabilities: {
       watchdog_ms: 250,
       max_telemetry_hz: 500,
-      features: [],
+      features: opts.features ?? ['set_zero'],
       channels: Array.from({ length: channels }, (_, ch) => ({
         ch,
         motor: ['stepper_closed_loop'],
         encoder: ['quadrature'],
-        control: ['position', 'velocity'],
-        telemetry: ['pos', 'vel'],
+        control: opts.support?.[ch]?.control ?? ['position', 'velocity'],
+        telemetry: opts.support?.[ch]?.telemetry ?? ['pos', 'vel'],
         max_rate_hz: 1000,
       })),
     },
@@ -248,8 +264,13 @@ const JOINTS = [joint('q1'), joint('q2'), joint('q3', null, 'prismatic')];
 /** Let queued promise callbacks run. */
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-async function connectedWizard(channels = 2, joints = JOINTS): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
+async function connectedWizard(
+  channels = 2,
+  joints = JOINTS,
+  setup: (fake: FakeClient) => void = () => undefined,
+): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
   const fake = new FakeClient();
+  setup(fake);
   const wizard = new ConnectWizard(fake.api);
   wizard.setJoints(joints);
   wizard.open();
@@ -814,8 +835,8 @@ describe('navigation', () => {
 const DEG = Math.PI / 180;
 
 /** Connected, q1..q3 mapped on channels 0..2, at step ④. */
-async function atTest(): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
-  const { wizard, fake } = await connectedWizard(3);
+async function atTest(setup?: (fake: FakeClient) => void): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
+  const { wizard, fake } = await connectedWizard(3, JOINTS, setup);
   wizard.goTo('map');
   await wizard.next(); // Save mapping → ④
   expect(wizard.state.step).toBe('test');
@@ -823,8 +844,8 @@ async function atTest(): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
 }
 
 /** At step ④ with the motors on. */
-async function motorsOn(): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
-  const { wizard, fake } = await atTest();
+async function motorsOn(setup?: (fake: FakeClient) => void): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
+  const { wizard, fake } = await atTest(setup);
   expect(await wizard.motorsOn()).toBe(true);
   return { wizard, fake };
 }
@@ -1278,14 +1299,16 @@ class FakeDocument {
 }
 
 /** A wizard at step ④ and its dialog, drawn on a `FakeDocument`. */
-async function viewAtTest(): Promise<{ wizard: ConnectWizard; fake: FakeClient; doc: FakeDocument }> {
+async function viewAtTest(
+  setup?: (fake: FakeClient) => void,
+): Promise<{ wizard: ConnectWizard; fake: FakeClient; doc: FakeDocument }> {
   const doc = new FakeDocument();
   vi.stubGlobal('document', doc);
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('HTMLDetailsElement', FakeDetails);
   vi.stubGlobal('HTMLInputElement', FakeInput);
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0));
-  const { wizard, fake } = await motorsOn();
+  const { wizard, fake } = await motorsOn(setup);
   new ConnectWizardView(wizard, doc.body as unknown as HTMLElement);
   fake.emit(fake.state()); // the first measured positions
   await frame();
@@ -1378,5 +1401,274 @@ describe('formatValue', () => {
     expect(formatValue(-0.0125, 'mm')).toBe('−12.5 mm');
     expect(formatValue(0.5, 'rad')).toBe('0.500 rad');
     expect(formatValue(0.25, 'm')).toBe('0.2500 m');
+  });
+});
+
+// ---- P4-T9: a board on the network, and what the device can do ------------
+
+/** A browser's localStorage, as a map. */
+class MapMemory implements WizardMemory {
+  readonly data = new Map<string, string>();
+  get(key: string): string | null {
+    return this.data.get(key) ?? null;
+  }
+  set(key: string, value: string): void {
+    this.data.set(key, value);
+  }
+}
+
+async function openWizard(
+  memory: WizardMemory = new MapMemory(),
+): Promise<{ wizard: ConnectWizard; fake: FakeClient }> {
+  const fake = new FakeClient();
+  const wizard = new ConnectWizard(fake.api, memory);
+  wizard.setJoints(JOINTS);
+  wizard.open();
+  await settle();
+  return { wizard, fake };
+}
+
+describe('parseNetAddress', () => {
+  it.each([
+    ['robot.local', '', { host: 'robot.local', port: 5757 }],
+    ['192.168.1.40', '6000', { host: '192.168.1.40', port: 6000 }],
+    [' robot.local ', ' 5757 ', { host: 'robot.local', port: 5757 }],
+    ['robot.local:5800', '', { host: 'robot.local', port: 5800 }],
+    ['fe80::1', '', { host: 'fe80::1', port: 5757 }],
+    ['[fe80::1]', '', { host: 'fe80::1', port: 5757 }],
+    ['[fe80::1]:5800', '', { host: 'fe80::1', port: 5800 }],
+  ])('%j port %j is %j', (host, port, address) => {
+    expect(parseNetAddress(host, port)).toEqual({ address, error: null });
+  });
+
+  it('is nothing yet when the address is empty', () => {
+    expect(parseNetAddress('  ', '5757')).toEqual({ address: null, error: null });
+  });
+
+  it.each([
+    ['http://robot.local', '', /without http/],
+    ['robot.local/api', '', /no spaces, slashes/],
+    ['my robot', '', /no spaces, slashes/],
+    ['robot.local', '0', /1 to 65535/],
+    ['robot.local', '70000', /1 to 65535/],
+    ['robot.local', '57.5', /1 to 65535/],
+    ['robot.local', 'abc', /1 to 65535/],
+    ['x'.repeat(254), '', /too long/],
+    ['robot:local:x', '', /colon/],
+  ])('refuses %j port %j in plain words', (host, port, error) => {
+    const r = parseNetAddress(host, port);
+    expect(r.address).toBeNull();
+    expect(r.error).toMatch(error);
+  });
+
+  it('formats an address back, with brackets for IPv6', () => {
+    expect(formatAddress({ host: 'robot.local', port: 5757 })).toBe('robot.local:5757');
+    expect(formatAddress({ host: 'fe80::1', port: 5757 })).toBe('[fe80::1]:5757');
+  });
+});
+
+describe('step ①: a board on the network (ADR-0010)', () => {
+  it('shows the notice before the first network connect, and sends nothing until it is read', async () => {
+    const memory = new MapMemory();
+    const { wizard, fake } = await openWizard(memory);
+    wizard.setNetAddress('robot.local', '');
+    expect(wizard.state.choice).toEqual({ kind: 'tcp', host: 'robot.local', port: DEFAULT_TCP_PORT });
+    const before = fake.requests.length;
+    expect(await wizard.connect()).toBe(false);
+    expect(wizard.state.netNotice).toBe(true);
+    expect(fake.requests.length).toBe(before); // nothing sent
+    expect(NETWORK_NOTICE).toBe(
+      'Anyone on this network could connect to this device. Use it only on a network you trust, and keep the E-stop within reach.',
+    );
+
+    expect(await wizard.acceptNetworkNotice()).toBe(true);
+    expect(fake.requests.at(-1)).toEqual({ type: 'hw.connect', transport: 'tcp', host: 'robot.local', port: 5757 });
+    expect(wizard.state).toMatchObject({ step: 'identify', netNotice: false, netNoticeRead: true, error: null });
+    expect(deviceWhere(wizard.state.device!)).toBe('Network · robot.local:5757');
+    expect(memory.get('robosim.wizard.networkNoticeRead')).toBe('yes');
+  });
+
+  it("doesn't show the notice again in the same browser, and offers the recent address", async () => {
+    const memory = new MapMemory();
+    const first = await openWizard(memory);
+    first.wizard.setNetAddress('192.168.1.40', '6000');
+    await first.wizard.connect();
+    await first.wizard.acceptNetworkNotice();
+
+    const { wizard, fake } = await openWizard(memory);
+    expect(wizard.state.recent).toEqual([{ host: '192.168.1.40', port: 6000 }]);
+    wizard.useRecent(wizard.state.recent[0]!);
+    expect(await wizard.connect()).toBe(true);
+    expect(wizard.state.netNotice).toBe(false);
+    expect(fake.requests.at(-1)).toMatchObject({ transport: 'tcp', host: '192.168.1.40', port: 6000 });
+  });
+
+  it('Cancel on the notice connects nothing and keeps the address', async () => {
+    const { wizard, fake } = await openWizard();
+    wizard.setNetAddress('robot.local', '');
+    await wizard.connect();
+    const before = fake.requests.length;
+    wizard.dismissNetworkNotice();
+    expect(wizard.state).toMatchObject({ netNotice: false, netNoticeRead: false, step: 'port' });
+    expect(wizard.state.choice).toEqual({ kind: 'tcp', host: 'robot.local', port: 5757 });
+    expect(fake.requests.length).toBe(before);
+  });
+
+  it(`keeps the ${MAX_RECENT} most recent addresses, newest first, without repeats`, async () => {
+    const memory = new MapMemory();
+    memory.set('robosim.wizard.networkNoticeRead', 'yes');
+    const { wizard } = await openWizard(memory);
+    for (const host of ['a.local', 'b.local', 'c.local', 'd.local', 'e.local', 'f.local', 'B.LOCAL']) {
+      wizard.setNetAddress(host, '');
+      expect(await wizard.connect()).toBe(true);
+      await wizard.disconnect();
+    }
+    expect(wizard.state.recent.map((a) => a.host)).toEqual(['B.LOCAL', 'f.local', 'e.local', 'd.local', 'c.local']);
+    expect(JSON.parse(memory.get('robosim.wizard.recentAddresses')!)).toHaveLength(MAX_RECENT);
+  });
+
+  it('ignores remembered addresses it cannot read', async () => {
+    for (const junk of ['not json', '{"a":1}', '[{"host":3,"port":1},{"host":"ok.local","port":5757},null]']) {
+      const memory = new MapMemory();
+      memory.set('robosim.wizard.recentAddresses', junk);
+      const { wizard } = await openWizard(memory);
+      expect(wizard.state.recent).toEqual(junk.startsWith('[') ? [{ host: 'ok.local', port: 5757 }] : []);
+    }
+  });
+
+  it('works when the browser blocks storage: nothing is remembered, nothing breaks', async () => {
+    vi.stubGlobal('window', {
+      get localStorage(): Storage {
+        throw new Error('SecurityError: storage is disabled');
+      },
+    });
+    try {
+      const memory = browserMemory();
+      expect(memory.get('x')).toBeNull();
+      expect(() => memory.set('x', 'y')).not.toThrow();
+      const { wizard } = await openWizard(memory);
+      wizard.setNetAddress('robot.local', '');
+      await wizard.connect();
+      expect(await wizard.acceptNetworkNotice()).toBe(true);
+      expect(wizard.state.recent).toEqual([{ host: 'robot.local', port: 5757 }]); // for this page only
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says why a typed address is unusable, and drops a network choice it replaced', async () => {
+    const { wizard } = await openWizard();
+    wizard.setNetAddress('robot.local', '');
+    expect(wizard.state.choice?.kind).toBe('tcp');
+    wizard.setNetAddress('http://robot.local', '');
+    expect(wizard.state.netError).toMatch(/without http/);
+    expect(wizard.state.choice).toBeNull();
+    // A serial choice is left alone by a half-typed address.
+    wizard.choose({ kind: 'serial', port: '/dev/ttyUSB0' });
+    wizard.setNetAddress('robot.local', '99999');
+    expect(wizard.state.choice).toEqual({ kind: 'serial', port: '/dev/ttyUSB0' });
+  });
+
+  it("won't connect an address that is already connected", async () => {
+    const memory = new MapMemory();
+    memory.set('robosim.wizard.networkNoticeRead', 'yes');
+    const { wizard } = await openWizard(memory);
+    wizard.setNetAddress('robot.local', '');
+    await wizard.connect();
+    wizard.goTo('port');
+    wizard.setNetAddress('ROBOT.local', '5757');
+    expect(wizard.state.netError).toBe('This address is already connected, as dev1.');
+    expect(wizard.state.choice).toBeNull();
+  });
+
+  it.each([
+    [
+      'HW_BUSY',
+      'another computer is connected to this device',
+      /Another computer is connected to the device at robot\.local:5757/,
+    ],
+    ['HW_TIMEOUT', 'no answer in 2 s', /No answer from robot\.local:5757 within 2 seconds/],
+    ['HW_NOT_CONNECTED', 'connection refused', /Couldn't connect to robot\.local:5757/],
+  ] as const)(
+    'says %s over the network in plain words, with the server text in the details',
+    async (code, raw, words) => {
+      const memory = new MapMemory();
+      memory.set('robosim.wizard.networkNoticeRead', 'yes');
+      const { wizard, fake } = await openWizard(memory);
+      fake.answer = () => new WsRequestError(code, raw);
+      wizard.setNetAddress('robot.local', '');
+      expect(await wizard.connect()).toBe(false);
+      expect(wizard.state.error?.code).toBe(code);
+      expect(wizard.state.error?.message).toMatch(words);
+      expect(wizard.state.error?.hint).toBeTruthy();
+      expect(wizard.state.error?.details).toContain(raw);
+      expect(wizard.state.recent).toEqual([]); // only a connect that worked is remembered
+    },
+  );
+});
+
+describe('what the device can do (CAPABILITIES)', () => {
+  it('offers Set zero here only on a device with set_zero, and sends nothing without it', async () => {
+    const { wizard, fake } = await atTest((f) => (f.deviceCaps = { features: [] }));
+    expect(wizard.canSetZero('q1')).toBe(false);
+    const before = fake.requests.length;
+    expect(await wizard.setZero('q1')).toBe(false);
+    expect(fake.requests.length).toBe(before);
+    expect(row(wizard, 'q1').error).toMatchObject({
+      code: 'NOT_SUPPORTED',
+      message: expect.stringMatching(/Zero offset/),
+    });
+
+    const full = await atTest();
+    expect(full.wizard.canSetZero('q1')).toBe(true);
+  });
+
+  it("says a NOT_SUPPORTED Set zero in plain words (the device's features changed under us)", async () => {
+    const { wizard, fake } = await atTest();
+    fake.answer = (msg) =>
+      msg.type === 'hw.set_zero'
+        ? new WsRequestError('NOT_SUPPORTED', "dev1 can't set a zero (no set_zero in its features)", 'use zero_offset')
+        : new WsRequestError('BAD_MESSAGE', 'unexpected');
+    expect(await wizard.setZero('q1')).toBe(false);
+    expect(row(wizard, 'q1').error).toMatchObject({
+      code: 'NOT_SUPPORTED',
+      message: expect.stringMatching(/can't set its zero itself/),
+    });
+  });
+
+  it("won't map a joint to a channel that can't hold a position, and says why", async () => {
+    const { wizard, fake } = await connectedWizard(2, JOINTS, (f) => {
+      f.deviceCaps = { support: { 1: { control: ['velocity'] } } };
+    });
+    wizard.goTo('map');
+    wizard.setRow('q2', { channel: 1 });
+    const before = fake.requests.length;
+    expect(await wizard.saveMapping()).toBe(false);
+    expect(fake.requests.length).toBe(before);
+    expect(wizard.state.rows.find((r) => r.joint === 'q2')!.error).toBe(
+      "Channel 1 can't hold a position (it only does speed control).",
+    );
+  });
+
+  it("won't map a joint to a channel that doesn't report its position", async () => {
+    const { wizard } = await connectedWizard(2, JOINTS, (f) => {
+      f.deviceCaps = { support: { 0: { telemetry: ['vel'] } } };
+    });
+    wizard.goTo('map');
+    wizard.setRow('q1', { channel: 0 });
+    expect(await wizard.saveMapping()).toBe(false);
+    expect(wizard.state.rows.find((r) => r.joint === 'q1')!.error).toBe("Channel 0 doesn't report its position.");
+  });
+});
+
+describe('step ④ view: a device without set_zero', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the reason instead of the Set zero here button', async () => {
+    const { doc } = await viewAtTest((f) => (f.deviceCaps = { features: [] }));
+    expect(doc.getElementById('cw-zero-q2')).toBeNull();
+    expect(doc.getElementById('cw-zero-none-q2')!.textContent).toMatch(/can't set its zero itself/);
   });
 });

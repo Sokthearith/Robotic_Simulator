@@ -41,6 +41,7 @@ import {
   TriangleAlert,
   Unplug,
   Usb,
+  Wifi,
   X,
   type IconNode,
 } from 'lucide';
@@ -56,6 +57,7 @@ import type {
 } from '../api/messages';
 import { WsRequestError, type WsClient } from '../api/ws';
 import { displayUnit } from '../robots/description';
+import { channelProblem, channelWords, featureWords, hasFeature, listWords, NO_SET_ZERO } from './capabilities';
 import './connectWizard.css';
 
 // ===========================================================================
@@ -80,8 +82,137 @@ export const DEFAULT_BAUD = 921_600;
 /** A simulated device has 1 to 7 channels (one TELEMETRY line must hold them). */
 export const MAX_FAKE_CHANNELS = 7;
 
-/** `typed`: a path the user entered (e.g. a pseudo-terminal), kept even when the port list doesn't show it. */
-export type PortChoice = { kind: 'serial'; port: string; typed?: boolean } | { kind: 'fake' };
+/**
+ * What to connect to. `serial`: a port (`typed`: a path the user entered, e.g. a
+ * pseudo-terminal, kept even when the port list doesn't show it). `tcp`: a board
+ * on the network (ADR-0010). `fake`: the simulated device.
+ */
+export type PortChoice =
+  { kind: 'serial'; port: string; typed?: boolean } | { kind: 'tcp'; host: string; port: number } | { kind: 'fake' };
+
+/** A network device's address (ADR-0010). */
+export interface NetAddress {
+  host: string;
+  port: number;
+}
+
+/** The port a network board listens on unless its config says otherwise (ADR-0010). */
+export const DEFAULT_TCP_PORT = 5757;
+/** Recent network addresses kept. */
+export const MAX_RECENT = 5;
+
+/**
+ * Where the wizard keeps what it remembers in this browser: recent network
+ * addresses and that the network notice was read. By default `browserMemory()`
+ * (localStorage); tests pass a map. Nothing in it is needed: it can be empty,
+ * or fail.
+ */
+export interface WizardMemory {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+}
+
+const RECENT_KEY = 'robosim.wizard.recentAddresses';
+const NOTICE_KEY = 'robosim.wizard.networkNoticeRead';
+
+/** localStorage, when the browser allows it; otherwise nothing is remembered. */
+export function browserMemory(): WizardMemory {
+  return {
+    get(key) {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    set(key, value) {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch {
+        // private window, blocked storage: just don't remember
+      }
+    },
+  };
+}
+
+/** Remembers nothing. */
+export const NO_MEMORY: WizardMemory = {
+  get: () => null,
+  set: () => undefined,
+};
+
+/** ADR-0010: said before the first network connect. */
+export const NETWORK_NOTICE =
+  'Anyone on this network could connect to this device. Use it only on a network you trust, and keep the E-stop within reach.';
+
+/**
+ * The address fields as typed → an address, or why not (null error and null
+ * address: nothing typed yet). `host` may carry the port (`robot.local:5757`,
+ * `[fe80::1]:5757`); an empty port means 5757.
+ */
+export function parseNetAddress(
+  hostText: string,
+  portText: string,
+): { address: NetAddress | null; error: string | null } {
+  let host = hostText.trim();
+  let portPart = portText.trim();
+  if (!host) return { address: null, error: null };
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(host))
+    return {
+      address: null,
+      error: 'Type only the address, without http:// (for example 192.168.1.40).',
+    };
+  if (/[\s/?#@]/.test(host))
+    return {
+      address: null,
+      error: 'An address has no spaces, slashes or paths: a name like robot.local or an IP address.',
+    };
+  const withPort = /^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/.exec(host);
+  if (withPort) {
+    host = (withPort[1] ?? withPort[2])!;
+    portPart = withPort[3]!;
+  } else if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.slice(1, -1);
+  }
+  if (!host || host.length > 253) return { address: null, error: 'That address is too long.' };
+  if (host.includes(':') && !/^[0-9a-f:.]+$/i.test(host))
+    return {
+      address: null,
+      error: 'That address has a colon in it. For an IPv6 address, use only hex digits and colons.',
+    };
+  const port = portPart === '' ? DEFAULT_TCP_PORT : Number(portPart);
+  if (!/^\d+$/.test(portPart === '' ? '0' : portPart) || !Number.isInteger(port) || port < 1 || port > 65535)
+    return {
+      address: null,
+      error: 'The port is a whole number from 1 to 65535 (5757 unless your board says otherwise).',
+    };
+  return { address: { host, port }, error: null };
+}
+
+/** `robot.local:5757`, `[fe80::1]:5757`. */
+export function formatAddress(a: NetAddress): string {
+  return a.host.includes(':') ? `[${a.host}]:${a.port}` : `${a.host}:${a.port}`;
+}
+
+function sameAddress(a: NetAddress, b: NetAddress): boolean {
+  return a.host.toLowerCase() === b.host.toLowerCase() && a.port === b.port;
+}
+
+function loadRecent(memory: WizardMemory): NetAddress[] {
+  try {
+    const data: unknown = JSON.parse(memory.get(RECENT_KEY) ?? '[]');
+    if (!Array.isArray(data)) return [];
+    return data
+      .filter(
+        (a): a is NetAddress =>
+          typeof a === 'object' && a !== null && typeof a.host === 'string' && Number.isInteger(a.port),
+      )
+      .map((a) => ({ host: a.host, port: a.port }))
+      .slice(0, MAX_RECENT);
+  } catch {
+    return [];
+  }
+}
 
 export interface WizardError {
   code: string;
@@ -188,6 +319,17 @@ export interface WizardState {
   choice: PortChoice | null;
   baud: number;
   fakeChannels: number;
+  /** Network: the address fields as typed. */
+  netHost: string;
+  netPort: string;
+  /** Why the typed address can't be used, in plain words; null when it can (or nothing is typed). */
+  netError: string | null;
+  /** Network addresses connected to before, most recent first. */
+  recent: NetAddress[];
+  /** The network notice (ADR-0010) was read in this browser. */
+  netNoticeRead: boolean;
+  /** The notice is showing: Connect waits until it is read. */
+  netNotice: boolean;
   busy: null | 'ports' | 'connecting' | 'mapping' | 'disconnecting';
   error: WizardError | null;
   /** Something that happened without the user asking, e.g. the device went away. */
@@ -214,7 +356,10 @@ export class ConnectWizard {
   /** Per joint: shows a jog's result if the target is never reached. */
   private readonly settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  constructor(private readonly client: WizardClient) {
+  constructor(
+    private readonly client: WizardClient,
+    private readonly memory: WizardMemory = browserMemory(),
+  ) {
     this.s = {
       open: false,
       step: 'port',
@@ -223,6 +368,12 @@ export class ConnectWizard {
       choice: null,
       baud: DEFAULT_BAUD,
       fakeChannels: 2,
+      netHost: '',
+      netPort: '',
+      netError: null,
+      recent: loadRecent(memory),
+      netNoticeRead: memory.get(NOTICE_KEY) === 'yes',
+      netNotice: false,
       busy: null,
       error: null,
       notice: null,
@@ -392,7 +543,64 @@ export class ConnectWizard {
       if (!port || this.portInUse(port)) return;
       choice = { ...choice, port };
     }
-    this.patch({ choice, error: null });
+    if (choice?.kind === 'tcp' && this.addressInUse(choice)) return;
+    this.patch({ choice, error: null, netNotice: false });
+  }
+
+  /**
+   * The network address fields as typed (step ①, "Network (Wi-Fi)"). A usable
+   * address becomes the choice; otherwise `netError` says why, in plain words.
+   */
+  setNetAddress(host: string, port: string): void {
+    const { address, error } = parseNetAddress(host, port);
+    const inUse = address ? this.addressInUse(address) : null;
+    const wasNet = this.s.choice?.kind === 'tcp';
+    this.patch({
+      netHost: host,
+      netPort: port,
+      netError: error ?? (inUse ? `This address is already connected, as ${inUse}.` : null),
+      netNotice: false,
+      error: null,
+      choice: address && !inUse ? { kind: 'tcp', ...address } : wasNet ? null : this.s.choice,
+    });
+  }
+
+  /** Fill in a recent address. */
+  useRecent(address: NetAddress): void {
+    this.setNetAddress(address.host, String(address.port));
+  }
+
+  /** The id of the connected device at this network address, if any. */
+  addressInUse(address: NetAddress): string | null {
+    const found = this.s.devices.find((d) => {
+      const t = d.transport;
+      return (
+        t['kind'] === 'tcp' &&
+        typeof t['host'] === 'string' &&
+        sameAddress({ host: t['host'], port: Number(t['port']) }, address)
+      );
+    });
+    return found?.device ?? null;
+  }
+
+  /** The network notice was read: remember that in this browser, then connect. */
+  async acceptNetworkNotice(): Promise<boolean> {
+    this.memory.set(NOTICE_KEY, 'yes');
+    this.patch({ netNoticeRead: true, netNotice: false });
+    return this.connect();
+  }
+
+  dismissNetworkNotice(): void {
+    this.patch({ netNotice: false });
+  }
+
+  private rememberAddress(address: NetAddress): void {
+    const recent = [
+      { host: address.host, port: address.port },
+      ...this.s.recent.filter((a) => !sameAddress(a, address)),
+    ].slice(0, MAX_RECENT);
+    this.memory.set(RECENT_KEY, JSON.stringify(recent));
+    this.patch({ recent });
   }
 
   setBaud(baud: number): void {
@@ -412,7 +620,17 @@ export class ConnectWizard {
   async connect(): Promise<boolean> {
     const choice = this.s.choice;
     if (!choice || this.s.busy) return false;
-    this.patch({ busy: 'connecting', error: null, notice: null });
+    // ADR-0010: the first network connect in this browser waits for the notice to be read.
+    if (choice.kind === 'tcp' && !this.s.netNoticeRead) {
+      this.patch({ netNotice: true, error: null });
+      return false;
+    }
+    this.patch({
+      busy: 'connecting',
+      error: null,
+      notice: null,
+      netNotice: false,
+    });
     try {
       const device =
         choice.kind === 'fake'
@@ -421,18 +639,26 @@ export class ConnectWizard {
               transport: 'fake',
               channels: this.s.fakeChannels,
             })
-          : await this.client.request({
-              type: 'hw.connect',
-              transport: 'serial',
-              port: choice.port,
-              baud: this.s.baud,
-            });
+          : choice.kind === 'tcp'
+            ? await this.client.request({
+                type: 'hw.connect',
+                transport: 'tcp',
+                host: choice.host,
+                port: choice.port,
+              })
+            : await this.client.request({
+                type: 'hw.connect',
+                transport: 'serial',
+                port: choice.port,
+                baud: this.s.baud,
+              });
+      if (choice.kind === 'tcp') this.rememberAddress(choice);
       this.remember(device);
       this.patch({ device, link: null, choice: null, step: 'identify' });
       this.patch({ rows: this.buildRows() });
       return true;
     } catch (err) {
-      this.patch({ error: toWizardError(err) });
+      this.patch({ error: connectError(err, choice) });
       return false;
     } finally {
       this.patch({ busy: null });
@@ -675,6 +901,14 @@ export class ConnectWizard {
   async setZero(joint: string): Promise<boolean> {
     const row = this.testRow(joint);
     if (!row || this.s.busy || this.s.test.busy) return false;
+    if (!this.canSetZero(joint)) {
+      // The button isn't shown for such a device; nothing is sent either way.
+      this.setTestRow(joint, {
+        error: { code: 'NOT_SUPPORTED', message: NO_SET_ZERO },
+        note: null,
+      });
+      return false;
+    }
     if (this.s.test.enabled) {
       this.setTestRow(joint, { error: ZERO_NEEDS_OFF, zeroNeedsOff: true, note: null });
       this.patchTest({ announce: ZERO_NEEDS_OFF.message });
@@ -695,6 +929,17 @@ export class ConnectWizard {
     } finally {
       this.patchTest({ busy: null });
     }
+  }
+
+  /** The device driving this joint lists `set_zero` in its features (else *Set zero here* isn't offered). */
+  canSetZero(joint: string): boolean {
+    return hasFeature(this.jointDevice(joint), 'set_zero');
+  }
+
+  /** The device a joint is mapped to (else the wizard's device). */
+  jointDevice(joint: string): HwDevice | null {
+    const id = this.s.mapped.find((m) => m.joint === joint)?.device;
+    return (id === undefined ? null : this.s.devices.find((d) => d.device === id)) ?? this.s.device;
   }
 
   /** "Skip tests": show the warning first. */
@@ -913,6 +1158,7 @@ export class ConnectWizard {
         if (other !== undefined) error = `Channel ${row.channel} is already used by ${other}.`;
         else used.set(row.channel, row.label);
         if (row.channel >= channelCount(this.s.device)) error = `This device has no channel ${row.channel}.`;
+        else error = channelProblem(this.s.device, row.channel) ?? error;
         if (!Number.isFinite(row.gear_ratio) || row.gear_ratio === 0)
           error = 'The gear ratio must be a number other than 0.';
         else if (!Number.isFinite(row.zero_offset)) error = 'The zero offset must be a number.';
@@ -1019,6 +1265,7 @@ export function deviceWhere(device: HwDevice): string {
   const t = device.transport;
   if (t['kind'] === 'serial') return `${String(t['port'])} · ${Number(t['baud']).toLocaleString('en')} baud`;
   if (t['kind'] === 'loopback') return 'Simulated, inside the backend';
+  if (t['kind'] === 'tcp') return `Network · ${formatAddress({ host: String(t['host']), port: Number(t['port']) })}`;
   return String(t['kind'] ?? 'unknown link');
 }
 
@@ -1057,6 +1304,42 @@ function toWizardError(err: unknown): WizardError {
     code: 'ERROR',
     message: err instanceof Error ? err.message : String(err),
   };
+}
+
+/**
+ * A failed connect in plain words. Over the network the usual causes are a
+ * wrong address, a board that is off or on another network, and another
+ * computer already connected (ADR-0010: one client at a time).
+ */
+function connectError(err: unknown, choice: PortChoice): WizardError {
+  const e = toWizardError(err);
+  if (choice.kind !== 'tcp') return e;
+  const where = formatAddress(choice);
+  const words = (message: string, hint: string): WizardError => ({
+    code: e.code,
+    message,
+    hint,
+    details: [e.message, ...(e.details ?? [])],
+  });
+  switch (e.code) {
+    case 'HW_BUSY':
+      return words(
+        `Another computer is connected to the device at ${where}.`,
+        'A network board serves one computer at a time. Disconnect it there, or restart the board, then try again.',
+      );
+    case 'HW_TIMEOUT':
+      return words(
+        `No answer from ${where} within 2 seconds.`,
+        'Check the address, that the board is powered, and that it is on the same network as this computer.',
+      );
+    case 'HW_NOT_CONNECTED':
+      return words(
+        `Couldn't connect to ${where}.`,
+        `Check the address and the port (${DEFAULT_TCP_PORT} unless your board says otherwise). The details say what went wrong.`,
+      );
+    default:
+      return e;
+  }
 }
 
 type TestAction = 'enable' | 'disable' | 'jog' | 'flip' | 'zero';
@@ -1111,6 +1394,8 @@ function plainError(err: unknown, action: TestAction): WizardError {
       return words('That move would make the robot hit itself or the floor, so nothing moved.', 'Jog the other way.');
     case 'HW_TIMEOUT':
       return words("The board didn't answer in time.", 'Check the cable and the link, then try again.');
+    case 'NOT_SUPPORTED':
+      return action === 'zero' ? words(NO_SET_ZERO) : words("This board can't do that, so nothing was sent.", e.hint);
     case 'DISCONNECTED':
       return words('The connection to the backend was lost.', 'Wait for it to reconnect, then try again.');
     default:
@@ -1198,6 +1483,7 @@ export class ConnectWizardView {
   /** Step ④'s results for screen readers. It is never redrawn, so each new text is read once. */
   private readonly live = h('p', { id: 'cw-live', class: 'cw-sr', role: 'status', 'aria-live': 'polite' });
   private shownConfirmSkip = false;
+  private shownNetNotice = false;
   /** What the dialog was last built from (`structure`): the same again means nothing to rebuild. */
   private drawn = '';
 
@@ -1267,7 +1553,9 @@ export class ConnectWizardView {
     // Skip tests: the warning gets focus on its safe choice.
     const skipShown = s.step === 'test' && s.test.confirmSkip && !this.shownConfirmSkip;
     this.shownConfirmSkip = s.step === 'test' && s.test.confirmSkip;
-    const wanted = skipShown ? 'cw-skip-cancel' : focusId;
+    const noticeShown = s.netNotice && !this.shownNetNotice;
+    this.shownNetNotice = s.netNotice;
+    const wanted = skipShown ? 'cw-skip-cancel' : noticeShown ? 'cw-net-accept' : focusId;
     const found = wanted ? document.getElementById(wanted) : null;
     const target = found && this.dialog.contains(found) ? found : this.fallbackFocus(wanted, s);
     if (target && this.dialog.contains(target) && !target.matches(':disabled')) target.focus();
@@ -1289,6 +1577,7 @@ export class ConnectWizardView {
       link: s.step === 'identify' ? (s.link?.link ?? 'checking') : null,
       test: { ...s.test, measured: null, announce: '' },
       typedPath: this.typedPath,
+      net: [this.netHostText, this.netPortText],
     });
   }
 
@@ -1472,7 +1761,7 @@ export class ConnectWizardView {
         if (s.device && s.choice === null) primary = `Continue with ${deviceName(s.device)}`;
         else {
           primary = 'Connect';
-          enabled &&= s.choice !== null;
+          enabled &&= s.choice !== null && !s.netNotice;
         }
         break;
       case 'identify':
@@ -1568,7 +1857,7 @@ export class ConnectWizardView {
       h(
         'p',
         { class: 'cw-lead' },
-        'Pick the USB port your board is plugged into. No board yet? Try the simulated device: everything works the same.',
+        'Pick the USB port your board is plugged into, or type its address if it is on Wi-Fi. No board yet? Try the simulated device: everything works the same.',
       ),
     ];
     if (s.devices.length > 0) {
@@ -1749,6 +2038,7 @@ export class ConnectWizardView {
           ),
         this.typedPortField(s),
       ),
+      this.networkSection(s),
       this.details(
         'cw-settings',
         ['Connection settings'],
@@ -1827,6 +2117,7 @@ export class ConnectWizardView {
             ...fact('Channels', String(info.channels)),
             ...fact('Protocol', `v${info.protocol}`),
             ...(caps ? fact('Watchdog', `${caps.watchdog_ms} ms`, true) : []),
+            ...(caps ? fact('Also can', featureList(caps)) : []),
             ...fact('Serial number', info.uid, true),
           ),
       ),
@@ -1874,23 +2165,28 @@ export class ConnectWizardView {
                 h(
                   'tr',
                   {},
-                  ...['Channel', 'Motor', 'Encoder', 'Control', 'Telemetry'].map((t) => h('th', { scope: 'col' }, t)),
+                  ...['Channel', 'Motor', 'Encoder', 'Can control', 'Reports', 'For a joint'].map((t) =>
+                    h('th', { scope: 'col' }, t),
+                  ),
                 ),
               ),
               h(
                 'tbody',
                 {},
-                ...caps.channels.map((c) =>
-                  h(
+                ...caps.channels.map((c) => {
+                  const w = channelWords(c);
+                  const problem = channelProblem(d, c.ch);
+                  return h(
                     'tr',
-                    {},
+                    { id: `cw-caps-ch-${c.ch}` },
                     h('th', { scope: 'row', class: 'cw-mono' }, String(c.ch)),
-                    h('td', {}, c.motor.join(', ') || '—'),
-                    h('td', {}, c.encoder.join(', ') || '—'),
-                    h('td', {}, c.control.join(', ') || '—'),
-                    h('td', {}, c.telemetry.join(', ') || '—'),
-                  ),
-                ),
+                    h('td', {}, w.motor),
+                    h('td', {}, w.encoder),
+                    h('td', {}, w.control),
+                    h('td', {}, w.telemetry, h('span', { class: 'cw-small cw-block' }, w.rate)),
+                    h('td', { class: problem ? 'cw-warn-text' : '' }, problem ?? 'Yes'),
+                  );
+                }),
               ),
             ),
           ),
@@ -2001,7 +2297,13 @@ export class ConnectWizardView {
             },
           },
           h('option', { value: '', selected: unmapped }, 'Not connected'),
-          ...channels.map((c) => h('option', { value: c, selected: row.channel === c }, `Channel ${c}`)),
+          ...channels.map((c) =>
+            h(
+              'option',
+              { value: c, selected: row.channel === c },
+              channelProblem(this.wizard.state.device, c) ? `Channel ${c} (can't hold a position)` : `Channel ${c}`,
+            ),
+          ),
         ),
       ),
       h(
@@ -2076,6 +2378,179 @@ export class ConnectWizardView {
   }
 
   private typedPath = '';
+  /** The network fields as typed; the wizard checks them on "Use this address" or Enter. */
+  private netHostText = '';
+  private netPortText = '';
+
+  /**
+   * A board on Wi-Fi (ADR-0010): its address and port, the recent addresses, and
+   * before the first network connect in this browser, the notice that anyone on
+   * the network could connect.
+   */
+  private networkSection(s: Readonly<WizardState>): HTMLElement {
+    const chosen = s.choice?.kind === 'tcp' ? s.choice : null;
+    if (chosen || s.netNotice || s.netError || s.recent.length > 0) this.openDetails.add('cw-network');
+    const use = (): void => {
+      const host = document.getElementById('cw-net-host');
+      const port = document.getElementById('cw-net-port');
+      if (host instanceof HTMLInputElement) this.netHostText = host.value;
+      if (port instanceof HTMLInputElement) this.netPortText = port.value;
+      this.wizard.setNetAddress(this.netHostText, this.netPortText);
+    };
+    const onEnter = (ev: Event): void => {
+      if ((ev as KeyboardEvent).key === 'Enter') {
+        ev.preventDefault();
+        use();
+      }
+    };
+    const help = s.netError
+      ? h(
+          'p',
+          {
+            id: 'cw-net-help',
+            class: 'cw-small cw-field-error',
+            role: 'alert',
+          },
+          s.netError,
+        )
+      : h(
+          'p',
+          { id: 'cw-net-help', class: 'cw-small' },
+          chosen
+            ? h('span', {}, 'Chosen: ', h('span', { class: 'cw-mono' }, formatAddress(chosen)), '. Press Connect.')
+            : `A name like robot.local or an IP address like 192.168.1.40. The port is ${DEFAULT_TCP_PORT} unless your board says otherwise.`,
+        );
+    return this.details(
+      'cw-network',
+      [icon(Wifi, 16), 'Network (Wi-Fi)'],
+      h(
+        'div',
+        { class: 'cw-details-body' },
+        h(
+          'div',
+          { class: 'cw-net-row' },
+          h(
+            'div',
+            { class: 'cw-field cw-grow' },
+            h('label', { for: 'cw-net-host' }, 'Address'),
+            h('input', {
+              id: 'cw-net-host',
+              type: 'text',
+              class: 'cw-mono',
+              spellcheck: 'false',
+              autocomplete: 'off',
+              inputmode: 'url',
+              placeholder: 'robot.local or 192.168.1.40',
+              value: this.netHostText,
+              'aria-describedby': 'cw-net-help',
+              'aria-invalid': s.netError ? 'true' : null,
+              oninput: (ev: Event) => (this.netHostText = (ev.target as HTMLInputElement).value),
+              onkeydown: onEnter,
+            }),
+          ),
+          h(
+            'div',
+            { class: 'cw-field cw-net-port' },
+            h('label', { for: 'cw-net-port' }, 'Port'),
+            h('input', {
+              id: 'cw-net-port',
+              type: 'text',
+              class: 'cw-mono',
+              inputmode: 'numeric',
+              autocomplete: 'off',
+              placeholder: String(DEFAULT_TCP_PORT),
+              value: this.netPortText,
+              oninput: (ev: Event) => (this.netPortText = (ev.target as HTMLInputElement).value),
+              onkeydown: onEnter,
+            }),
+          ),
+          h(
+            'button',
+            {
+              id: 'cw-net-use',
+              type: 'button',
+              class: 'cw-button cw-button-small',
+              onclick: use,
+            },
+            'Use this address',
+          ),
+        ),
+        help,
+        s.recent.length > 0 &&
+          h(
+            'div',
+            { class: 'cw-recent' },
+            h('span', { id: 'cw-recent-label', class: 'cw-small' }, 'Recent:'),
+            h(
+              'ul',
+              { class: 'cw-recent-list', 'aria-labelledby': 'cw-recent-label' },
+              ...s.recent.map((a, i) =>
+                h(
+                  'li',
+                  {},
+                  h(
+                    'button',
+                    {
+                      id: `cw-recent-${i}`,
+                      type: 'button',
+                      class: 'cw-button cw-button-small cw-mono',
+                      onclick: () => {
+                        this.netHostText = a.host;
+                        this.netPortText = String(a.port);
+                        this.wizard.useRecent(a);
+                      },
+                    },
+                    formatAddress(a),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        s.netNotice &&
+          h(
+            'div',
+            {
+              id: 'cw-net-notice',
+              class: 'cw-callout cw-callout-warn',
+              role: 'alertdialog',
+              'aria-labelledby': 'cw-net-notice-title',
+              'aria-describedby': 'cw-net-notice-text',
+            },
+            icon(TriangleAlert),
+            h(
+              'div',
+              {},
+              h('p', { id: 'cw-net-notice-title' }, h('strong', {}, 'Before you connect over the network')),
+              h('p', { id: 'cw-net-notice-text' }, NETWORK_NOTICE),
+              h(
+                'div',
+                { class: 'cw-actions' },
+                h(
+                  'button',
+                  {
+                    id: 'cw-net-accept',
+                    type: 'button',
+                    class: 'cw-button cw-button-primary',
+                    onclick: () => void this.wizard.acceptNetworkNotice(),
+                  },
+                  'I understand, connect',
+                ),
+                h(
+                  'button',
+                  {
+                    id: 'cw-net-cancel',
+                    type: 'button',
+                    class: 'cw-button',
+                    onclick: () => this.wizard.dismissNetworkNotice(),
+                  },
+                  'Cancel',
+                ),
+              ),
+            ),
+          ),
+      ),
+    );
+  }
 
   /** A port the list doesn't show: a pseudo-terminal, a /dev/serial/by-id/… link, COM10… */
   private typedPortField(s: Readonly<WizardState>): HTMLElement {
@@ -2433,30 +2908,43 @@ export class ConnectWizardView {
               'Turn motors off',
             ),
         ),
-      h(
-        'div',
-        { class: 'cw-jog-zero' },
-        h(
-          'button',
-          {
-            id: `cw-zero-${id}`,
-            type: 'button',
-            class: 'cw-button cw-button-small',
-            disabled: busy,
-            'aria-describedby': `cw-zero-help-${id}`,
-            onclick: () => void this.wizard.setZero(row.joint),
-          },
-          icon(Crosshair, 16),
-          t.busy === 'zero' ? 'Setting zero…' : 'Set zero here',
-        ),
-        h(
-          'span',
-          { id: `cw-zero-help-${id}`, class: 'cw-small' },
-          `Makes this position read ${formatValue(0, row.unit)}. Only with the motors off.`,
-        ),
-      ),
+      // A board without `set_zero` gets no button, and the reason instead (CAPABILITIES `features`).
+      !this.wizard.canSetZero(row.joint)
+        ? h(
+            'div',
+            { class: 'cw-jog-zero' },
+            h('p', { id: `cw-zero-none-${id}`, class: 'cw-small cw-muted' }, NO_SET_ZERO),
+          )
+        : h(
+            'div',
+            { class: 'cw-jog-zero' },
+            h(
+              'button',
+              {
+                id: `cw-zero-${id}`,
+                type: 'button',
+                class: 'cw-button cw-button-small',
+                disabled: busy,
+                'aria-describedby': `cw-zero-help-${id}`,
+                onclick: () => void this.wizard.setZero(row.joint),
+              },
+              icon(Crosshair, 16),
+              t.busy === 'zero' ? 'Setting zero…' : 'Set zero here',
+            ),
+            h(
+              'span',
+              { id: `cw-zero-help-${id}`, class: 'cw-small' },
+              `Makes this position read ${formatValue(0, row.unit)}. Only with the motors off.`,
+            ),
+          ),
     );
   }
+}
+
+/** The device's optional features, for the facts list: `set zero here and PID tuning`, `nothing extra`. */
+function featureList(caps: NonNullable<HwDevice['capabilities']>): string {
+  const words = featureWords(caps);
+  return words.length ? listWords(words) : 'nothing extra';
 }
 
 /** An id-safe form of a joint name. */

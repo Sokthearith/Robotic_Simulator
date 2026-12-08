@@ -15,6 +15,11 @@
 > the status bar (axe-checked in `frontend/tests/e2e/hardware-motion.spec.ts`).
 > P3-T10 built ✅ wizard step ④ *Test & enable*: jog ±5°, flip direction,
 > *Set zero here* and *Enable motors* (axe-checked in `wizard-jog.spec.ts`).
+> P4-T9 added ✅ **Network (Wi-Fi)** to step ①, with the network notice and
+> recent addresses (axe-checked in `network-connect.spec.ts`), and made the
+> wizard follow the device's capabilities: channels in plain words, unusable
+> channels marked, no *Set zero here* on a board without it
+> (axe-checked in `capabilities.spec.ts`).
 > The rest of the layout in §2 and the other components in §5 come in later
 > phases.
 
@@ -137,7 +142,7 @@ offline. Text is never smaller than 12px.
 |---|---|
 | **Joint slider** | Label + ⓘ, slider, numeric input, unit (`°`/`mm`). Turns `--warn` within 5% of a limit and shows limit ticks. Arrow keys step by 1°/1 mm, and `Shift`+arrow by 10. Double-click resets the joint to home. |
 | **Mode switch** | A segmented control: `Simulate | Hardware`. Switching to Hardware opens the **Connect wizard** if no device is connected. |
-| **Connect wizard** | 4 steps with a progress bar: ① choose port (with *Refresh* and a plain-language "Don't see your board?" help) → ② identify (`HELLO`, showing the board name, firmware and channels) → ③ map joints to channels (dropdowns, pre-filled from the robot file) → ④ test each channel with a small jog, then **Enable**. |
+| **Connect wizard** | 4 steps with a progress bar: ① choose port (with *Refresh* and a plain-language "Don't see your board?" help), or **Network (Wi-Fi)**: an address and a port (default 5757) with *Recent* addresses → ② identify (`HELLO`, showing the board name, firmware and channels, and what each channel can do in plain words) → ③ map joints to channels (dropdowns, pre-filled from the robot file) → ④ test each channel with a small jog, then **Enable**. See *The wizard follows the device* below. |
 | **STOP button** | Red, top right, 44px tall, label "STOP" with an icon, keyboard `Space`. Never disabled while hardware is connected. |
 | **Enable motors** ✅ | Next to STOP, 44px, with a power icon. Shown only in hardware mode once a device is connected and every moving joint is mapped. Outlined green when the motors are off ("Enable motors"), filled green when on ("Disable motors"). While a fault is latched (or another tab controls the device) it is `aria-disabled`, stays focusable, and says why in plain words under the hardware note and in a toast when pressed. Every STOP, fault, clear, reconnect or mode change turns the motors off, so it must be pressed again. |
 | **Speed limit** ✅ | In the hardware note of the left panel, only while the motors are on: a 5–100 % slider (`hw.speed` on release) with the value as text. "First moves are slow (25 %) for safety"; every enable starts at 25 % again. |
@@ -153,6 +158,34 @@ Icon-only buttons always have `aria-label` and a tooltip. Emoji are never used
 as UI icons; emoji in this doc are for documentation only.
 
 ---
+
+### The wizard follows the device
+
+The wizard shows what the device says it can do (its `CAPABILITIES`,
+[DEVICE_PROTOCOL.md §4](DEVICE_PROTOCOL.md)), never what a board name
+suggests.
+
+- **Network notice.** Before the first network connect in a browser, the
+  wizard shows: *"Anyone on this network could connect to this device. Use it
+  only on a network you trust, and keep the E-stop within reach."*
+  ([ADR-0010](adr/0010-tcp-transport.md)). Nothing is sent until the user
+  presses **I understand, connect**. The browser remembers that it was read,
+  and the last 5 addresses (`localStorage`; when storage is blocked, nothing
+  is remembered and everything still works).
+- **Channels in plain words.** Step ② lists each channel's motor, encoder,
+  what it can control and what it reports ("closed-loop stepper", "position
+  and speed"). The *For a joint* column says whether it can drive one. An
+  unknown type is shown as the device sent it.
+- **Unsupported controls.** A channel without position control or a position
+  reading is marked in step ③ ("can't hold a position"), and saving refuses it
+  before anything is sent. On a device without `set_zero` in its `features`,
+  step ④ shows the reason instead of *Set zero here*: use *Zero offset* in
+  step ③. The supply voltage (`vbus`) isn't shown anywhere yet, so nothing
+  hides it.
+- **Errors in plain words.** `NOT_SUPPORTED` ("This board can't do that, so
+  nothing was sent"), and over the network `HW_BUSY` ("Another computer is
+  connected to the device at …"), `HW_TIMEOUT` and `HW_NOT_CONNECTED`, each
+  with what to check. The code and the server's text stay in the details.
 
 ## 6. 3D viewport
 
