@@ -6,8 +6,12 @@
 > and hardware profiles (§5) (Phase 3). The firmware library (§6) is ✅ on the
 > PC (`native_device` passes the same conformance suite as FakeDevice) and 🟡
 > on the ESP32: it builds for a **placeholder** board, and the bench tests are
-> pending. The first target is an **ESP32 on the project owner's custom
-> closed-loop stepper PCB**, with one motor and one encoder (Phase 3).
+> pending. Phase 4 added TCP (backend, FakeDevice, the PC build and an ESP32
+> Wi-Fi build) and ports for an STM32 Nucleo-F446RE, a Raspberry Pi Pico and
+> an Arduino Mega 2560: they build in CI, nobody has flashed them yet. The
+> project owner's own bench is an **ESP32 → CAN → MKS ODrive Mini**
+> ([boards/esp32-can-odrive.md](boards/esp32-can-odrive.md)); its driver is
+> Phase 5. The step/dir stepper path stays as a generic option.
 
 ## 1. The big picture
 
@@ -83,7 +87,7 @@ All under `backend/src/robotic_simulator/hardware/`.
 | `transports/serial.py` | Serial port on asyncio (pyserial-asyncio-fast) | ✅ 2 |
 | `transports/pty.py` | Pseudo-terminal: FakeDevice as a real serial port (Linux, macOS) | ✅ 2 |
 | `transports/loopback.py` | In-memory pipe for tests and the in-process FakeDevice | ✅ 2 |
-| `transports/tcp.py` | Wi-Fi boards | 📋 4 |
+| `transports/tcp.py` | Wi-Fi boards: asyncio TCP client, port 5757, one client per device ([ADR-0010](adr/0010-tcp-transport.md)) | ✅ 4 (P4-T1) |
 | `discovery.py` | Port list: name, VID:PID, description, display-only board hint | ✅ 2 |
 | `protocol/` | v0 framing, CRC, typed messages, encode and decode | ✅ 2 |
 | `devices/client.py` | Handshake, request/ACK/timeout/retry, heartbeat, link health, event callbacks | ✅ 2 |
@@ -118,8 +122,9 @@ await manager.shutdown()                  # the backend is exiting
 | Link lost | An unplugged device is removed, and every session is told (`disconnected`, with the reason) | rules 3, 5 |
 
 **Connecting:** `serial` (any port, pseudo-terminals included) or `fake` (an
-in-process FakeDevice, `channels` 1–7). `tcp` answers `NOT_AVAILABLE` until
-Phase 4. After the handshake, the manager starts telemetry at 50 Hz (capped
+in-process FakeDevice, `channels` 1–7) or `tcp` (`host`, `port` 5757 by
+default; a device that already has a client answers `# busy`, reported as
+`HW_BUSY`). After the handshake, the manager starts telemetry at 50 Hz (capped
 by the device) with every field all channels report. Errors carry the
 WebSocket error codes: `BAD_MESSAGE`, `HW_NOT_CONNECTED` (missing or busy
 port, other protocol version), `HW_BUSY` (port already connected),
@@ -241,7 +246,8 @@ plain number is SI.
   the two-link arm on a simulated FakeDevice. No hardware needed.
 - [`profiles/placeholder_esp32.yaml`](../profiles/placeholder_esp32.yaml):
   one closed-loop stepper on a generic ESP32 board. Every invented value is
-  marked `PLACEHOLDER (NEEDS_HUMAN)` until the real PCB facts are known.
+  marked `PLACEHOLDER (NEEDS_HUMAN)`. (The owner's real bench, ESP32 → CAN →
+  ODrive, gets its own example profile in Phase 5.)
 
 **Editor support:** the JSON Schema is
 [`docs/schema/hardware-profile-0.1.json`](schema/hardware-profile-0.1.json).
@@ -291,17 +297,19 @@ must then name a device and a channel the profile defines.
 | `check_against_model(profile, model)` | The robot checks alone, as a list of problems |
 | `merge_mapping(model, profile?)` | Robot defaults + profile → `RobotMapping` |
 
-## 6. Firmware library (🟡 Phase 3)
+## 6. Firmware library (🟡 Phases 3–4)
 
 > Status: ✅ on the PC, 🟡 on the ESP32. The library is in
 > [`firmware/lib/RoboSimDevice/`](../firmware/README.md). Its PC build,
 > `native_device`, passes the shared device conformance suite
 > (`backend/tests/device_conformance.py`) like FakeDevice does. The ESP32 port
 > builds for a placeholder board; nobody has flashed it yet
-> ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)). 🚧 Phase 4: the library also
-> builds for 8-bit AVR (the compile-only `avr_check` env), with its memory
-> sizes as settings in `config.h` (below); the STM32, RP2040 and Arduino Mega
-> ports are in progress ([PLAN-phase-4.md](PLAN-phase-4.md)).
+> ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)). Phase 4: the library also builds
+> for 8-bit AVR, with its memory sizes as settings in `config.h` (below), and
+> the STM32, RP2040 and Arduino Mega ports build in CI with 0 library warnings
+> (🟡 not flashed; [PLAN-phase-4.md](PLAN-phase-4.md)). It also has TCP
+> transports (`transport/`): `TcpServerTransport` for any Arduino Wi-Fi board
+> and `PosixTcpTransport` for the PC.
 
 The library is generic: it knows about **channels**, never about a robot.
 A board port plugs in the parts that are specific to the board (the motor
@@ -353,13 +361,13 @@ command the motor. Call it at a fixed rate (1 kHz) from a timer task.
 
 | Interface | Methods | Implementations |
 |---|---|---|
-| `ITransport` | `available()`, `read()` (one byte, or -1, never blocks), `write(data, length)` | 🟡 `StreamTransport` (any Arduino `Stream`: Serial, WiFiClient; in the ESP32 port), ✅ `PtyTransport` (`native_device`), ✅ `MemoryTransport` (tests) |
-| `IBoard` | `micros()` (64-bit, never wraps), `estopActive()`, `uid()`, `vbus(&volts)`, `lock()` / `unlock()` | 🟡 `Esp32Board` (FreeRTOS mutex, 1 kHz control task), ✅ `PosixBoard` (`native_device`); 📋 `Stm32Board`, `Rp2040Board` |
-| `IMotor` | `enable()`, `disable()`, `enabled()`, `setOutput(u)`, `capabilities()` → `MotorCapabilities {max_output, velocity_output, current_sense}`, `current()` | 🟡 `StepDirMotor` (step pulses from a hardware timer), ✅ `SimMotor`; 📋 `PwmHBridgeMotor` (DC), `HobbyServo`, 🔮 `BldcFocMotor` |
-| `IEncoder` | `begin()`, `update(dt)` (once per tick, before reading), `readCounts()`, `position()`, `velocity()`, `healthy()` | 🟡 `QuadratureEncoder` (ESP32 PCNT, overflow handled), ✅ `SimEncoder`; 📋 `As5047Encoder` (SPI), `As5600Encoder` (I²C), `AbzEncoder` (+ index homing), `StepCountEncoder` (open-loop fallback) |
+| `ITransport` | `available()`, `read()` (one byte, or -1, never blocks), `write(data, length)` | 🟡 `StreamTransport` (any Arduino `Stream`: Serial; in the ESP32 port, also used by STM32), 🟡 `TcpServerTransport` (any Arduino `WiFiServer`, one client, `# busy` to a second), ✅ `PtyTransport` and `PosixTcpTransport` (`native_device`), ✅ `MemoryTransport` (tests) |
+| `IBoard` | `micros()` (64-bit, never wraps), `estopActive()`, `uid()`, `vbus(&volts)`, `lock()` / `unlock()` | 🟡 `Esp32Board` (FreeRTOS mutex, 1 kHz control task), 🟡 `Stm32Board` (1 kHz timer interrupt; the lock masks it in the NVIC), 🟡 `Rp2040Board` (control loop on core 1, pico-sdk mutex), 🟡 `ArduinoBoard` (Timer1 interrupt; the lock masks it), ✅ `PosixBoard` (`native_device`) |
+| `IMotor` | `enable()`, `disable()`, `enabled()`, `setOutput(u)`, `capabilities()` → `MotorCapabilities {max_output, velocity_output, current_sense}`, `current()` | 🟡 `StepDirMotor` (ESP32: a hardware timer; STM32: 32-bit timer PWM), 🟡 `PioStepMotor` (RP2040 PIO), 🟡 `PwmHBridgeMotor` (DC, Arduino), ✅ `SimMotor`; 📋 `HobbyServo`, ODrive over CAN (Phase 5), 🔮 `BldcFocMotor` |
+| `IEncoder` | `begin()`, `update(dt)` (once per tick, before reading), `readCounts()`, `position()`, `velocity()`, `healthy()` | 🟡 `QuadratureEncoder` (ESP32 PCNT, overflow handled), 🟡 `TimerEncoder` (STM32 timer encoder mode, 16 bits extended in software), 🟡 `PioQuadratureEncoder` (RP2040 PIO), 🟡 `InterruptQuadratureEncoder` (Arduino pin interrupts), ✅ `SimEncoder`; 📋 `As5047Encoder` (SPI), `As5600Encoder` (I²C), `AbzEncoder` (+ index homing), `StepCountEncoder` (open-loop fallback) |
 | `IController` | `update(target, measured, dt)` → `u`, `reset()`, `setGains(PidGains)`, `setOutputLimit(limit)`, `shift(delta)` (after `SET_ZERO`) | ✅ `PidController` (anti-windup, derivative on measurement); 📋 `PassThrough` |
 | `ChannelInfo` (a struct) | What a channel reports in `CAPABILITIES`: `motor`, `encoder` and `control` types, `telemetry` fields, `max_rate_hz`, and an optional `settings` | ✅ `ChannelInfo::defaults()` (FakeDevice's channel), 🟡 `ClosedLoopStepperSettings::channelInfo()` |
-| `IDriverSettings` | `configure(motor, encoder)`: applies `CONFIGURE_JOINT`'s `motor` and `encoder` objects (steps per rev, microsteps, CPR…) to the drivers; `false` refuses with `NACK CONFIG` | 🟡 `ClosedLoopStepperSettings` |
+| `IDriverSettings` | `configure(motor, encoder)`: applies `CONFIGURE_JOINT`'s `motor` and `encoder` objects (steps per rev, microsteps, CPR…) to the drivers; `false` refuses with `NACK CONFIG` | 🟡 `ClosedLoopStepperSettings` (ESP32, STM32, RP2040: one copy each for now), 🟡 `DcQuadratureSettings` (Arduino) |
 
 `Channel` (or `PidChannel`, which brings its own `PidController`) ties one
 motor, one encoder and one controller together with the limits, a
@@ -375,7 +383,12 @@ type.
 each access to the channels, and never while it writes to the serial link, so
 a slow write never delays the control loop. A board that runs both on one
 thread (the PC build) leaves `lock()` and `unlock()` empty; the ESP32 uses a
-FreeRTOS mutex with priority inheritance. Never call either from an interrupt.
+FreeRTOS mutex with priority inheritance, and the RP2040 a pico-sdk mutex
+(the control loop runs on core 1). On a single-core board without an RTOS
+(the STM32 and Arduino ports), `controlTick()` runs in a timer interrupt:
+`lock()` from `loop()` masks that one interrupt (a tick that falls due waits,
+late but not lost), and does nothing inside the tick. Apart from that case,
+never call `lock()` or `unlock()` from an interrupt.
 
 **Memory.** No heap at all: everything lives in the `RoboSimDevice` object,
 about **38 KB** of static storage with the defaults. Most of it is the receive
@@ -393,9 +406,9 @@ by a `static_assert`, so a value out of range stops the build with the reason:
 |---|---|---|---|
 | `ROBOSIM_RX_QUEUE_DEPTH` | Messages waiting between two `poll()` calls (STOP never waits); 1–255 | 64 | 4 |
 | `ROBOSIM_MAX_CHANNELS` | Channel table size; 1–7 | 7 | 2 |
-| `ROBOSIM_MAX_TELEMETRY_FIELDS` | `SET_TELEMETRY` fields kept (more → `NACK CONFIG`); the telemetry buffer holds channels × fields values; 5–96 | 16 | 16 |
+| `ROBOSIM_MAX_TELEMETRY_FIELDS` | `SET_TELEMETRY` fields kept (more → `NACK CONFIG`); the telemetry buffer holds channels × fields values; 5–96 | 16 | 5 (each field once; with 8, RAM goes just over 75 %) |
 | `ROBOSIM_TEXTS_IN_FLASH` | `NACK` / `FAULT` texts kept in flash, not RAM (AVR only) | off | on |
-| **Device object** | | **~38 KB** | **~4.2 KB** (the whole `avr_check` program: 73 % of 8 KB) |
+| **Device object** | | **~38 KB** | **~4.2 KB** (the whole `arduino_mega2560` app: 74.8 % of 8 KB RAM) |
 
 A smaller queue still keeps STOP ahead of the messages queued with it; only a
 burst of more than `ROBOSIM_RX_QUEUE_DEPTH` messages in one `poll()` gets its
@@ -422,10 +435,12 @@ helpers in `compat.h` (`robosim::isfinite`, `fabs`, `sqrt`, `lround`…).
 | Board | Phase | Status | Notes |
 |---|---|---|---|
 | PC (`native_device`) | 3 | ✅ | Simulated channels on a pseudo-terminal; passes the device conformance suite |
-| ESP32 (custom stepper PCB) | 3 | 🟡 built on a placeholder board, bench tests pending | Reference port: PCNT for quadrature, a hardware timer for steps, a FreeRTOS control task. Pins and parts are `PLACEHOLDER (NEEDS_HUMAN)` until the PCB's facts are known |
-| STM32 (Nucleo-F446RE) | 4 | 🚧 Phase 4 (in progress): env `stm32_nucleo_f446re` declared | Reference port with example wiring: hardware encoder timers, a timer for step pulses, Arduino core stm32duino |
-| RP2040 (Raspberry Pi Pico) | 4 | 🚧 Phase 4 (in progress): env `rp2040_pico` declared | PIO for step generation and encoders, control loop on core 1, Arduino core arduino-pico (platform pinned to a commit) |
-| Arduino Mega 2560 (AVR) | 4 | 🚧 Phase 4 (in progress): the library builds and fits (`avr_check`, 73 % RAM) | Example with reduced settings (queue 4, 2 channels). **Uno: not with protocol v0**, which needs a 512-byte line plus the decoder in 2 KB of RAM; it needs the binary protocol v1 (Phase 5) |
+| ESP32 (placeholder board, step/dir stepper) | 3 | 🟡 builds in CI, bench tests pending (RAM 20.0 %, flash 26.4 %) | Reference port: PCNT for quadrature, a hardware timer for steps, a FreeRTOS control task. Pins and parts are `PLACEHOLDER (NEEDS_HUMAN)` |
+| ESP32 over Wi-Fi (`esp32_placeholder_wifi`) | 4 | 🟡 builds in CI, HT-7 pending (RAM 22.8 %, flash 35.6 %) | The same app serving protocol v0 on TCP 5757; credentials from a git-ignored `wifi_secrets.h` |
+| ESP32 → CAN → MKS ODrive Mini (the owner's bench) | 5 | 📋 Phase 5 (P5-T10, P5-T11) | The ODrive runs its own loop; TWAI or MCP2515 ([ADR-0014](adr/0014-odrive-can-channel.md), [boards/esp32-can-odrive.md](boards/esp32-can-odrive.md)) |
+| STM32 (Nucleo-F446RE) | 4 | 🟡 builds in CI, bench tests pending (RAM 36.5 %, flash 12.7 %) | Example wiring ([page](boards/stm32-nucleo-f446re.md)): TIM2 PWM step pulses, TIM3 encoder mode, `controlTick` in a 1 kHz TIM7 interrupt; Arduino core stm32duino |
+| RP2040 (Raspberry Pi Pico) | 4 | 🟡 builds in CI, bench tests pending (RAM 17.7 %, flash 3.8 %) | Example wiring ([page](boards/rp2040-pico.md)): PIO for step pulses and encoders, control loop on core 1; arduino-pico, platform pinned to a commit |
+| Arduino Mega 2560 (AVR) | 4 | 🟡 builds in CI, bench tests pending (RAM 74.8 %, flash 19.8 %) | Example with reduced settings ([page](boards/arduino-mega2560.md)): queue 4, 2 channels, 5 telemetry fields, a DC motor on an H-bridge. **Uno: not with protocol v0**, which needs a 512-byte line plus the decoder in 2 KB of RAM; it needs the binary protocol v1 |
 
 Firmware build system: **PlatformIO** (one project, one environment per
 board, each building only its own `src/<env>/`). How to build and run each
@@ -436,5 +451,5 @@ environment is in [DEVELOPMENT.md](DEVELOPMENT.md#firmware).
 - [ ] Implement `IMotor` / `IEncoder` for the new part (firmware only)
 - [ ] Report it in `CAPABILITIES`
 - [ ] Add a hardware profile example
-- [ ] Run the device conformance suite against it (`backend/tests/device_conformance.py`; for now it runs against FakeDevice and the PC build, 📋 against a real board)
+- [ ] Run the conformance tool against it: `robotic-simulator conformance --serial PORT` ([CONFORMANCE.md](CONFORMANCE.md)), level `protocol` first
 - [ ] Nothing in the backend or frontend should need to change. If it does, the abstraction leaked: open an issue.

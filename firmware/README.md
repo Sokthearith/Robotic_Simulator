@@ -7,10 +7,16 @@
 > ([HARDWARE_TESTS.md](../docs/HARDWARE_TESTS.md)) are pending
 > ([the plan](../docs/PLAN-phase-3.md)).
 >
-> 🚧 **Phase 4** (in progress): the library also builds for 8-bit AVR
-> (`avr_check`, compile only), its memory sizes are settings in
-> [`config.h`](lib/RoboSimDevice/src/config.h), and the STM32, RP2040 and
-> Arduino Mega environments are declared; their ports come next.
+> **Phase 4:** ✅ TCP transports (`native_device --tcp`, and
+> `TcpServerTransport` for Arduino Wi-Fi boards); the memory sizes are
+> settings in [`config.h`](lib/RoboSimDevice/src/config.h), so the library
+> also fits 8-bit AVR. 🟡 Ports for the ESP32 over Wi-Fi, an STM32
+> Nucleo-F446RE, a Raspberry Pi Pico and an Arduino Mega 2560 build in CI with
+> example wiring; nobody has flashed them yet.
+>
+> **The owner's bench** is an ESP32 → CAN → MKS ODrive Mini
+> ([docs/boards/esp32-can-odrive.md](../docs/boards/esp32-can-odrive.md)): its
+> driver comes in Phase 5.
 
 This folder holds the code that runs **on the microcontroller** of a robot:
 the other end of the USB cable from the Robotic_Simulator app. It reads the
@@ -39,15 +45,23 @@ firmware/
     src/channel/                  ✅ one motor + encoder + controller + limits + faults
     src/device/                   ✅ the device: answers the host, watchdog, faults, telemetry
     src/sim/                      ✅ a simulated motor and encoder (tests and the PC build)
+    src/transport/                ✅ TCP: TcpServerTransport (Arduino Wi-Fi), PosixTcpTransport (PC)
     src/boards/esp32/             🟡 the ESP32 port: board, step/dir motor, PCNT encoder
+    src/boards/stm32/             🟡 the STM32 port: board, timer step/dir motor, timer encoder
+    src/boards/rp2040/            🟡 the RP2040 port: board (core 1), PIO step motor and encoder
+    src/boards/arduino/           🟡 plain Arduino: board (Timer1), H-bridge DC motor, interrupt encoder
   src/
-    native_device/                ✅ the device as a PC program on a pseudo-terminal
-    esp32_placeholder/            🟡 the device on a generic ESP32 board (placeholder pins)
+    native_device/                ✅ the device as a PC program on a pseudo-terminal or TCP
+    esp32_placeholder/            🟡 the device on a generic ESP32 board (placeholder pins; USB or Wi-Fi)
+    stm32_nucleo_f446re/          🟡 STM32 Nucleo-F446RE, example wiring
+    rp2040_pico/                  🟡 Raspberry Pi Pico, example wiring
+    arduino_mega2560/             🟡 Arduino Mega 2560, example wiring, reduced settings
     avr_check/                    ✅ compile-only check: the library fits an Arduino Mega
   test/
     test_protocol/                ✅ Unity tests for protocol/
     test_channel/                 ✅ Unity tests for channel/ and sim/
     test_device/                  ✅ Unity tests for device/: every §5 rule and §6 code
+    test_transport/               ✅ Unity tests for the TCP transports
     vectors/protocol_vectors.h    ✅ test cases exported from the Python codec
 ```
 
@@ -80,10 +94,10 @@ builds only its own folder, `src/<env>/`.
 | `native_device` | The device as a PC program on a pseudo-terminal: the app talks to it as to a real board | `pio run -e native_device -d firmware` | ✅ |
 | `esp32_placeholder` | A generic ESP32 dev board, with **placeholder** pins until the real PCB's are known | `pio run -e esp32_placeholder -d firmware` | 🟡 builds, not flashed |
 | `avr_check` | The library and two simulated channels on an Arduino Mega's settings: proves it compiles and fits on AVR | `pio run -e avr_check -d firmware` | ✅ compile only, never flashed |
-| `esp32_placeholder_wifi` | The ESP32 app over Wi-Fi. Until its own code lands (P4-T4) it builds `src/esp32_placeholder/` with `ROBOSIM_WIFI=1` | `pio run -e esp32_placeholder_wifi -d firmware` | 🚧 Phase 4 |
-| `stm32_nucleo_f446re` | STM32 Nucleo-F446RE, example wiring (P4-T5) | `pio run -e stm32_nucleo_f446re -d firmware` | 📋 declared, no code yet |
-| `rp2040_pico` | Raspberry Pi Pico, example wiring (P4-T6) | `pio run -e rp2040_pico -d firmware` | 📋 declared, no code yet |
-| `arduino_mega2560` | Arduino Mega 2560, example wiring, reduced settings (P4-T7) | `pio run -e arduino_mega2560 -d firmware` | 📋 declared, no code yet |
+| `esp32_placeholder_wifi` | The ESP32 app over Wi-Fi: `src/esp32_placeholder/` with `ROBOSIM_WIFI=1`, protocol v0 on TCP port 5757. Copy `wifi_secrets.example.h` to `wifi_secrets.h` (git-ignored) with your network first | `pio run -e esp32_placeholder_wifi -d firmware` | 🟡 builds, not flashed |
+| `stm32_nucleo_f446re` | STM32 Nucleo-F446RE, example wiring ([page](../docs/boards/stm32-nucleo-f446re.md)) | `pio run -e stm32_nucleo_f446re -d firmware` | 🟡 builds, not flashed |
+| `rp2040_pico` | Raspberry Pi Pico, example wiring ([page](../docs/boards/rp2040-pico.md)) | `pio run -e rp2040_pico -d firmware` | 🟡 builds, not flashed |
+| `arduino_mega2560` | Arduino Mega 2560, example wiring, reduced settings ([page](../docs/boards/arduino-mega2560.md)) | `pio run -e arduino_mega2560 -d firmware` | 🟡 builds, not flashed |
 
 An env whose `src/<env>/` folder doesn't exist yet has nothing to build:
 `pio run` fails for it, and CI skips it. Every platform is **pinned** (a
@@ -116,7 +130,8 @@ firmware/.pio/build/native_device/program --pty
 ```
 
 It prints the port to open (for example `/dev/pts/7`) as its first line, then
-waits. Options: `--channels N` (1 to 7, default 2) and `--watchdog-ms MS`
+waits. With `--tcp [HOST:]PORT` instead of `--pty` it listens on TCP, like a
+Wi-Fi board (one client at a time; a second one gets `# busy`). Options: `--channels N` (1 to 7, default 2) and `--watchdog-ms MS`
 (default 250). Its command line is FakeDevice's, so you can use it anywhere
 FakeDevice's `--pty` works, the app's *Connect* dialog included. While it
 runs, type test hooks into it:
@@ -130,10 +145,18 @@ runs, type test hooks into it:
 
 Stop it with Ctrl-C.
 
-**The conformance suite.** `backend/tests/device_conformance.py` is one set
-of device scenarios (handshake, watchdog, STOP first, limits, faults,
-telemetry rate…) that runs against FakeDevice *and* this program. Point it at
-the binary:
+**The conformance checks.** The device checks (handshake, watchdog, STOP
+first, limits, faults, telemetry rate…) live in
+`backend/src/robotic_simulator/conformance/` and run against FakeDevice *and*
+this program. As a user, run the tool
+([CONFORMANCE.md](../docs/CONFORMANCE.md)):
+
+```bash
+robotic-simulator conformance --spawn firmware/.pio/build/native_device/program --level motion --allow-motion
+```
+
+The pytest wrappers run every check at both levels, over a pseudo-terminal
+and TCP. Point them at the binary:
 
 ```bash
 ROBOSIM_FIRMWARE_BIN=firmware/.pio/build/native_device/program \
@@ -177,7 +200,7 @@ Flash: [==        ]  17.2% (used 43686 bytes from 253952 bytes)
 *RAM* here is everything with a fixed place in memory; what is left over is
 for the stack. On the Mega the budget is **75 %**, and CI checks it. The
 other board envs (`stm32_nucleo_f446re`, `rp2040_pico`, `arduino_mega2560`,
-`esp32_placeholder_wifi`) build the same way once their folder exists.
+`esp32_placeholder_wifi`) build the same way; each prints its RAM and flash.
 `.github/workflows/firmware-ports.yml` builds each of them, prints RAM and
 flash, and fails on any compiler warning in `lib/RoboSimDevice` or the env's
 own code.

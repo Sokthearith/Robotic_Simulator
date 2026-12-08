@@ -1,9 +1,27 @@
 # 🧪 Hardware bench tests (owner only)
 
-> Status: 📋 **not run yet.** The ESP32 firmware builds (P3-T5) for a
-> **placeholder** board: the pins and parts are invented until the real PCB's
-> facts are known. Nobody has flashed it. Phase 3 stays 🟡 "done in
-> simulation, hardware test pending" until HT-1 to HT-6 pass.
+> Status: 📋 **not run yet.** The firmware builds in CI for the ESP32 (a
+> **placeholder** board config, USB and Wi-Fi), an STM32 Nucleo-F446RE, a
+> Raspberry Pi Pico and an Arduino Mega 2560 (Phase 4, example wiring).
+> Nobody has flashed any of them. Phases 3 and 4 stay 🟡 "done in
+> simulation, hardware test pending" until these tests pass.
+
+## 🧰 Your bench (owner, 2026-12-08)
+
+Your real hardware is **laptop USB-C → FireBeetle 2 ESP32-E → CAN (an MCP2515
+SPI module, or a TJA1050/MCP2562 transceiver on the ESP32's TWAI pins) → MKS
+ODrive Mini** (ODrive firmware 0.5.x, CANSimple, node ID 2, 1:100 gearbox).
+The page [boards/esp32-can-odrive.md](boards/esp32-can-odrive.md) has the
+wiring. This replaces the "custom closed-loop stepper PCB" the Phase 3 docs
+guessed at.
+
+The RoboSimDevice ODrive driver comes in **Phase 5** (P5-T10, P5-T11,
+[ADR-0014](adr/0014-odrive-can-channel.md)). Until then:
+
+- **HT-1 to HT-6** below are written for a step/dir stepper on the
+  `esp32_placeholder` build. On your bench they wait for the ODrive driver;
+  HT-10 to HT-15 (end of this page) are their ODrive versions.
+- **HT-7 to HT-9** apply to any board that runs the firmware today.
 
 These six tests check, on a real board and a real motor, what the automated
 tests can only check in simulation: that the motor goes the right way and the
@@ -161,6 +179,23 @@ safety layers.
 | [HT-4](#ht-4-block-the-motor-following_error) | Block the motor at low current: `FOLLOWING_ERROR` | HT-1 |
 | [HT-5](#ht-5-press-the-physical-e-stop) | Physical E-stop: power cut, `ESTOP` reported | HT-1 + E-stop wiring |
 | [HT-6](#ht-6-the-measured-robot-follows-the-encoder) | The measured robot in the browser follows the real encoder | HT-2 |
+| [HT-7](#ht-7-over-wi-fi-the-watchdog-stops-the-motor) | Over Wi-Fi: connect by address, jog ±5°, then switch the router off: motion stops within `watchdog_ms`, `WATCHDOG` latched | `esp32_placeholder_wifi` + HT-1 |
+| [HT-8](#ht-8-the-conformance-tool-level-protocol) | `robotic-simulator conformance --serial PORT` at level `protocol` passes | that board flashed |
+| [HT-9](#ht-9-the-conformance-tool-level-motion) | The same at level `motion`, motor off the mechanism, E-stop in reach | HT-8 |
+
+**Which tests apply to which board** (each board page has the details):
+
+| Board | Env | HT-1…HT-6 | HT-7 | HT-8, HT-9 | Board page |
+|---|---|---|---|---|---|
+| ESP32 (placeholder config) | `esp32_placeholder` | ✅ | ❌ USB only | ✅ | this page |
+| ESP32 over Wi-Fi | `esp32_placeholder_wifi` | ✅ | ✅ | ✅ (`--tcp`) | this page |
+| STM32 Nucleo-F446RE | `stm32_nucleo_f446re` | ✅ | ❌ no Wi-Fi | ✅ | [stm32-nucleo-f446re.md](boards/stm32-nucleo-f446re.md) |
+| Raspberry Pi Pico | `rp2040_pico` | ✅ | ❌ USB only | ✅ | [rp2040-pico.md](boards/rp2040-pico.md) |
+| Arduino Mega 2560 | `arduino_mega2560` | ✅ (a DC motor) | ❌ no Wi-Fi | ✅ | [arduino-mega2560.md](boards/arduino-mega2560.md) |
+| Your ESP32 + CAN + ODrive | `esp32_odrive` (Phase 5) | → HT-10…HT-15 | — | → HT-10, HT-11 | [esp32-can-odrive.md](boards/esp32-can-odrive.md) |
+
+Record a result with the board's name: `HW_OK HT-8 rpi-pico`,
+`HW_FAIL HT-3 nucleo-f446re <notes>`.
 
 ### HT-1: Connect, `HELLO_ACK` and `CAPABILITIES`
 
@@ -349,6 +384,84 @@ mechanism by hand.
   pose) closely and settles on it. The status bar shows the link `ok`.
 
 **Record** `HW_OK HT-6`, or `HW_FAIL HT-6 <notes>`.
+
+### HT-7: Over Wi-Fi, the watchdog stops the motor
+
+*A dropped network link stops the motor, exactly like a pulled USB cable.*
+
+1. Copy `firmware/src/esp32_placeholder/wifi_secrets.example.h` to
+   `wifi_secrets.h` (git-ignored) and fill in your network. Flash
+   `pio run -e esp32_placeholder_wifi -d firmware -t upload`. The serial
+   monitor prints the board's address.
+2. In the app, connect over the network (*Network (Wi-Fi)* in the connect
+   wizard, P4-T9: the address, port 5757). Map, enable, and jog ±5°.
+3. Start a slow move, and switch the Wi-Fi router off (or walk the laptop out
+   of range).
+
+**What to look for**
+
+- Step 3: the motor stops within `watchdog_ms` (250 ms in the example builds) of the last
+  message. After reconnecting, the device reports `WATCHDOG` latched and
+  nothing moves until you clear it and enable again.
+- A second computer that connects while you are connected gets
+  "another computer is connected to this device" (`# busy`).
+
+**Record** `HW_OK HT-7`, or `HW_FAIL HT-7 <notes>`.
+
+### HT-8: The conformance tool, level `protocol`
+
+*The board speaks protocol v0 exactly like FakeDevice. This level sends no
+motion at all.*
+
+```bash
+robotic-simulator conformance --serial /dev/ttyACM0 --json ht8-report.json   # USB
+robotic-simulator conformance --tcp 192.168.1.42 --json ht8-report.json      # Wi-Fi
+```
+
+**What to look for:** exit code 0, every check `pass` or `skip` (a `skip`
+needs a test hook only the PC builds have). Keep the JSON report.
+[CONFORMANCE.md](CONFORMANCE.md) explains each check.
+
+**Record** `HW_OK HT-8 <board>`, or `HW_FAIL HT-8 <board> <failed check ids>`.
+
+### HT-9: The conformance tool, level `motion`
+
+*The same, with moves, STOP and limits. The motor turns.*
+
+1. Motor **off the mechanism** (or the joint free to turn), motor current
+   low, E-stop in reach.
+2. Run the motion level. `--allow-motion` is your word that the SAFETY.md §3
+   bench checklist is done; the tool prints that checklist first, then starts:
+
+```bash
+robotic-simulator conformance --serial /dev/ttyACM0 --level motion --allow-motion --json ht9-report.json
+```
+
+**What to look for:** exit code 0. The checks set fast test limits (±3 rad,
+8 rad/s), so the motor turns up to about three turns either way; STOP stops it
+at once. Ctrl-C stops the run at any time.
+
+**Record** `HW_OK HT-9 <board>`, or `HW_FAIL HT-9 <board> <failed check ids>`.
+
+---
+
+## 🔌 Your bench: ESP32 + CAN + ODrive (Phase 5, after P5-T11)
+
+These come from [PLAN-phase-5.md](PLAN-phase-5.md#hardware-tests-owner-only).
+They can only run once the ODrive driver (P5-T11) is merged and the
+`esp32_odrive` env exists. Wiring: [boards/esp32-can-odrive.md](boards/esp32-can-odrive.md).
+
+| ID | Test | Needs |
+|---|---|---|
+| HT-10 | `esp32_odrive` flashed; the ODrive's own current, velocity and trajectory limits set with odrivetool no looser than the robot file; `robotic-simulator conformance --serial PORT` at level `protocol` passes; the ODrive's heartbeat seen | the bench, MCP2515 back end |
+| HT-11 | The same at level `motion`, motor **off the gearbox output** or the joint free to turn, E-stop in reach; STOP and unplugging USB put the axis in IDLE within `watchdog_ms` | HT-10 |
+| HT-12 | HT-10 with the TWAI back end and a TJA1050/MCP2562 transceiver | the transceiver |
+| HT-13 | In the app: enable, jog ±5°, step test with the default ODrive gains, then a `pos_gain` change while enabled; record and download the CSV | HT-11 |
+| HT-14 | System identification on the HT-13 recording: compare the fitted τ with the ODrive's configured bandwidth; note the numbers | HT-13 |
+| HT-15 | The `01_ODriveCAN` example from the Arduino IDE (library installed from `firmware/lib/RoboSimDevice`): HT-10 passes with it | HT-10 |
+
+Phase 6 adds HT-20 and HT-21 (the hardware setup's generated sketch on this
+bench), listed in [PLAN-phase-6.md](PLAN-phase-6.md).
 
 ---
 

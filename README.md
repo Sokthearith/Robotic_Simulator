@@ -47,7 +47,8 @@ flowchart LR
 ```
 
 > **Not a ROS 2 replacement.** It's a friendlier place to learn, prototype and
-> experiment, with URDF / ROS 2 interoperability planned.
+> experiment, with URDF import and export planned (Phase 6); a ROS 2 bridge
+> is a future idea.
 
 ## 🚦 Status
 
@@ -60,10 +61,14 @@ flowchart LR
 | Python backend (FastAPI) | ✅ REST + WebSocket `/ws` |
 | Serial discovery and device handshake | ✅ backend and WebSocket API, with a simulated device (Phase 2); connect wizard, STOP, fault banner and status bar in the app |
 | Motion on hardware: *Enable motors*, jog, speed cap, ghost robot | ✅ tested against a simulated device and the firmware's PC build |
-| ESP32 firmware + custom stepper PCB | 🟡 firmware library ✅; ESP32 builds on a placeholder board, bench tests wait for the PCB facts |
-| STM32 / RP2040 / Arduino | 📋 Phase 4 |
-| Telemetry graphs, PID tuning | 📋 Phase 5 |
-| CAD import, URDF, ROS 2 | 🔮 Phase 6 |
+| Firmware library (C++, PlatformIO) | ✅ on the PC: unit tests and the conformance tool pass |
+| Boards: ESP32 (USB and Wi-Fi), STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 🟡 build in CI with example or placeholder wiring; not flashed yet, bench tests pending |
+| Connect over Wi-Fi / TCP | ✅ backend and firmware (tested on the PC); the wizard's network option is in progress |
+| Device conformance tool (`robotic-simulator conformance`) | ✅ test your own board ([how](docs/CONFORMANCE.md)) |
+| The owner's bench: ESP32 → CAN → MKS ODrive Mini | 📋 Phase 5 ([wiring](docs/boards/esp32-can-odrive.md)) |
+| Telemetry graphs, PID tuning, step response, CSV, system identification | 📋 Phase 5 |
+| Robot editor (D-H, kinematic diagram), URDF import/export, GLB meshes | 📋 Phase 6 |
+| STEP import, ROS 2 bridge | 🔮 future |
 
 ✅ implemented · 🟡 partial · 📋 planned · 🔮 future. Details are in the [roadmap](docs/ROADMAP.md).
 

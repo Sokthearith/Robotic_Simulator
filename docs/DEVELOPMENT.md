@@ -3,9 +3,10 @@
 How to set up, build, test and contribute. For the *why*, see
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
-> Status: ✅ live since Phase 1.5 Step 1. 🟡 Firmware (PlatformIO): the
-> native unit tests work since Phase 3 P3-T1; the PC build and the ESP32
-> build arrive with P3-T4 and P3-T5.
+> Status: ✅ live since Phase 1.5 Step 1. Firmware (PlatformIO): ✅ the native
+> unit tests and the PC build (`native_device`, pty or TCP); 🟡 the board
+> builds (ESP32, STM32, RP2040, Arduino Mega) compile in CI and aren't
+> flashed. ✅ The device conformance tool (Phase 4).
 
 ## Prerequisites
 
@@ -116,6 +117,7 @@ hardware test) can wait for it:
 | Frontend unit tests | `npm --prefix frontend test` |
 | Browser self-test (Playwright) | `npm --prefix frontend run test:e2e` |
 | Firmware unit tests (on the PC) | `pio test -e native -d firmware` |
+| Device conformance checks (FakeDevice) | `robotic-simulator conformance --fake --level motion --allow-motion` ([CONFORMANCE.md](CONFORMANCE.md)) |
 
 The Playwright run starts the backend and Vite itself. The first time,
 install its browser: `cd frontend && npx playwright install chromium`.
@@ -186,10 +188,10 @@ environments:
 | `native_device`: the device as a PC program on a pseudo-terminal | `pio run -e native_device -d firmware` | ✅ |
 | `esp32_placeholder`: a generic ESP32 dev board, placeholder pins | `pio run -e esp32_placeholder -d firmware` | 🟡 compile only |
 | `avr_check`: the library + two simulated channels on the Arduino Mega's settings | `pio run -e avr_check -d firmware` | ✅ compile only |
-| `esp32_placeholder_wifi`: the ESP32 app over Wi-Fi (P4-T4; builds `src/esp32_placeholder/` with `ROBOSIM_WIFI=1` until then) | `pio run -e esp32_placeholder_wifi -d firmware` | 🚧 compile only |
-| `stm32_nucleo_f446re`: STM32 Nucleo-F446RE (P4-T5) | `pio run -e stm32_nucleo_f446re -d firmware` | 📋 declared, no `src/` yet |
-| `rp2040_pico`: Raspberry Pi Pico (P4-T6) | `pio run -e rp2040_pico -d firmware` | 📋 declared, no `src/` yet |
-| `arduino_mega2560`: Arduino Mega 2560 (P4-T7) | `pio run -e arduino_mega2560 -d firmware` | 📋 declared, no `src/` yet |
+| `esp32_placeholder_wifi`: the ESP32 app over Wi-Fi (`src/esp32_placeholder/` with `ROBOSIM_WIFI=1`, TCP port 5757; credentials from a git-ignored `wifi_secrets.h`, copy `wifi_secrets.example.h`) | `pio run -e esp32_placeholder_wifi -d firmware` | 🟡 compile only |
+| `stm32_nucleo_f446re`: STM32 Nucleo-F446RE, example wiring | `pio run -e stm32_nucleo_f446re -d firmware` | 🟡 compile only |
+| `rp2040_pico`: Raspberry Pi Pico, example wiring | `pio run -e rp2040_pico -d firmware` | 🟡 compile only |
+| `arduino_mega2560`: Arduino Mega 2560, example wiring, reduced settings | `pio run -e arduino_mega2560 -d firmware` | 🟡 compile only (RAM ≤ 75 %) |
 
 Each board env builds only its own folder, `firmware/src/<env>/`
 (`build_src_filter`); `pio test -e native` builds none of them. An env whose
@@ -213,13 +215,16 @@ firmware/.pio/build/native_device/program --pty
 ```
 
 The first line it prints is the port (e.g. `/dev/pts/7`); open it from the
-app's *Connect* dialog as you would FakeDevice's. It takes FakeDevice's
+app's *Connect* dialog as you would FakeDevice's. `--tcp [HOST:]PORT` instead
+of `--pty` makes it listen on TCP like a Wi-Fi board (e.g. `--tcp 5757`). It takes FakeDevice's
 options (`--channels N`, `--watchdog-ms MS`) and its stdin test hooks
 (`fault ENCODER 1`, `estop on`, `stall 0`, `status`, `help`). Ctrl-C stops it.
 
-**The device conformance suite** (`backend/tests/device_conformance.py`) is
-one set of scenarios run against both FakeDevice and `native_device`, so the
-two can't drift apart. Give it the binary:
+**The device conformance checks** (`backend/src/robotic_simulator/conformance/`,
+run with `robotic-simulator conformance`, [CONFORMANCE.md](CONFORMANCE.md))
+are one set of scenarios run against both FakeDevice and `native_device`, over
+a pseudo-terminal and TCP, so the two can't drift apart. The pytest wrappers
+need the binary:
 
 ```bash
 ROBOSIM_FIRMWARE_BIN=firmware/.pio/build/native_device/program .venv/bin/pytest backend -q -W error
@@ -245,9 +250,9 @@ application.
 ```bash
 pio run -e avr_check -d firmware             # the library on AVR: must stay ≤ 75 % RAM
 pio run -e esp32_placeholder_wifi -d firmware
-pio run -e stm32_nucleo_f446re -d firmware   # once src/stm32_nucleo_f446re/ exists
-pio run -e rp2040_pico -d firmware           # once src/rp2040_pico/ exists
-pio run -e arduino_mega2560 -d firmware      # once src/arduino_mega2560/ exists
+pio run -e stm32_nucleo_f446re -d firmware
+pio run -e rp2040_pico -d firmware
+pio run -e arduino_mega2560 -d firmware      # must stay ≤ 75 % RAM
 ```
 
 Each build ends with the RAM and flash it uses. CI

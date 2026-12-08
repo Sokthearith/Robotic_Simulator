@@ -8,7 +8,7 @@ _Last updated: 2026-12-08_
 flowchart LR
     P1["1 · Visualization<br/>🟡 v4 prototype"] --> P15["1.5 · Foundation<br/>✅ done"]
     P15 --> P2["2 · Local hardware comms<br/>✅ done"]
-    P2 --> P3["3 · ESP32 + custom PCB<br/>🟡 done in simulation"]
+    P2 --> P3["3 · ESP32 firmware<br/>🟡 done in simulation"]
     P3 --> P4["4 · Universal hardware<br/>🚧 in progress"]
     P4 --> P5["5 · Control & analysis<br/>+ ODrive CAN · 📋"]
     P4 --> P6["6 · Robot editor · URDF · GLB<br/>📋 (beside 5)"]
@@ -61,7 +61,7 @@ hardware work starts.
 | Firmware library (PlatformIO) + protocol v0 | ✅ `firmware/lib/RoboSimDevice`: protocol, channel (PID, trapezoid, limits, faults), device (P3-T1…T3), 82 native tests |
 | Firmware on the PC, same tests as FakeDevice | ✅ `native_device` on a pseudo-terminal passes the shared conformance suite (P3-T4) |
 | ESP32 port | 🟡 builds with 0 warnings on a **placeholder** board config (P3-T5); bench tests [HT-1…HT-6](HARDWARE_TESTS.md) wait for the PCB facts |
-| Custom closed-loop stepper PCB integration | 🟡 waiting for the PCB facts (`NEEDS_HUMAN`) |
+| The owner's hardware | Not a custom stepper PCB, as first guessed: it is **ESP32 → CAN → MKS ODrive Mini** (owner, 2026-12-08; [wiring](boards/esp32-can-odrive.md)). Its driver is Phase 5; the stepper path stays as a generic option |
 | Joint ↔ channel mapping, hardware profiles, `HardwareJoints` | ✅ (P3-T6, P3-T7) |
 | Motion in hardware mode: enable, speed cap, jog, zero; limits and collision refused | ✅ backend (P3-T8) |
 | *Enable motors*, speed, ghost robot, wizard step ④ (jog, flip, zero) | ✅ in the app, Playwright-tested against FakeDevice (P3-T9, P3-T10) |
@@ -70,13 +70,15 @@ hardware work starts.
 
 ## Phase 4: Universal hardware support · 🚧 in progress ([detailed plan](PLAN-phase-4.md))
 
+<!-- close: set ✅/🟡 after H3 (#70) and T9 (#71) merge -->
+
 | Item | Status |
 |---|---|
-| Wi-Fi / TCP transport ([ADR-0010](adr/0010-tcp-transport.md)) | 📋 |
-| Firmware ports: STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 📋 |
-| The app follows the device's capabilities (`NOT_SUPPORTED`, network connect) | 📋 |
-| Protocol conformance tool (`robotic-simulator conformance`) | 📋 |
-| Path collision check (Phase 3 follow-up) | 📋 |
+| Wi-Fi / TCP transport ([ADR-0010](adr/0010-tcp-transport.md)) | ✅ backend, FakeDevice and the firmware's PC build (P4-T1, P4-T4); 🟡 `esp32_placeholder_wifi` builds, bench test HT-7 pending |
+| Firmware ports: STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 🟡 build in CI with 0 library warnings and example wiring ([boards](boards/)); not flashed, HT-1…HT-9 pending (P4-T2, P4-T5…T7) |
+| The app follows the device's capabilities (`NOT_SUPPORTED`, network connect) | ✅ backend checks and a smaller FakeDevice (P4-T8); 🚧 the wizard's network connect and capability-driven controls (P4-T9, #71) |
+| Protocol conformance tool (`robotic-simulator conformance`) | ✅ levels `protocol` and `motion`, JSON report; passes against FakeDevice and `native_device` over pty and TCP (P4-T10, [CONFORMANCE.md](CONFORMANCE.md)) |
+| Path collision check (Phase 3 follow-up) | ✅ the straight joint-space path is checked (P4-T3) and moves are synchronized (P4-H1); 🚧 checking the predicted motion (P4-H3, #70) |
 
 Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no file.
 
