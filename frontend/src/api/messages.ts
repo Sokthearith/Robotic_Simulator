@@ -180,6 +180,8 @@ export type ErrorCode =
   | 'HW_FAULT'
   | 'HW_TIMEOUT'
   | 'HW_NOT_READY'
+  /** The device can't do it (its `CAPABILITIES`); nothing was sent to it. */
+  | 'NOT_SUPPORTED'
   /** Kept for compatibility: nothing answers it since Phase 4 (`tcp` works). */
   | 'NOT_AVAILABLE'
   | 'INTERNAL_ERROR';
@@ -423,12 +425,44 @@ export interface FkResult extends WsReplyBase {
   ee: Record<string, number[]>;
 }
 
+/** `COLLISION` on the way to a target (WEBSOCKET_API.md §6). */
+export interface CollisionDetails {
+  /** The parts that would touch; `"floor"` for the floor. */
+  pairs: [string, string][];
+  /** How far along the move the first contact is, 0 (start) to 1 (target). */
+  at: number;
+}
+
+/** Usually plain lines; some codes carry structure instead (WEBSOCKET_API.md §6). */
+export type ErrorDetails = string[] | CollisionDetails | Record<string, unknown>;
+
 export interface ErrorMessage extends WsReplyBase {
   type: 'error';
   code: ErrorCode;
   message: string;
   hint?: string;
-  details?: string[];
+  details?: ErrorDetails;
+}
+
+/**
+ * `details` as plain lines, whatever their shape: a list stays as it is;
+ * `{pairs, at}` reads `"upper_arm and floor"`, `"at 0.42"`; other keys read
+ * `"key: value"`.
+ */
+export function detailLines(details: ErrorDetails | undefined): string[] {
+  if (details === undefined) return [];
+  if (Array.isArray(details)) return [...details];
+  const lines: string[] = [];
+  for (const [key, value] of Object.entries(details)) {
+    if (key === 'pairs' && Array.isArray(value)) {
+      for (const pair of value) lines.push(Array.isArray(pair) ? pair.join(' and ') : String(pair));
+    } else if (key === 'at' && typeof value === 'number') {
+      lines.push(`at ${Number(value.toPrecision(4))}`);
+    } else {
+      lines.push(`${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
+    }
+  }
+  return lines;
 }
 
 // ---- Server -> client: hardware (WEBSOCKET_API.md §5) ---------------------

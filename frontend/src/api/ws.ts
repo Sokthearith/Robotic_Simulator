@@ -22,9 +22,11 @@
  */
 import {
   API_VERSION,
+  detailLines,
   isServerMessage,
   type ClientMessage,
   type ErrorCode,
+  type ErrorDetails,
   type ReplyMap,
   type RequestType,
   type ServerMessage,
@@ -57,7 +59,10 @@ export class WsRequestError extends Error {
     readonly code: ErrorCode | 'TIMEOUT' | 'DISCONNECTED' | 'CLOSED',
     message: string,
     readonly hint?: string,
+    /** The server's `details` as plain lines (`detailLines`). */
     readonly details?: string[],
+    /** The server's `details` as sent: a list, or structure (`{pairs, at}` for `COLLISION`). */
+    readonly detailData?: ErrorDetails,
   ) {
     super(message);
     this.name = 'WsRequestError';
@@ -234,7 +239,8 @@ export class WsClient {
       this.pending.delete(data.re);
       clearTimeout(entry.timer);
       if (data.type === 'error') {
-        entry.reject(new WsRequestError(data.code, data.message, data.hint, data.details));
+        const lines = data.details === undefined ? undefined : detailLines(data.details);
+        entry.reject(new WsRequestError(data.code, data.message, data.hint, lines, data.details));
         return; // the caller handles it
       }
       entry.resolve(data);

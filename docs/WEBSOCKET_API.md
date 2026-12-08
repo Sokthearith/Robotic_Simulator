@@ -9,6 +9,9 @@
 > against the limits and for collisions. The UI for them is 📋 P3-T9/T10.
 > ✅ Phase 4 (P4-T1): `hw.connect` over the network (`tcp`,
 > [ADR-0010](adr/0010-tcp-transport.md)); the wizard's network step is 📋 P4-T9.
+> ✅ Phase 4 (P4-T8): requests the device can't do are refused with
+> `NOT_SUPPORTED` ([what the device can do](#what-the-device-can-do)); the UI
+> that follows the capabilities is 📋 P4-T9.
 > The app uses only these. The v4 REST endpoints (`GET /api/config`,
 > `POST /api/ik`, `POST /api/fk`) were removed in the Phase 1.5 final
 > integration; `POST /api/report` stays for the browser self-test. Types:
@@ -56,7 +59,12 @@ wrong types, NaN and infinity are refused with a `BAD_MESSAGE` error whose
   "details": ["articulated", "scara", "two_link_arm"] }
 ```
 
-`hint` and `details` are optional.
+`hint` and `details` are optional. `details` is usually a list of short
+lines, like above. A few errors send structure instead, so the UI can use the
+values without reading text: `COLLISION` on the way to a target sends
+`{"pairs": [["upper_arm", "floor"]], "at": 0.42}` (§6). A client that only
+shows `details` can turn either shape into lines (`detailLines` in
+`messages.ts`).
 
 ## 2. Session
 
@@ -201,14 +209,14 @@ sequenceDiagram
 | `hw.ports.list` | `{}` | `hw.ports` |
 | `hw.connect` | `{transport: "serial" \| "tcp" \| "fake", port?, baud?, host?, channels?}` | `hw.device`. `serial` needs `port`, a string (`baud` default 921600). `tcp` is a device on the network (a Wi-Fi board, [ADR-0010](adr/0010-tcp-transport.md)): `host` is required, a name or an IPv4 or IPv6 address (`robot.local`, `192.168.1.40`, `fe80::1`; at most 253 characters, no `http://`, port or path), and `port` is a number 1–65535 (default **5757**). The backend connects out (it still listens on `127.0.0.1` only); it gives up after 2 s (`HW_TIMEOUT`), and a refused port or unknown name is `HW_NOT_CONNECTED` with the reason. A device that already has a client answers `# busy`: `HW_BUSY`, "another computer is connected to this device". `fake` is an in-process simulated device with `channels` 1–7 (default 2). The connecting session controls the device. `hw.ports.list` lists serial ports only: a network device's address is typed in |
 | `hw.disconnect` | `{device}` | `hw.device` with `status: "disconnected"`. The device gets `STOP` (`disable`) first. Controller only |
-| `hw.map` | `{joint, device, channel, gear_ratio?, direction?, zero_offset?}` | `hw.mapping`. Stored in this session, no motion. Checked against the robot's moving joints and the device's channels; a channel maps to one joint. Without `device` and `channel` the joint is unmapped. Defaults: `gear_ratio` 1, `direction` 1, `zero_offset` 0 (rad or m): `actuator = (joint + zero_offset) × direction × gear_ratio`. A new robot or the device going away drops the affected entries (a new `hw.mapping` follows). Refused with `HW_NOT_READY` while the motors are enabled (`hw.disable` first); a change while disabled goes back to simulated joints until the next `hw.enable` |
+| `hw.map` | `{joint, device, channel, gear_ratio?, direction?, zero_offset?}` | `hw.mapping`. Stored in this session, no motion. Checked against the robot's moving joints and the device's channels; a channel maps to one joint. The channel must list `position` in its `control` and `pos` in its `telemetry`, and the hardware profile in use (if any) must name a motor and encoder type it lists, else `NOT_SUPPORTED` ([below](#what-the-device-can-do)). Without `device` and `channel` the joint is unmapped. Defaults: `gear_ratio` 1, `direction` 1, `zero_offset` 0 (rad or m): `actuator = (joint + zero_offset) × direction × gear_ratio`. A new robot or the device going away drops the affected entries (a new `hw.mapping` follows). Refused with `HW_NOT_READY` while the motors are enabled (`hw.disable` first); a change while disabled goes back to simulated joints until the next `hw.enable` |
 | `hw.stop` | `{device?}` | `hw.stopped {devices}`. **Safe stop**, every device by default. Accepted from **every** session, controller or not, and handled the moment it arrives, ahead of anything queued ([SAFETY.md](SAFETY.md) rule 10). `HW_TIMEOUT` names a device that didn't acknowledge |
 | `hw.clear_fault` | `{device, channel?}` | `hw.device` with the faults still latched. Controller only. Motion then needs a new `hw.enable` ([SAFETY.md](SAFETY.md) rule 4) |
 | `hw.enable` | `{}` | `hw.motion {enabled: true, speed: 0.25}`. Checks, in order: hardware mode, a robot, **every moving joint mapped** (`HW_NOT_READY`, `details`: the unmapped joints), every mapped device connected and controlled by this session (`HW_NOT_CONNECTED`, `HW_BUSY`), **no fault latched** on a mapped channel or device-wide (`HW_FAULT`, `details`: `"dev1 channel 1: ENCODER"`), a position in the telemetry of every mapped channel (waits up to 0.5 s, else `HW_NOT_READY`), that position inside the joint limits (`HW_NOT_READY`). Then `CONFIGURE_JOINT` per mapped channel (limits from the robot file: `lower`, `upper`, `velocity` and `acceleration` are all needed, else `HW_NOT_READY` naming them) and `ENABLE`. A mapped channel the device reports still enabled (holding after a `STOP`, or after a fault on another channel) gets `DISABLE` first, because `CONFIGURE_JOINT` needs it off. The command starts at the measured pose and the **speed cap at 25 %** (rule 9), after every enable. Already enabled: the same reply, nothing sent |
 | `hw.disable` | `{}` | `hw.motion {enabled: false}`. `DISABLE` to every mapped channel (`STOP disable` if that fails). The joint source stays `"hardware"`, so `state` keeps the measured pose. Without motors enabled: the same reply, nothing sent |
 | `hw.speed` | `{fraction}` | `hw.motion {enabled, speed}`. The speed cap, 0.05–1 of each joint's `limits.velocity` (outside: `BAD_MESSAGE`). Enabled only (`HW_NOT_READY`); every `hw.enable` resets it to 0.25 |
 | `hw.jog` | `{joint, delta}` | `state` with `re`. Moves one joint by `delta` (rad or m) from its last command, the others hold: at most **5° (0.0873 rad)** for revolute joints, **5 mm (0.005 m)** for prismatic ones; more is `BAD_MESSAGE`. Hardware mode and motors enabled (`HW_NOT_READY`), then checked like any move (below). For the connect wizard's test step |
-| `hw.set_zero` | `{joint, value?}` | `hw.zeroed {joint, device, channel, value, actuator}`. The joint's channel gets `SET_ZERO` with the actuator position of joint position `value` (rad or m, default 0) through the mapping: the joint reads `value` from now on. Only with the **motors disabled** (`HW_NOT_READY`, rule 8); the joint must be mapped (`HW_NOT_READY`), `value` inside its limits (`OUT_OF_LIMITS`), the device controlled by this session (`HW_BUSY`) |
+| `hw.set_zero` | `{joint, value?}` | `hw.zeroed {joint, device, channel, value, actuator}`. The joint's channel gets `SET_ZERO` with the actuator position of joint position `value` (rad or m, default 0) through the mapping: the joint reads `value` from now on. Only with the **motors disabled** (`HW_NOT_READY`, rule 8); the joint must be mapped (`HW_NOT_READY`), the device must list `set_zero` in its `features` (`NOT_SUPPORTED`; the hint suggests `zero_offset` in `hw.map` instead), `value` inside its limits (`OUT_OF_LIMITS`), the device controlled by this session (`HW_BUSY`) |
 
 **Server messages**
 
@@ -247,8 +255,9 @@ refused one sends **nothing** to the device:
    simulation, nothing is clamped.
 2. **Collisions:** the interference check at the target (rule 7); a target
    that collides with the robot itself or the floor is refused with
-   `COLLISION` (`details`: the pairs, `"upper_arm and floor"`). The path to
-   the target isn't checked yet.
+   `COLLISION` (`details`: the pairs, `"upper_arm and floor"`). So is a move
+   that would collide on the way there, along the straight joint-space path
+   from the last command (`details`: `{pairs, at}`, §6).
 3. **Speed:** every joint's `SET_POSITION` carries `vel_max` = `speed` ×
    its `limits.velocity` (through the gear ratio). The device enforces the
    acceleration and limits sent in `CONFIGURE_JOINT` (rule 2).
@@ -269,6 +278,50 @@ to every device the session still controls, then simulated joints at the last
 measured pose (`hw.motion {enabled: false}` if it was enabled). **Closing the
 socket**: the manager sends `STOP` (`disable`) (rule 5).
 
+### What the device can do
+
+Every board tells the backend what it can do when it connects: its
+`CAPABILITIES` ([DEVICE_PROTOCOL.md §4](DEVICE_PROTOCOL.md#4-capabilities-example)),
+which `hw.device` passes on as `capabilities`. A small board may have no
+`set_zero`, a channel that only takes speeds, or one encoder type. The
+backend checks a request against them **before it sends anything**. When the
+board can't do it, the answer is `NOT_SUPPORTED`, with what is missing in
+plain words and a `hint` with what to do instead:
+
+| Request | Refused when | `details` |
+|---|---|---|
+| `hw.set_zero` | The device's `features` has no `set_zero` | the device's features |
+| `hw.map` | The channel's `control` has no `position` (joints are moved by position) | the channel's control modes |
+| `hw.map` | The channel's `telemetry` has no `pos` (the backend must see where the joint is) | the channel's telemetry fields |
+| `hw.map`, using a hardware profile | The profile names a `motor` or `encoder` `type` the channel doesn't list | one line per problem: the channel, the type asked for, the types it supports |
+
+```json
+{ "v": 1, "type": "error", "re": "c-23", "code": "NOT_SUPPORTED",
+  "message": "device 'dev1' can't set a zero: set_zero isn't in its features (pid_tuning)",
+  "hint": "Give the joint's zero in the mapping instead (hw.map zero_offset)",
+  "details": ["pid_tuning"] }
+```
+
+Good to know:
+
+- **Motion and `hw.jog`** can't reach a channel without position control:
+  they need every joint mapped, and `hw.map` refuses such a channel.
+- **Telemetry speed.** The backend asks every device for telemetry at 50 Hz,
+  or at the device's `max_telemetry_hz` if that is lower. It never asks for
+  more, and no request lets a client pick the rate.
+- **Hardware profiles** ([HARDWARE_ABSTRACTION.md §5](HARDWARE_ABSTRACTION.md#5-hardware-profile-separate-from-the-robot-file))
+  are given to the session in the backend (`SessionHardware.use_profile`);
+  no WebSocket message loads one yet. A profile is checked against every
+  connected device when it is given (refused as a whole, `NOT_SUPPORTED`),
+  then at each `hw.map` and `hw.enable`. A profile that names no `type`
+  keeps the board's own settings and passes. The robot file's `hardware:`
+  defaults name no types, so they always pass.
+- A board that is asked anyway (another client, an older backend) refuses
+  with `NACK CONFIG`, which reaches the UI as `HW_FAULT`. FakeDevice does the
+  same, and can describe a smaller board for tests (`features`, per channel
+  `motor`, `encoder`, `control`, `telemetry`, and `max_telemetry_hz`; see
+  `hardware/devices/fake.py`).
+
 ## 6. Error codes
 
 | Code | When |
@@ -280,11 +333,12 @@ socket**: the manager sends `STOP` (`disable`) (rule 5).
 | `IK_UNAVAILABLE` | The robot's IK solver can't be used (unknown solver, or the robot doesn't fit it) |
 | — | An unreachable IK target is not an error: `ik.result` has `ok: false` and the closest pose |
 | `OUT_OF_LIMITS` | Hardware mode: a target outside the joint limits; nothing was sent (`details`: each joint). Simulation clamps instead. Also `hw.set_zero` with a `value` outside the limits |
-| `COLLISION` | Hardware mode: the robot would collide at the target (itself or the floor); nothing was sent (`details`: the pairs) |
+| `COLLISION` | Hardware mode: the robot would collide (itself or the floor); nothing was sent. **At the target**, `details` lists the pairs: `["upper_arm and floor"]`. **On the way there**, `details` is `{pairs, at}`: `{"pairs": [["upper_arm", "floor"]], "at": 0.42}`, the parts that would touch and how far along the move the first contact is (0 = the last command, 1 = the target). Until the session sends the structure (a P4-H1 change), a path collision still sends a list ending in `"at 0.42"` |
 | `HW_NOT_CONNECTED` / `HW_BUSY` | No device (or the port can't be opened, a network device refused the connection or its name is unknown, or another protocol version), or another session controls it (or the port or address is already connected, or a network device has another computer connected: "another computer is connected to this device") |
 | `HW_FAULT` | A fault is latched (`hw.enable`: clear it first), or the device refused a request |
 | `HW_TIMEOUT` | The device didn't acknowledge in time, or a network device didn't accept the connection within 2 s |
 | `HW_NOT_READY` | Hardware motion isn't possible yet: not in hardware mode, motors not enabled (motion, `hw.jog`, `hw.speed`), unmapped joints, no position telemetry, the robot file lacks limits, a position outside the limits, a mapping change or `hw.set_zero` while enabled |
+| `NOT_SUPPORTED` | The device can't do it, by its `CAPABILITIES`; nothing was sent. `hw.set_zero` without `set_zero` in `features`; `hw.map` to a channel without `position` control or `pos` telemetry, or with a profile's motor or encoder type the channel doesn't list ([§5, What the device can do](#what-the-device-can-do)) |
 | `NOT_AVAILABLE` | Not in this phase yet. Nothing answers it since Phase 4 (`tcp` works); the code stays for compatibility |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
