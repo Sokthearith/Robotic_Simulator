@@ -1,0 +1,20 @@
+DCLabRobot 0.2.0 - Arduino library for DC_LAB Robotic Studio (ESP32 / ESP32-S3 / ESP32-C3)
+
+Install (choose one):
+  A) Arduino IDE > Sketch > Include Library > Add .ZIP Library...  -> pick DCLabRobot-0.2.0.zip
+     (if an older DCLabRobot is installed, delete Documents\Arduino\libraries\DCLabRobot first)
+  B) Copy the DCLabRobot folder into  Documents\Arduino\libraries  (replace the old one), restart the IDE
+
+Also needed (Arduino IDE > Library Manager):
+  - ArduinoJson 7          (search "ArduinoJson")
+  - autowp-mcp2515         (search "mcp2515", by autowp)
+
+Board: Tools > Board > esp32 > ESP32 Dev Module (FireBeetle 2 ESP32-E works with it too),
+       or ESP32S3 / ESP32C3 Dev Module.
+
+Examples: File > Examples > DCLabRobot
+  01_WebConfigured          - 2 lines, configure everything on the website
+  02_Encoders               - quadrature + AS5047 encoders
+  03_TwoODriveCAN           - built-in CAN + transceiver, 2x MKS ODrive Mini (CAN IDs 0, 1)
+  04_ODrivePlusJointEncoder - ODrive motor + AS5600 on the joint output
+  05_MCP2515_ODrive         - MCP2515 SPI CAN module (CS 5, SPI 18/19/23, 250 kbit/s, 8 MHz) + ODrive node 2
