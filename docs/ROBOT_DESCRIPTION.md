@@ -16,9 +16,9 @@
 >
 >
 > **Phase 6** ([PLAN-phase-6.md](PLAN-phase-6.md)): ✅ joints described by a
-> D-H row (§4a, P6-T2), 🟡 GLB mesh visuals (§3: ✅ loaded since P6-T2, 📋
-> drawn from P6-T5), 📋 robots made in the robot editor (§13, P6-T6) and 📋
-> URDF import and export (§12, P6-T3 and P6-T4).
+> D-H row (§4a, P6-T2), ✅ GLB mesh visuals (§3: loaded since P6-T2, drawn
+> since P6-T5), ✅ robots made in the [robot editor](ROBOT_EDITOR.md) (§13,
+> P6-T6 and P6-T7) and ✅ URDF import and export (§12, P6-T3 and P6-T4).
 >
 > **Examples:** [`robots/two_link_arm.yaml`](../robots/two_link_arm.yaml) (start
 > here), [`robots/scara.yaml`](../robots/scara.yaml),
@@ -84,9 +84,9 @@ home:        { <joint_name>: <value> }  # optional; default 0 (or nearest in-lim
 | `cylinder` | `radius`, `length` (or `radius_top`, `radius_bottom`); optional `radius_inner`, `segments` | Axis along local **Z**, centred on its origin (unlike Three.js, which uses Y; the viewer converts). `radius_top` is at +Z. `radius_inner` makes a hollow tube. `segments` is a viewer hint only (e.g. 6 for a hex bolt) |
 | `sphere` | `radius` | |
 | `hull` | `r1`, `r2`, `length`, `thickness`; optional `holes: [{center: [x, y], radius}]` | 2D convex hull of a circle r1 at the origin and a circle r2 at +X·length, extruded along Z (centred). The rounded link-plate shape from v4. Holes go straight through |
-| `mesh` | `uri: meshes/x.glb`; optional `scale: [x, y, z]` (default 1) | 🟡 Phase 6: ✅ loaded (P6-T2), 📋 drawn from P6-T5 ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)). Visual only. See below |
+| `mesh` | `uri: meshes/x.glb`; optional `scale: [x, y, z]` (default 1) | ✅ Phase 6: loaded (P6-T2) and drawn (P6-T5) ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)). Visual only. See below |
 
-**Meshes (🟡 Phase 6).** A `mesh` is a binary glTF file (`.glb`, the only
+**Meshes (✅ Phase 6).** A `mesh` is a binary glTF file (`.glb`, the only
 format; convert STL or DAE with e.g. Blender first). Its `uri` is relative to
 the robot file and starts with `meshes/`, the folder next to it: no `..`, no
 absolute path, no URL. `scale` is one factor or one per axis (a file in
@@ -437,11 +437,11 @@ unconnected links), limits, home values and more.
 
 Beginner-friendly errors are a requirement, not a nice-to-have.
 
-## 12. Compatibility with URDF (📋 Phase 6)
+## 12. Compatibility with URDF (✅ Phase 6)
 
 URDF is the robot format of ROS. Phase 6 imports and exports **a subset** of it
-([ADR-0018](adr/0018-glb-meshes-and-urdf.md)): 📋 import (P6-T3), 📋 export
-(P6-T4), both in the robot editor (`POST /api/editor/urdf/import`,
+([ADR-0018](adr/0018-glb-meshes-and-urdf.md)): ✅ import (P6-T3), ✅ export
+(P6-T4), both in the [robot editor](ROBOT_EDITOR.md) (`POST /api/editor/urdf/import`,
 `GET /api/editor/robots/{name}.urdf`). The robot file stays the source of
 truth; a round trip keeps FK exactly.
 
@@ -460,12 +460,15 @@ truth; a round trip keeps FK exactly.
 | — | `<transmission>`, `<gazebo>`, `<ros2_control>`, xacro | skipped, with a warning each | — |
 
 Import parses with the standard XML parser and refuses `<!ENTITY>`: a URDF
-can't make the backend read a file or the network. Unit strings are resolved
+can't make the backend read a file or the network. It also refuses, before
+any work, a text over 5 million characters or more than 2,000 links or
+joints. Unit strings are resolved
 on export (URDF is in metres and radians).
 
-## 13. Robots made in the robot editor (📋 Phase 6)
+## 13. Robots made in the robot editor (✅ Phase 6)
 
-The robot editor (`/editor.html`, 📋 P6-T7,
+The robot editor (`/editor.html`, ✅ P6-T6 and P6-T7, walk-through in
+[ROBOT_EDITOR.md](ROBOT_EDITOR.md),
 [ADR-0016](adr/0016-robot-editor-ui.md)) saves robot files in the **user data
 folder** ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)), not in the
 repository:

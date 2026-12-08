@@ -2,8 +2,9 @@
 
 > **Status:** ✅ Phase 4 (P4-T10). The tool and every check pass against
 > FakeDevice and the firmware's PC build (`native_device`), over a
-> pseudo-terminal and over TCP, in CI. 📋 Runs on real boards are the owner's
-> bench tests HT-8 and HT-9 ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+> pseudo-terminal and over TCP, in CI. Since Phase 6 it runs in either
+> encoding, v0 or `bin1` (`--encoding`). 📋 Runs on real boards are the owner's
+> bench tests HT-8, HT-9 and, for `bin1`, HT-22 ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
 
 You wrote firmware for a new board, or ported the RoboSimDevice library to one.
 Before the app drives it, check that it speaks the device protocol
@@ -52,6 +53,20 @@ its time. A failure says why and which line of the check failed:
 
 `robotic-simulator conformance --list` lists every check with what it tests, in
 plain words. Run one check again with `--check watchdog.silence`.
+
+**Binary protocol v1.** By default every check runs in v0's JSON lines
+(`--encoding json0`). If your firmware speaks `bin1`
+([DEVICE_PROTOCOL.md §8](DEVICE_PROTOCOL.md#8-binary-protocol-v1-bin1-and-the-bandwidth)),
+run the checks again in it:
+
+```bash
+robotic-simulator conformance --serial /dev/ttyACM0 --encoding bin1
+```
+
+Each link still starts in v0, then switches with `SET_ENCODING bin1`. The
+device must accept it on every link: a device that doesn't offer `bin1`, or
+refuses it, stops the run with a plain error before the first check. The
+report's `target` gains `"encoding": "bin1"`.
 
 **4. Keep a report.** `--json report.json` writes everything (the device's
 identity and capabilities, each check's result and time) in the format of

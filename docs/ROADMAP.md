@@ -10,9 +10,9 @@ flowchart LR
     P15 --> P2["2 · Local hardware comms<br/>✅ done"]
     P2 --> P3["3 · ESP32 firmware<br/>🟡 done in simulation"]
     P3 --> P4["4 · Universal hardware<br/>🟡 done in simulation"]
-    P4 --> P5["5 · Control & analysis<br/>+ ODrive CAN · 📋"]
-    P4 --> P6["6 · Robot editor · URDF · GLB<br/>📋 (beside 5)"]
-    style P4 fill:#4F46E5,color:#fff
+    P4 --> P5["5 · Control & analysis<br/>+ ODrive CAN · 🟡 done in simulation"]
+    P4 --> P6["6 · Robot editor · URDF · GLB<br/>🟡 done in simulation"]
+    style P6 fill:#4F46E5,color:#fff
 ```
 
 ---
@@ -91,17 +91,20 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 | FakeDevice with simulated motor dynamics and PID | ✅ P5-T4 (+ P5-H1) |
 | ODrive (MKS ODrive Mini) over CAN from the ESP32, TWAI and MCP2515, with a simulated ODrive ([ADR-0014](adr/0014-odrive-can-channel.md)) | 🟡 `ODriveChannel`, both CAN back ends, `esp32_odrive` and `native_device --odrive` (P5-T10, P5-T11): native tests and the conformance suite pass against the simulated ODrive; not flashed yet, bench tests HT-10…HT-12 pending |
 | A simple Arduino API on top of the library ([ADR-0015](adr/0015-simple-arduino-api.md)) | 🟡 `RoboSim.h`, three examples and [ARDUINO_API.md](ARDUINO_API.md) (P5-T12); on the PC the `01_ODriveCAN` sketch passes the conformance suite at both levels; the ESP32 builds are not flashed yet |
+| *Enable motors* requires homing ([SAFETY.md](SAFETY.md) rule 8, `HW_NOT_HOMED`; owner decision, 2026-12-08) | ✅ #104 |
 | Binary protocol v1 | ➡️ moved to Phase 6: P5-T9 measured v0 at 73 % of a 921,600 baud link for 500 Hz × 2 channels × 3 fields (rule: ≤ 50 %) |
 
-## Phase 6: Robot editor, URDF and meshes · 📋 planned ([detailed plan](PLAN-phase-6.md))
+## Phase 6: Robot editor, URDF and meshes · 🟡 done in simulation, bench tests pending ([detailed plan](PLAN-phase-6.md))
 
 | Item | Status |
 |---|---|
-| Robot editor page with D-H parameters and a kinematic diagram ([ADR-0016](adr/0016-robot-editor-ui.md), [ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md)) | 📋 |
-| GLB meshes; URDF import and export ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)) | 📋 |
-| Per-joint hardware setup from capabilities and a catalog; sketch generation ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) | 📋 |
-| More robots | 📋 |
-| Binary protocol v1 (`bin1`): COBS frames, fixed structs for the fast messages, v0 fallback ([ADR-0020](adr/0020-binary-protocol-v1.md)) | 📋 |
+| D-H parameters and GLB meshes in the robot file ([ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md)) | ✅ P6-T1, P6-T2 (+ P6-H1) |
+| Robot editor page (`/editor.html`): joint table, 3D preview, Save / Save as, unsaved-changes guard ([ADR-0016](adr/0016-robot-editor-ui.md), [ROBOT_EDITOR.md](ROBOT_EDITOR.md)) | ✅ the backend (P6-T6) and the page (P6-T7) |
+| Kinematic diagram: side, front and top views with standard symbols | ✅ P6-T8 |
+| GLB meshes; URDF import and export ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)) | ✅ meshes (P6-T5), import (P6-T3, + P6-H1), export (P6-T4), in the editor (P6-T7) |
+| Per-joint hardware setup from capabilities and a catalog; sketch generation ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md), [HARDWARE_SETUP.md](HARDWARE_SETUP.md)) | ✅ catalog, pin checks and sketch (P6-T9), the Hardware tab (P6-T10); 🟡 the sketch on a real board: HT-20 |
+| More robots: `dh_6dof`, `cartesian_gantry`, `dclab_arm` | ✅ P6-T11; 🟡 `dclab_arm` on the real arm: HT-21 |
+| Binary protocol v1 (`bin1`): COBS frames, fixed structs for the fast messages, v0 fallback ([ADR-0020](adr/0020-binary-protocol-v1.md)) | 🟡 host side (P6-T12) and firmware (P6-T13), tested on the PC: 22.2 % of a 921,600 baud link for 2 channels × 3 fields at 500 Hz (v0: 73 %); not flashed yet, bench test HT-22 pending |
 
 ## Future · 🔮
 

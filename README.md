@@ -47,8 +47,7 @@ flowchart LR
 ```
 
 > **Not a ROS 2 replacement.** It's a friendlier place to learn, prototype and
-> experiment, with URDF import and export planned (Phase 6); a ROS 2 bridge
-> is a future idea.
+> experiment, with URDF import and export; a ROS 2 bridge is a future idea.
 
 ## 🚦 Status
 
@@ -67,7 +66,11 @@ flowchart LR
 | Device conformance tool (`robotic-simulator conformance`) | ✅ test your own board ([how](docs/CONFORMANCE.md)) |
 | ESP32 → CAN → MKS ODrive Mini, and a simple Arduino API | 🟡 tested against a simulated ODrive; bench tests pending ([wiring](docs/boards/esp32-can-odrive.md), [Arduino API](docs/ARDUINO_API.md)) |
 | Telemetry graphs, PID tuning, step response, CSV, system identification | ✅ in Advanced mode, on the simulated device; 🟡 real boards pending |
-| Robot editor (D-H, kinematic diagram), URDF import/export, GLB meshes | 📋 Phase 6 |
+| Robot editor (`/editor.html`): D-H table, 3D preview, kinematic diagram | ✅ build or change a robot in the browser ([how](docs/ROBOT_EDITOR.md)) |
+| URDF import and export, GLB meshes | ✅ in the editor and the robot file |
+| Hardware setup per joint: board, CAN, pins, encoder, gear ratio; sketch generator | ✅ in the editor's Hardware tab ([how](docs/HARDWARE_SETUP.md)); 🟡 a generated sketch on a real board (HT-20) pending |
+| More robots: D-H 6-DOF, Cartesian gantry, `dclab_arm` (like the owner's bench) | ✅ in `robots/` |
+| Binary device protocol (`bin1`), about 3× less bandwidth than v0 | ✅ backend and firmware, tested on the PC; 🟡 bench test (HT-22) pending |
 | STEP import, ROS 2 bridge | 🔮 future |
 
 ✅ implemented · 🟡 partial · 📋 planned · 🔮 future. Details are in the [roadmap](docs/ROADMAP.md).

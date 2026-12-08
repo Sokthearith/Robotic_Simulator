@@ -478,9 +478,9 @@ HT-12 cover that path on real hardware.
   flashing: E-stop pin, `kCurrentLimitA`, `kGainsMatchDrive`, starting gains,
   following-error limit; in the profile: the USB id, `direction`,
   `zero_offset`. See [the board page](boards/esp32-can-odrive.md).
-- **Open question (SAFETY.md rule 8):** the backend doesn't refuse *Enable
-  motors* while a joint isn't homed (found in the P5-T11 review). Should it?
-  That is a safety-rule change, so it waits for the owner.
+- **Decided: Enable requires homing (#104).** The owner decided on
+  2026-12-08: *Enable motors* is refused with `HW_NOT_HOMED` while a joint
+  isn't homed ([SAFETY.md](SAFETY.md) rule 8).
 
 **Follow-ups** (not in Phase 5): the conformance `at_rest` timeout message can
 name a stale drift when the earlier cause was velocity (cosmetic); a CAN bus

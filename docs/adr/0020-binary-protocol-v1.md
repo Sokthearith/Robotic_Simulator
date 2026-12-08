@@ -100,6 +100,36 @@ Each estimate is for one `TELEMETRY` frame with 2 channels × 3 fields,
 Target: **500 Hz × 2 channels × `pos`, `vel`, `err` in ≤ 25 % of a 921,600
 baud link** (the estimate is 21.7 %), measured by the same tool as v0.
 
+## Amendments 2026-12-08
+
+Decided by the coordinator (by the owner's delegation) while P6-T12 (PR #107)
+and P6-T13 (PR #108) were built. They replace the Decision's text where they
+differ. [DEVICE_PROTOCOL.md](../DEVICE_PROTOCOL.md) §8 has the full layouts.
+
+- **A1. Setpoints are float64, telemetry float32.** `SET_POSITION` and
+  `SET_VELOCITY` carry float64, so the device checks exactly the value the
+  host sent against its limits (a float32 rounds `6.0000001` to `6.0`).
+  Telemetry values stay float32.
+- **A2. `TELEMETRY` carries its row length.** A `n u8` byte after `t_us`
+  says how many values each row has, so a frame decodes on its own, even
+  with a `SET_TELEMETRY` in flight. A 2 × 3 frame is **41 bytes**, not 40:
+  22.2 % of 921,600 baud at 500 Hz (measured; the target stays ≤ 25 %).
+- **A3. No separate `ESTOP` message.** The E-stop is reported by
+  `FAULT ESTOP` (a JSON frame), as in v0. The fast messages are
+  `TELEMETRY`, `SET_POSITION`, `SET_VELOCITY`, `HEARTBEAT`, `ACK` and `STOP`.
+- **A4. Two more drop reasons:** `version` (`ver` isn't 1; answered with
+  `NACK UNSUPPORTED_VERSION`) and `invalid` (right type, wrong fields;
+  answered with `NACK INVALID`), next to `cobs`, `crc`, `length` and
+  `unknown_type`.
+- **A5. Connect order.** The backend sends `HELLO`, `GET_CAPABILITIES`,
+  `STOP` (`disable`), `GET_STATUS`, `SET_TELEMETRY`, then `SET_ENCODING`.
+  The `STOP` goes first, in v0 ([SAFETY.md](../SAFETY.md) rules 1 and 5),
+  so it never waits behind a `SET_ENCODING` that may time out.
+- **A6. A lost `SET_ENCODING` ACK.** With no answer, the device may have
+  switched and lost its `ACK`. The host stays silent until the device's
+  watchdog has returned it to v0 (1.5 × `watchdog_ms`), then says `HELLO`
+  again in v0: a new session.
+
 ## Consequences
 - The owner's ESP32 + ODrive bench can stream 2 joints at 500 Hz with room
   to spare; 7 channels × 5 fields (156 bytes a frame) fits at about 295 Hz in 50 %
