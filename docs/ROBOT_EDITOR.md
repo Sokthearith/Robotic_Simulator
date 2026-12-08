@@ -1,8 +1,8 @@
 # 🛠️ The robot editor: build a robot in the browser
 
 > **Status:** 🟡 Phase 6. The **Robot** tab (joint table, 3D preview, Save,
-> Save as, Import URDF, Export URDF) is ✅ (P6-T7). The **Diagram** tab (the
-> kinematic diagram) is P6-T8, and the **Hardware** tab (per-joint hardware
+> Save as, Import URDF, Export URDF) is ✅ (P6-T7) and the **Diagram** tab (the
+> kinematic diagram) is ✅ (P6-T8); the **Hardware** tab (per-joint hardware
 > setup) is 📋 P6-T10.
 > Design: [ADR-0016](adr/0016-robot-editor-ui.md) (its own page, no framework),
 > [ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md) (D-H rows),
@@ -138,7 +138,7 @@ that row, add a joint after it or remove the last one.
 | Page shell, tabs, shared state | `frontend/editor.html`, `src/editor/main.ts`, `src/editor/selection.ts` | P6-T1 |
 | Joint table, files, guard | `src/editor/table/` | `draft.ts` (pure edits on the draft), `units.ts`, `session.ts` (unsaved changes), `files.ts`, `dialogs.ts`, `index.ts` (the view) |
 | 3D preview | `src/editor/preview/` | `sync.ts` (one preview request at a time, newest wins), `skeleton.ts` (what to draw, pure), `draw.ts` (three.js), `index.ts`; reuses `viewer/scene.ts` |
-| Kinematic diagram | `src/editor/diagram/` | P6-T8; draws `state.preview` |
+| Kinematic diagram | `src/editor/diagram/` | P6-T8; draws `state.preview` (mounted with `fetchPreview: false`) |
 | Styles | `src/editor/editor.css` | theme tokens only |
 | Backend | `api/editor/robots.py`, `api/editor/urdf.py`, `model/catalog.py` | P6-T6 |
 

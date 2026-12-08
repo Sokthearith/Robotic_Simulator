@@ -44,7 +44,8 @@ test('the robot editor opens with three empty tabs, usable by keyboard, axe clea
   await tab(page, 'Diagram').click();
   await expect(page.locator('#panel-diagram')).toBeVisible();
   await expect(page.locator('#panel-robot')).toBeHidden();
-  await expect(page.locator('#editor-diagram')).toContainText('Coming soon (P6-T8)');
+  // The diagram (P6-T8) draws the draft the table opened at start-up.
+  await expect(page.locator('#editor-diagram svg[data-view]')).toHaveCount(3);
   await expect(page).toHaveURL(/#diagram$/);
   await tab(page, 'Diagram').press('ArrowRight');
   await expect(tab(page, 'Hardware')).toBeFocused();

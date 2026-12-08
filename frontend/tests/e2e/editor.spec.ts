@@ -35,21 +35,35 @@ const rows = (page: Page) => page.locator('#editor-table tbody tr');
 
 /**
  * Type `value` into a cell from inside the page and time how long until the 3D
- * preview has drawn joint `joint` at x = `x` (ms).
+ * preview and the kinematic diagram (P6-T8, its frames table) both show joint
+ * `joint` at x = `x` (ms each).
  */
-async function timeEdit(page: Page, row: number, field: string, value: string, joint: number, x: number): Promise<number> {
+async function timeEdit(
+  page: Page,
+  row: number,
+  field: string,
+  value: string,
+  joint: number,
+  x: number,
+): Promise<{ preview: number; diagram: number }> {
   return page.evaluate(
     async ({ row, field, value, joint, x }) => {
       const input = document.querySelector<HTMLInputElement>(`input[data-row="${row}"][data-field="${field}"]`)!;
+      const name = window.__editorPreview!().joints[joint]!.name;
+      const mm = (x * 1000).toFixed(1);
       const t0 = performance.now();
       input.value = value;
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      for (;;) {
+      let preview = Infinity;
+      let diagram = Infinity;
+      while (performance.now() - t0 < 5000 && (preview === Infinity || diagram === Infinity)) {
         const origin = window.__editorPreview!().joints[joint]?.origin;
-        if (origin && Math.abs(origin[0] - x) < 1e-9) return performance.now() - t0;
-        if (performance.now() - t0 > 5000) return Infinity;
+        if (preview === Infinity && origin && Math.abs(origin[0] - x) < 1e-9) preview = performance.now() - t0;
+        const shown = document.querySelector(`#editor-diagram tr[data-joint="${name}"] td:nth-of-type(2)`)?.textContent;
+        if (diagram === Infinity && shown === mm) diagram = performance.now() - t0;
         await new Promise((r) => setTimeout(r, 2));
       }
+      return { preview, diagram };
     },
     { row, field, value, joint, x },
   );
@@ -76,16 +90,18 @@ test('build a robot from D-H rows, see it follow each edit, save it, move it by 
   await expect(page.locator('.ed-chip')).toHaveText('Not saved yet');
   await axe(page);
 
-  // Each D-H edit is in the preview within 150 ms (J2 sits at J1's a along x).
+  // Each D-H edit is in the 3D preview and the kinematic diagram within 150 ms
+  // (J2 sits at J1's a along x).
   const times: number[] = [];
   for (const [value, x] of [
     ['250', 0.25],
     ['180', 0.18],
     ['0.3m', 0.3],
   ] as const) {
-    times.push(await timeEdit(page, 0, 'a', value, 1, x));
+    const t = await timeEdit(page, 0, 'a', value, 1, x);
+    times.push(t.preview, t.diagram);
   }
-  expect(Math.max(...times), `edit -> preview times ${times.map((t) => t.toFixed(0)).join(', ')} ms`).toBeLessThan(150);
+  expect(Math.max(...times), `edit -> preview, diagram times ${times.map((t) => t.toFixed(0)).join(', ')} ms`).toBeLessThan(150);
   await expect(page.locator('.ed-chip')).toHaveText('Unsaved changes');
   await expect(cell(page, 0, 'a')).toHaveValue('0.3m');
 
@@ -126,6 +142,7 @@ test('build a robot from D-H rows, see it follow each edit, save it, move it by 
   await expect(pickJ2).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await drawn(page)).joints.find((j) => j.selected)?.name).toBe('joint_2');
   expect(await page.evaluate(() => window.__editor!.state.selection.get())).toEqual({ name: 'joint_2', source: 'table' });
+  await expect(page.locator('#editor-diagram svg[data-view="side"] .kd-joint.is-selected')).toHaveAttribute('data-joint', 'joint_2');
 
   // Demo sweeps the joints; Manual and Home bring it back.
   await page.getByRole('button', { name: 'Demo' }).click();

@@ -87,6 +87,14 @@ const TYPE_LABEL: Record<JointType, string> = {
   fixed: 'Fixed',
 };
 
+/** The badge of a draft with no unsaved changes, by where it came from. */
+const CLEAN_CHIP: Record<DraftOrigin['kind'], string> = {
+  new: 'Not saved yet',
+  builtin: 'Built-in, unchanged',
+  user: 'Saved',
+  urdf: 'Imported',
+};
+
 const unitOf = (kind: Quantity): string => (kind === 'angle' ? '°' : 'mm');
 
 type FocusMark = { key: string; start: number | null; end: number | null };
@@ -483,7 +491,7 @@ class JointTable {
     this.where.textContent = `Editing ${this.session.describe()}.`;
     this.chip.replaceChildren(
       icon(dirty ? CircleExclamationPoint : CircleCheck, 14),
-      dirty ? 'Unsaved changes' : this.session.origin.kind === 'new' ? 'Not saved yet' : 'Saved',
+      dirty ? 'Unsaved changes' : CLEAN_CHIP[this.session.origin.kind],
     );
     this.chip.classList.toggle('ed-chip-dirty', dirty);
     const exportName = this.session.exportName(draft);

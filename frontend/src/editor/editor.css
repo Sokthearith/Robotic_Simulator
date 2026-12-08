@@ -169,7 +169,7 @@ body > main {
   text-align: right;
 }
 .ed-num-compact {
-  width: 3.75rem;
+  width: 3.4rem;
 }
 .ed-input-name {
   width: 7rem;
@@ -388,8 +388,8 @@ body > main {
 .ed-origin-group {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  margin: 0.125rem 0.5rem 0.125rem 0;
+  gap: 0.2rem;
+  margin: 0.125rem 0.375rem 0.125rem 0;
 }
 .ed-origin-label {
   font-size: 11px;
