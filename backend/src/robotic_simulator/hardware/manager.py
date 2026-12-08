@@ -26,8 +26,15 @@ Every hardware action from the WebSocket API goes through here
   ``STOP`` with ``mode: disable`` before the link is closed. The device
   watchdog covers a link that is already gone.
 - **Events** go to every attached session's listener: ``DeviceChanged``,
-  ``LinkChanged``, ``TelemetryFrame``, ``FaultRaised`` and ``Stopped`` (after
-  ``stop``). A failing listener is logged and doesn't affect the others.
+  ``LinkChanged``, ``TelemetryFrame``, ``FaultRaised``, ``Stopped`` (after
+  ``stop``) and ``RecordingStopped``. A failing listener is logged and doesn't
+  affect the others.
+- **Recordings** (Phase 5, ADR-0012): the manager owns the backend's one
+  ``TelemetryRecorder`` (``recorder``). It is configured when a device's
+  telemetry starts or changes rate, and gets every frame before the sessions
+  do. One recording at a time, owned by the session that started it
+  (``start_recording``, ``stop_recording``); one that stops by itself is
+  announced as ``RecordingStopped``.
 
 The manager makes no motion decisions and sends no motion itself: in hardware
 mode the session's ``HardwareJoints`` (Phase 3) drive the clients of the devices
@@ -42,7 +49,7 @@ import itertools
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from robotic_simulator.hardware.devices.client import (
     ClientClosed,
@@ -74,6 +81,11 @@ from robotic_simulator.hardware.transports.tcp import (
     TcpTransport,
     format_address,
 )
+
+if TYPE_CHECKING:
+    from robotic_simulator.analysis.types import Recording
+    from robotic_simulator.hardware.mapping import ChannelMapping
+    from robotic_simulator.telemetry.recorder import TelemetryRecorder
 
 log = logging.getLogger(__name__)
 
@@ -180,7 +192,16 @@ class Stopped:
     session: str
 
 
-HwEvent = DeviceChanged | LinkChanged | TelemetryFrame | FaultRaised | Stopped
+@dataclass(frozen=True)
+class RecordingStopped:
+    """A recording stopped by itself (its ``seconds``, 60 s, or its device
+    reconfigured): ``hw.recording`` for ``session``, the one that started it."""
+
+    recording: Recording
+    session: str | None
+
+
+HwEvent = DeviceChanged | LinkChanged | TelemetryFrame | FaultRaised | Stopped | RecordingStopped
 Listener = Callable[[HwEvent], None]
 
 
@@ -248,6 +269,7 @@ class DeviceManager:
         fake_options: Mapping[str, Any] | None = None,
         open_serial: Callable[[str, int], Awaitable[Transport]] = SerialTransport.open,
         open_tcp: Callable[[str, int], Awaitable[Transport]] = TcpTransport.open,
+        recorder: TelemetryRecorder | None = None,
     ) -> None:
         self.telemetry_hz = telemetry_hz
         self.stop_timeout = stop_timeout
@@ -265,6 +287,16 @@ class DeviceManager:
         """Serialises connect, disconnect, detach and shutdown. ``stop`` never takes it."""
         self._closed = False
         self._background: set[asyncio.Task[None]] = set()
+        if recorder is None:
+            # Imported here: the telemetry package imports this module.
+            from robotic_simulator.telemetry.recorder import TelemetryRecorder
+
+            recorder = TelemetryRecorder()
+        self.recorder = recorder
+        """Every device's telemetry, and the recordings (ADR-0012; ``/api/recordings``)."""
+        self.recorder.on_stop = self._recording_stopped
+        self.recording_owner: str | None = None
+        """The session whose recording is under way (``start_recording``)."""
 
     # -- reading --------------------------------------------------------------
     @property
@@ -295,6 +327,7 @@ class DeviceManager:
         disconnected: nobody could watch it or press STOP any more.
         """
         self._listeners.pop(session, None)
+        self.stop_recording(session)  # kept, still downloadable
         async with self._lock:
             if not self._listeners:
                 await asyncio.gather(
@@ -357,6 +390,7 @@ class DeviceManager:
                 # Faults latched before we connected (e.g. WATCHDOG from a lost link)
                 dev.faults.update(_faults_of(await dev.client.status()))
                 dev.telemetry = await self._start_telemetry(dev)
+                self._configure_recorder(dev)
             except (DeviceError, TransportError) as exc:
                 dev.closing = True
                 await dev.client.close()
@@ -470,6 +504,7 @@ class DeviceManager:
             device_id, dev.client.request(SetTelemetry, rate_hz=hz, fields=list(dev.telemetry))
         )
         dev.telemetry_hz = hz
+        self._configure_recorder(dev)
         self._emit(dev.snapshot())
 
     async def set_gains(
@@ -481,6 +516,49 @@ class DeviceManager:
         dev = self.control(session, device_id)
         await _call(device_id, dev.client.request(SetGains, ch=channel, gains=dict(gains)))
         return dict(dev.client.gains.get(channel, {}))
+
+    # -- recordings (Phase 5, ADR-0012) ----------------------------------------
+    def start_recording(
+        self,
+        session: str,
+        channels: tuple[ChannelMapping, ...],
+        *,
+        seconds: float | None = None,
+        gains: dict[str, dict[str, float]] | None = None,
+        robot: str | None = None,
+    ) -> str:
+        """Start a recording of these joints for ``session``; its id. A session's
+        new recording stops its last one; another session's is ``HW_BUSY``.
+        ``BAD_MESSAGE`` for a device the recorder gets no telemetry from."""
+        owner = self.recording_owner
+        if self.recorder.recording_id is not None and owner not in (None, session):
+            raise HardwareError(
+                "HW_BUSY", "another window or tab is recording: one recording at a time"
+            )
+        try:
+            recording_id = self.recorder.start(channels, seconds=seconds, gains=gains, robot=robot)
+        except ValueError as exc:
+            raise HardwareError("BAD_MESSAGE", str(exc)) from exc
+        self.recording_owner = session
+        return recording_id
+
+    def stop_recording(self, session: str) -> Recording | None:
+        """Stop ``session``'s recording under way and keep it; ``None`` if it has none."""
+        if self.recorder.recording_id is None or self.recording_owner != session:
+            return None
+        self.recording_owner = None
+        return self.recorder.stop()
+
+    def _recording_stopped(self, recording: Recording) -> None:
+        owner, self.recording_owner = self.recording_owner, None
+        self._emit(RecordingStopped(recording, owner))
+
+    def _configure_recorder(self, dev: ManagedDevice) -> None:
+        """What the device streams now: its buffer starts again (``Recorder.configure``)."""
+        if not dev.telemetry or dev.telemetry_hz <= 0:
+            return
+        fw = dev.info.hello.fw if dev.info is not None else None
+        self.recorder.configure(dev.id, fields=dev.telemetry, rate_hz=dev.telemetry_hz, firmware=fw)
 
     # -- internals ------------------------------------------------------------
     async def _open(self, spec: ConnectSpec) -> tuple[Transport, FakeDevice | None]:
@@ -585,7 +663,12 @@ class DeviceManager:
         if dev.closing or not dev.telemetry:
             return
         rows = tuple(dict(zip(dev.telemetry, row, strict=False)) for row in msg.d)
-        self._emit(TelemetryFrame(dev.id, msg.t_us / 1e6, rows))
+        frame = TelemetryFrame(dev.id, msg.t_us / 1e6, rows)
+        try:
+            self.recorder.add(frame)  # every frame (ADR-0012)
+        except Exception:
+            log.exception("the recorder failed on a frame of %s", dev.id)
+        self._emit(frame)
 
     def _on_fault(self, dev: ManagedDevice, msg: Fault) -> None:
         dev.faults[msg.ch] = msg.code

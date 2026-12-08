@@ -57,7 +57,19 @@ sent to it, with the reason in plain words and a hint:
   The robot file's ``hardware:`` defaults name no types, so they pass.
 
 The telemetry rate is chosen by the ``DeviceManager`` (50 Hz), never above the
-device's ``max_telemetry_hz``; no request lets the user ask for another rate.
+device's ``max_telemetry_hz``, until ``hw.telemetry_rate`` asks for another.
+
+**Tuning** (Phase 5, ADRs 0011-0013). ``hw.gains`` sends ``SET_GAINS`` after
+the ``CONFIRM_NEEDED`` check; the browser gets at most ``BROWSER_MAX_HZ``
+``hw.telemetry`` a second per device while the manager's recorder gets every
+frame. ``hw.record.start`` / ``hw.record.stop`` record the mapped joints
+(one recording at a time, ``hw.recording``). ``hw.step`` is a ``hw.jog``
+with every check of one (nothing is sent when refused), then it waits until
+the joint has settled (``STEP_SETTLE_S`` inside the 2 % band) or
+``STEP_MAX_S``, cuts the stretch from the ring buffer and measures it.
+``analysis.filter`` and ``analysis.sysid`` run on a kept recording. The math
+is ``analysis/`` (pure), the shaping ``session/tuning.py``; it runs in a
+worker thread.
 """
 
 from __future__ import annotations
@@ -65,6 +77,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
@@ -77,6 +90,7 @@ from robotic_simulator.hardware import mapping as hwmap
 from robotic_simulator.hardware.devices.client import DeviceError, Nacked, RequestTimeout
 from robotic_simulator.hardware.discovery import PortInfo, list_ports_async
 from robotic_simulator.hardware.manager import (
+    TELEMETRY_FIELDS,
     ConnectSpec,
     DeviceChanged,
     DeviceManager,
@@ -85,6 +99,7 @@ from robotic_simulator.hardware.manager import (
     HwEvent,
     LinkChanged,
     ManagedDevice,
+    RecordingStopped,
     Stopped,
     TelemetryFrame,
 )
@@ -95,6 +110,7 @@ from robotic_simulator.joints import CommandFailure, HardwareConfigError, Hardwa
 from robotic_simulator.joints.hardware import check_command
 from robotic_simulator.model import RobotModel
 from robotic_simulator.model.loader import did_you_mean
+from robotic_simulator.session import tuning
 from robotic_simulator.session.robot_session import RobotSession, SessionError
 from robotic_simulator.telemetry import BROWSER_MAX_HZ
 
@@ -110,6 +126,15 @@ GAIN_JUMP = 10.0
 """``hw.gains``: a value more than this many times its current one needs ``confirm``."""
 PROPORTIONAL_GAINS = frozenset({"kp", "pos_gain"})
 """Gains whose change from 0 needs ``confirm`` (0 there means the loop is off)."""
+STEP_MAX_S = 3.0
+"""``hw.step`` records at most this long after the step (ADR-0013)."""
+STEP_SETTLE_S = 0.3
+"""``hw.step`` stops recording once the joint has stayed this long in the settling band."""
+STEP_BAND = 0.02
+"""The settling band, a fraction of the step (``analysis.step_metrics``' default)."""
+STEP_PRE_S = 0.1
+"""How much telemetry before the step a ``hw.step`` recording keeps."""
+STEP_POLL_S = 0.02
 
 
 class SessionHardware:
@@ -143,6 +168,10 @@ class SessionHardware:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._outgoing: dict[str, _Throttle] = {}
         """Per device: the browser telemetry stream's cap (``BROWSER_MAX_HZ``)."""
+        self._step: _StepWatch | None = None
+        """The ``hw.step`` waiting for its joint to settle."""
+        self._last_recording: str | None = None
+        """The id of this session's last ``hw.record.start`` recording."""
 
     # -- lifecycle ------------------------------------------------------------
     def attach(self) -> None:
@@ -340,6 +369,16 @@ class SessionHardware:
                 return await self._telemetry_rate(msg, re)
             case s.HwGains():
                 return await self._gains(msg, re)
+            case s.HwRecordStart():
+                return self._record_start(msg, re)
+            case s.HwRecordStop():
+                return self._record_stop(re)
+            case s.HwStep():
+                return await self._step_test(msg, re)
+            case s.AnalysisFilter():
+                return await self._filter(msg, re)
+            case s.AnalysisSysid():
+                return await self._sysid(msg, re)
         raise SessionError("BAD_MESSAGE", f"unhandled message type {type(msg).__name__}")
 
     async def _connect(self, spec: ConnectSpec) -> str:
@@ -790,6 +829,282 @@ class SessionHardware:
             s.HwGainsApplied(re=re, joint=msg.joint, device=device, channel=channel, gains=finite)
         ]
 
+    # -- recordings and analysis (Phase 5, ADR-0012, ADR-0013) ------------------
+    def _not_watching(self, device: str | None) -> None:
+        """``HW_BUSY`` for a tab that watches: ``device`` (or, without one, every
+        device) is controlled from another session."""
+        devices = self.manager.devices
+        if device is not None:
+            dev = devices.get(device)
+            others = dev is not None and dev.controller not in (None, self.id)
+        else:
+            others = not self.controls_a_device() and any(
+                dev.controller not in (None, self.id) for dev in devices.values()
+            )
+        if others:
+            raise SessionError(
+                "HW_BUSY",
+                "the device is controlled from another window or tab",
+                hint="You can watch it and press STOP here",
+            )
+
+    def _recorded_channels(self) -> tuple[RobotModel, tuple[hwmap.ChannelMapping, ...]]:
+        model = self.session.model
+        if model is None:
+            raise SessionError(
+                "NO_ROBOT", "no robot loaded", hint="Send session.load_robot {name} first"
+            )
+        channels = self.robot_mapping(model).channels
+        if not channels:
+            raise SessionError(
+                "HW_NOT_READY",
+                "nothing to record: no joint is mapped to a device channel",
+                hint="Map the joints first (hw.map)",
+            )
+        return model, tuple(channels)
+
+    def _gains_of(self, channels: tuple[hwmap.ChannelMapping, ...]) -> dict[str, dict[str, float]]:
+        """The gains the backend knows for each joint, for the CSV header."""
+        out: dict[str, dict[str, float]] = {}
+        for c in channels:
+            dev = self.manager.devices.get(c.device)
+            known = dev.client.gains.get(c.channel, {}) if dev is not None else {}
+            finite = {k: v for k, v in known.items() if v != float("inf")}
+            if finite:
+                out[c.joint] = finite
+        return out
+
+    def _record_start(self, msg: s.HwRecordStart, re: str | None) -> list[BaseModel]:
+        """``hw.record.start``: record every mapped joint (one recording at a time)."""
+        model, channels = self._recorded_channels()
+        for device in dict.fromkeys(c.device for c in channels):
+            self._not_watching(device)
+        recording_id = self.manager.start_recording(
+            self.id,
+            channels,
+            seconds=msg.seconds,
+            gains=self._gains_of(channels),
+            robot=model.name,
+        )
+        self._last_recording = recording_id
+        fields = [
+            f
+            for f in TELEMETRY_FIELDS
+            if any(f in self.manager.device(c.device).telemetry for c in channels)
+        ]
+        return [
+            s.HwRecording(
+                re=re,
+                recording=s.RecordingJson(
+                    id=recording_id,
+                    joints=[c.joint for c in channels],
+                    fields=fields,
+                    seconds=0.0,
+                    frames=0,
+                    recording=True,
+                    csv=tuning.csv_path(recording_id),
+                ),
+            )
+        ]
+
+    def _record_stop(self, re: str | None) -> list[BaseModel]:
+        """``hw.record.stop``: this session's recording; stopping one that has
+        already stopped answers it again."""
+        recording = self.manager.stop_recording(self.id)
+        if recording is None and self._last_recording is not None:
+            recording = self.manager.recorder.get(self._last_recording)
+        if recording is None:
+            raise SessionError(
+                "BAD_MESSAGE",
+                "nothing is being recorded",
+                hint="Start a recording first (hw.record.start)",
+            )
+        return [s.HwRecording(re=re, recording=tuning.recording_json(recording, active=False))]
+
+    def _recording_message(self, recording_id: str, re: str | None = None) -> s.HwRecording:
+        recording = self.manager.recorder.get(recording_id)
+        assert recording is not None
+        active = self.manager.recorder.recording_id == recording_id
+        return s.HwRecording(re=re, recording=tuning.recording_json(recording, active=active))
+
+    async def _step_test(self, msg: s.HwStep, re: str | None) -> list[BaseModel]:
+        """``hw.step`` (ADR-0013): a ``hw.jog`` with every one of its checks, recorded
+        until the joint settles or ``STEP_MAX_S``, then measured."""
+        entry = self.mapping.get(msg.joint)
+        self._not_watching(entry.device if entry is not None else None)
+        model = self.session.model
+        if model is None:
+            raise SessionError(
+                "NO_ROBOT", "no robot loaded", hint="Send session.load_robot {name} first"
+            )
+        if msg.delta == 0:
+            raise SessionError(
+                "BAD_MESSAGE",
+                "a step of 0 doesn't move the joint, so there is no step to measure",
+                hint="Choose a step of up to 5° (0.0873 rad) or 5 mm (0.005 m)",
+            )
+        if self._step is not None:
+            raise SessionError("HW_BUSY", "a step test is already running")
+        async with self.lock:
+            # The jog's checks, in its order; a refused one sends nothing.
+            replies = await asyncio.to_thread(
+                self.session.handle, s.HwJog(id=re, joint=msg.joint, delta=msg.delta)
+            )
+            if any(isinstance(r, s.ErrorMessage) for r in replies):
+                return replies
+            # The step starts now: the setpoint was just handed to the device (the
+            # checks took a while; the frames meanwhile came in on this loop).
+            frame = self._frames.get(entry.device) if entry is not None else None
+            start = frame[1].t if frame is not None else None
+            hardware = self.session.hardware
+            assert hardware is not None and entry is not None
+            target = hardware.read().q_cmd[list(model.joint_order).index(msg.joint)]
+        channel = hardware.mapping.for_joint(msg.joint)
+        assert channel is not None
+        if start is None:  # no frame yet: from the first one after the step
+            start = -math.inf
+        watch = _StepWatch(channel, target, start)
+        if frame is not None and channel.channel < len(frame[1].channels):
+            pos = frame[1].channels[channel.channel].get("pos")
+            if pos is not None and math.isfinite(pos):
+                watch.initial = channel.mapping.to_joint(pos)
+        self._step = watch
+        try:
+            deadline = time.monotonic() + STEP_MAX_S
+            while time.monotonic() < deadline and not watch.settled():
+                if not self.session.enabled:
+                    break  # a fault or a STOP ended the motion: measure what there is
+                await asyncio.sleep(STEP_POLL_S)
+        finally:
+            self._step = None
+        if not math.isfinite(start):
+            start = watch.first_t if watch.first_t is not None else 0.0
+        last_t = watch.last_t if watch.last_t is not None else start
+        try:
+            recording = self.manager.recorder.last(
+                (channel,),
+                max(last_t - start, 0.0) + STEP_PRE_S,
+                gains=self._gains_of((channel,)),
+                robot=model.name,
+            )
+        except ValueError as exc:
+            raise SessionError("HW_NOT_READY", f"nothing was recorded: {exc}") from None
+        length = "m" if model.joint(msg.joint).type == "prismatic" else "rad"
+        try:
+            metrics, tracking, series = await asyncio.to_thread(
+                tuning.step_result,
+                recording.trace(msg.joint),
+                target=target,
+                start=start,
+                length=length,
+            )
+        except ValueError as exc:
+            raise SessionError(
+                "BAD_MESSAGE",
+                f"the step couldn't be measured: {exc}",
+                hint="Try a larger step, or check that the joint really moves",
+            ) from None
+        return [
+            s.HwStepResult(
+                re=re,
+                joint=msg.joint,
+                recording=tuning.recording_json(recording, active=False),
+                metrics=metrics,
+                tracking=tracking,
+                series=series,
+            )
+        ]
+
+    def _kept(self, recording_id: str, joint: str) -> tuple[Any, Any]:
+        """A kept recording and one joint's trace of it; ``BAD_MESSAGE`` otherwise."""
+        recording = self.manager.recorder.get(recording_id)
+        if recording is None:
+            raise SessionError(
+                "BAD_MESSAGE",
+                f"no recording '{recording_id}': it was never made, or it was dropped "
+                "(the backend keeps the last 20)",
+            )
+        try:
+            trace = recording.trace(joint)
+        except KeyError:
+            names = [t.joint for t in recording.joints]
+            raise SessionError(
+                "BAD_MESSAGE",
+                f"recording '{recording_id}' has no joint '{joint}'{did_you_mean(joint, names)}",
+                details=names,
+            ) from None
+        return recording, trace
+
+    def _length_unit(self, joint: str) -> str:
+        model = self.session.model
+        if model is not None and joint in model.joint_order:
+            return "m" if model.joint(joint).type == "prismatic" else "rad"
+        return "rad"
+
+    def _resolution_r(self, trace: Any) -> float | None:
+        """``r`` from the encoder's ``cpr`` in the hardware profile, if it gives one."""
+        mapping = getattr(trace, "mapping", None)
+        if self.profile is None or mapping is None:
+            return None
+        device = self.profile.device(trace.device)
+        cfg = device.channel(trace.channel) if device is not None else None
+        cpr = cfg.encoder.get("cpr") if cfg is not None else None
+        if isinstance(cpr, bool) or not isinstance(cpr, int | float) or cpr <= 0:
+            return None
+        return tuning.resolution_r(float(cpr), mapping.scale)
+
+    async def _filter(self, msg: s.AnalysisFilter, re: str | None) -> list[BaseModel]:
+        """``analysis.filter``: one signal of a kept recording, filtered."""
+        _, trace = self._kept(msg.recording, msg.joint)
+        try:
+            series = await asyncio.to_thread(
+                tuning.filter_series,
+                trace,
+                msg.field,
+                msg.kind,
+                dict(msg.params),
+                length=self._length_unit(msg.joint),
+                resolution_r=self._resolution_r(trace),
+            )
+        except ValueError as exc:
+            raise SessionError("BAD_MESSAGE", str(exc)) from None
+        return [
+            s.AnalysisSeries(
+                re=re,
+                recording=msg.recording,
+                joint=msg.joint,
+                field=msg.field,
+                kind=msg.kind,
+                series=series,
+            )
+        ]
+
+    async def _sysid(self, msg: s.AnalysisSysid, re: str | None) -> list[BaseModel]:
+        """``analysis.sysid``: a plant model fitted to a kept recording."""
+        _, trace = self._kept(msg.recording, msg.joint)
+        try:
+            params, units, r2, series = await asyncio.to_thread(
+                tuning.model_fit, trace, msg.model, length=self._length_unit(msg.joint)
+            )
+        except ValueError as exc:
+            raise SessionError(
+                "BAD_MESSAGE",
+                f"no {msg.model} model could be fitted: {exc}",
+                hint="Record a stretch where the joint moves (a step test, or a few jogs)",
+            ) from None
+        return [
+            s.AnalysisModel(
+                re=re,
+                recording=msg.recording,
+                joint=msg.joint,
+                model=msg.model,
+                params=params,
+                units=units,
+                r2=r2,
+                series=series,
+            )
+        ]
+
     def _on_motion_error(self, failure: CommandFailure) -> None:
         """A setpoint or STOP the device refused or didn't answer (loop thread)."""
         if failure.code in QUIET_NACKS:
@@ -826,7 +1141,16 @@ class SessionHardware:
                 for joints in (self.session.hardware, self._enabling):
                     if joints is not None:
                         joints.on_telemetry(event)
+                if self._step is not None:
+                    self._step.on_telemetry(event)
                 self._telemetry_out(event)
+            case RecordingStopped():
+                if event.session == self.id:
+                    self._push(
+                        s.HwRecording(
+                            recording=tuning.recording_json(event.recording, active=False)
+                        )
+                    )
             case FaultRaised():
                 self._push(
                     s.HwFault(
@@ -955,6 +1279,51 @@ class _Throttle:
         if self.timer is not None:
             self.timer.cancel()
             self.timer = None
+
+
+class _StepWatch:
+    """A ``hw.step`` waiting for its joint: the joint's positions after the step,
+    and whether it has settled (``STEP_SETTLE_S`` in the ``STEP_BAND``)."""
+
+    def __init__(self, channel: hwmap.ChannelMapping, target: float, start: float) -> None:
+        self.channel = channel
+        self.target = target
+        self.start = start
+        self.initial: float | None = None
+        self.first_t: float | None = None
+        self.last_t: float | None = None
+        self.inside_since: float | None = None
+
+    def on_telemetry(self, frame: TelemetryFrame) -> None:
+        c = self.channel
+        if frame.device != c.device or c.channel >= len(frame.channels):
+            return
+        raw = frame.channels[c.channel].get("pos")
+        if raw is None or not math.isfinite(raw):
+            return
+        q = c.mapping.to_joint(raw)
+        if frame.t <= self.start:
+            self.initial = q
+            return
+        if self.first_t is None:
+            self.first_t = frame.t
+            if self.initial is None:
+                self.initial = q
+        self.last_t = frame.t
+        assert self.initial is not None
+        band = STEP_BAND * abs(self.target - self.initial)
+        if abs(q - self.target) <= band:
+            if self.inside_since is None:
+                self.inside_since = frame.t
+        else:
+            self.inside_since = None
+
+    def settled(self) -> bool:
+        return (
+            self.inside_since is not None
+            and self.last_t is not None
+            and self.last_t - self.inside_since >= STEP_SETTLE_S
+        )
 
 
 def _risky_gains(

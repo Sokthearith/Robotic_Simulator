@@ -229,7 +229,7 @@ sequenceDiagram
 | `hw.stopped` | `{devices}` | Reply to `hw.stop` |
 | `hw.status` | `{device, link: "ok" \| "degraded" \| "lost", rtt_ms?}` | On every change and every second (status bar) |
 | `hw.fault` | `{device, channel?, code, message}` | When the device reports a fault (fault banner). It stays latched until `hw.clear_fault` |
-| `hw.telemetry` | `{device, t, channels: [{pos?, vel?, cur?, err?, out?}]}` | At the telemetry rate (50 Hz, capped by the device). `t` is the device clock in seconds; each channel has the fields `hw.device` lists in `telemetry`, with protocol names (`out` is the controller output). Dropped for a client that falls behind. ✅ Since P5-T6 at most **100 per second per device** reach the browser (the newest frame wins), whatever the device's rate; the joints get every frame, and so will recordings (📋 P5-T5) |
+| `hw.telemetry` | `{device, t, channels: [{pos?, vel?, cur?, err?, out?}]}` | At the telemetry rate (50 Hz, capped by the device). `t` is the device clock in seconds; each channel has the fields `hw.device` lists in `telemetry`, with protocol names (`out` is the controller output). Dropped for a client that falls behind. ✅ Since P5-T6 at most **100 per second per device** reach the browser (the newest frame wins), whatever the device's rate; the joints and the recorder get every frame |
 
 **One controller, many observers.** Every session receives every device's
 events. The session that connects a device controls it; the others get
@@ -328,33 +328,32 @@ Good to know:
   `motor`, `encoder`, `control`, `telemetry`, and `max_telemetry_hz`; see
   `hardware/devices/fake.py`).
 
-### Control and analysis (🟡 Phase 5)
+### Control and analysis (✅ Phase 5)
 
 The messages for tuning a joint's controller, recording telemetry and
 analysing it ([PLAN-phase-5.md](PLAN-phase-5.md); ADRs
 [0011](adr/0011-live-gain-tuning.md), [0012](adr/0012-telemetry-recording-and-analysis.md),
 [0013](adr/0013-step-test-through-the-motion-path.md)). The types are in place
-(P5-T1). ✅ `hw.telemetry_rate` and `hw.gains` work (P5-T6); 📋 the others
-answer `NOT_AVAILABLE` until the rest of P5-T6 lands, and a malformed one
-still `BAD_MESSAGE`. Recording ids come from `hw.recording`;
-a recording is downloaded as CSV from `GET /api/recordings/{id}.csv`
-(P5-T5; no list endpoint).
+(P5-T1) and every request works (✅ P5-T6). Recording ids come from
+`hw.recording` and `hw.step_result`; a recording is downloaded as CSV from
+`GET /api/recordings/{id}.csv` (P5-T5; no list endpoint). The backend keeps
+the last 20 recordings, from every tab.
 
 | Type | Payload | Reply |
 |---|---|---|
 | `hw.telemetry_rate` | `{device, hz}` | `hw.device` with `telemetry_hz`. `hz` ≥ 1 and ≤ the device's `max_telemetry_hz`, else `NOT_SUPPORTED`. The browser still gets ≤ 100 `hw.telemetry` per second. Controller only (`HW_BUSY`) |
 | `hw.gains` | `{joint, gains: {name: value}, confirm?}` | `hw.gains {joint, device, channel, gains}`, every gain of the channel whose value the backend knows, after the change. Sends `SET_GAINS` ([DEVICE_PROTOCOL.md §3](DEVICE_PROTOCOL.md#3-messages)), motors enabled or not. Values finite and ≥ 0 (else `BAD_MESSAGE`). The joint mapped (`HW_NOT_READY`); the device lists `pid_tuning` and the channel's `gains` lists every name (`NOT_SUPPORTED`); controller only (`HW_BUSY`). A value **more than 10× its current one**, or non-zero where `kp` / `pos_gain` was 0, is refused with **`CONFIRM_NEEDED`** unless `confirm: true`, so a typo like 400 for 4 needs a second click. The current value is the one the backend last sent (`pid` in `CONFIGURE_JOINT`, or `SET_GAINS`); a gain it never sent has the device's own default, which protocol v0 can't read, so its first change needs `confirm` too. Nothing is sent when refused |
-| `hw.record.start` | `{seconds?}` | `hw.recording` (`recording: true`). Records every mapped joint's telemetry; stops by itself after `seconds` (0–60, default 60) with an unsolicited `hw.recording`. One at a time: a new start stops the last |
-| `hw.record.stop` | `{}` | `hw.recording` (`recording: false`) |
-| `hw.step` | `{joint, delta}` | `hw.step_result`. A step test ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)): a `hw.jog` by `delta`, with every `hw.jog` check (5° / 5 mm, limits, collision, motors enabled), recorded until the joint settles or 3 s, then measured |
-| `analysis.filter` | `{recording, joint, field, kind, params?}` | `analysis.series`. `field`: a telemetry field or `target` (`pos + err`). `kind: "low_pass"`, params `{cutoff_hz, zero_phase?}`; `kind: "kalman"` (on `pos`), params `{q, r?}`: without `r`, from the encoder resolution. An unknown recording or joint is `BAD_MESSAGE` |
-| `analysis.sysid` | `{recording, joint, model: "fopdt" \| "dc_motor"}` | `analysis.model`. `fopdt` fits `K/(τs+1)·e^(−θs)` on velocity, `dc_motor` `K/(s(τs+1))` on position. Data too short or too flat is `BAD_MESSAGE` with the reason |
+| `hw.record.start` | `{seconds?}` | `hw.recording` (`recording: true`, `frames: 0`). Records every mapped joint's telemetry (the joints of this tab's `hw.map`, motors on or off); stops by itself after `seconds` (0–60, default 60) with an unsolicited `hw.recording` (`recording: false`). One at a time: this tab's new start stops its last; while another tab records, `HW_BUSY` (so is a tab watching a device another tab controls). No robot: `NO_ROBOT`; no joint mapped: `HW_NOT_READY` |
+| `hw.record.stop` | `{}` | `hw.recording` (`recording: false`) with the frames and seconds recorded. A recording that has already stopped (by itself) is answered again; this tab never having recorded is `BAD_MESSAGE` |
+| `hw.step` | `{joint, delta}` | `hw.step_result`. A step test ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)): a `hw.jog` by `delta`, refused exactly like one, with nothing sent (hardware mode and motors enabled `HW_NOT_READY`, ≤ 5° / 5 mm `BAD_MESSAGE`, limits `OUT_OF_LIMITS`, target and path `COLLISION`; the speed cap applies), and `HW_BUSY` from a tab watching the device. A `delta` of 0 is `BAD_MESSAGE` (no step to measure). Then recorded until the joint has stayed **0.3 s** inside the 2 % band around the target, or **3 s**, from **0.1 s** before the step; the reply comes after that. The step starts when the setpoint was sent; the metrics are on `pos` against the target (the joint's command plus `delta`), the tracking error is `pos + err − pos` after the start (against the target when `err` isn't streamed). The recording (`joints`: the stepped joint) is kept and downloadable like the others. A step that can't be measured (e.g. no movement recorded) is `BAD_MESSAGE` with the reason |
+| `analysis.filter` | `{recording, joint, field, kind, params?}` | `analysis.series`. `field`: a telemetry field or `target` (`pos + err`). `kind: "low_pass"`, params `{cutoff_hz, zero_phase?}` (`zero_phase` default true); `kind: "kalman"` on `pos` or `target`, params `{q, r?}`: without `r`, from the encoder's `cpr` in the hardware profile in use, else estimated from the data (second differences). Missing or unknown params, an unknown recording or joint (`details`: the recording's joints), or a field the device didn't stream is `BAD_MESSAGE` |
+| `analysis.sysid` | `{recording, joint, model: "fopdt" \| "dc_motor"}` | `analysis.model`. `fopdt` fits `K/(τs+1)·e^(−θs)` on velocity, `dc_motor` `K/(s(τs+1))` on position. The input is the controller output `out`, or without it the setpoint's speed (from `pos + err`). Data too short or too flat is `BAD_MESSAGE` with the reason |
 
 | Server message | Payload |
 |---|---|
 | `hw.gains` | `{joint, device, channel, gains}` |
 | `hw.recording` | `{recording: {id, joints, fields, seconds, frames, recording, csv}}`. `csv` is the download path, `/api/recordings/{id}.csv` |
-| `hw.step_result` | `{joint, recording, metrics: {initial, target, rise_time?, overshoot, peak_time?, settling_time?, steady_state_error, band}, tracking: {rms, max_abs, mean_abs, samples}, series}`. Times in s from the step's start, `overshoot` in % of the step; a missing time didn't happen (never settled). `series`: `target` (the commanded ramp), `pos`, and `err` when streamed |
+| `hw.step_result` | `{joint, recording, metrics: {initial, target, rise_time?, overshoot, peak_time?, settling_time?, steady_state_error, band}, tracking: {rms, max_abs, mean_abs, samples}, series}`. Times in s from the step's start, `overshoot` in % of the step; a missing time didn't happen (never settled). `series`: `target` (the commanded ramp, `pos + err`; without `err`, the step as asked for), `pos`, and `err` when streamed. The input is the device's trajectory, limited by the joint's velocity and **acceleration**, so on a short step a stiffer `kp` mostly follows the ramp closer rather than overshooting (ADR-0013) |
 | `analysis.series` | `{recording, joint, field, kind, series}`: the filtered signal; for `kalman` also its velocity |
 | `analysis.model` | `{recording, joint, model, params, units, r2, series}`: the parameters with their units, R², and the data with the model's response for an overlay |
 
@@ -385,8 +384,8 @@ A **series** is `{name, unit, t: [s], y: [...]}`, at most 2,000 points
 | `HW_TIMEOUT` | The device didn't acknowledge in time, or a network device didn't accept the connection within 2 s |
 | `HW_NOT_READY` | Hardware motion isn't possible yet: not in hardware mode, motors not enabled (motion, `hw.jog`, `hw.speed`), unmapped joints, no position telemetry, the robot file lacks limits, a position outside the limits, a mapping change or `hw.set_zero` while enabled |
 | `NOT_SUPPORTED` | The device can't do it, by its `CAPABILITIES`; nothing was sent. `hw.set_zero` without `set_zero` in `features`; `hw.map` to a channel without `position` control or `pos` telemetry, or with a profile's motor or encoder type the channel doesn't list ([§5, What the device can do](#what-the-device-can-do)) |
-| `NOT_AVAILABLE` | Not in this version yet: a valid request whose handler hasn't landed (Phase 5's control and analysis requests until P5-T6, [§5](#control-and-analysis--phase-5)) |
-| `CONFIRM_NEEDED` | `hw.gains`: a gain more than 10× its current value (or non-zero where `kp` / `pos_gain` was 0); nothing was sent. Send it again with `confirm: true`. `details` is `{gains: {name: {current, requested}}}`, each gain held back; `current` is `null` when the backend doesn't know it (📋 Phase 5, P5-T6) |
+| `NOT_AVAILABLE` | Not in this version yet: a valid request whose handler hasn't landed (none today; Phase 5's control and analysis requests answered it until P5-T6, [§5](#control-and-analysis--phase-5)) |
+| `CONFIRM_NEEDED` | `hw.gains`: a gain more than 10× its current value (or non-zero where `kp` / `pos_gain` was 0); nothing was sent. Send it again with `confirm: true`. `details` is `{gains: {name: {current, requested}}}`, each gain held back; `current` is `null` when the backend doesn't know it (✅ P5-T6) |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
 ## 7. Types in code
