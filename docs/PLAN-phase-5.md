@@ -179,7 +179,7 @@ profiles/esp32_odrive_can.example.yaml
 ## Step 2: Analysis math
 
 ### Tasks
-- [ ] **P5-T2** `analysis/step.py`: `step_metrics(t, y, target, start, *,
+- [x] **P5-T2** `analysis/step.py`: `step_metrics(t, y, target, start, *,
   band=0.02)` → rise time (10–90 %), overshoot %, settling time (2 % band),
   steady-state error, peak time; `analysis/tracking.py`: tracking error
   (RMS, max, mean absolute) between the device setpoint (`pos + err`) and
@@ -269,7 +269,7 @@ profiles/esp32_odrive_can.example.yaml
 ## Step 4: Recordings, CSV and the tuning API
 
 ### Tasks
-- [ ] **P5-T5** `telemetry/recorder.py`: a per-device ring buffer (60 s,
+- [x] **P5-T5** `telemetry/recorder.py`: a per-device ring buffer (60 s,
   numpy-backed, appends in O(1)), recordings cut from it (the last 20 kept,
   ≤ 60 s each), with joint names, mapping, gains and rate. `telemetry/csv.py`
   and `api/recordings.py`: `GET /api/recordings/{id}.csv` in the ADR-0012
