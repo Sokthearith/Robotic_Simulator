@@ -26,7 +26,8 @@ from robotic_simulator.hardware.devices.fake import FakeDevice, start_fake_devic
 from robotic_simulator.hardware.devices.sim_plant import DEFAULT_GAINS
 from robotic_simulator.hardware.manager import DeviceManager, TelemetryFrame
 from robotic_simulator.hardware.protocol import messages as m
-from robotic_simulator.session.hardware import BROWSER_TELEMETRY_HZ, _risky_gains
+from robotic_simulator.session.hardware import _risky_gains
+from robotic_simulator.telemetry import BROWSER_MAX_HZ
 
 
 @pytest.fixture
@@ -272,7 +273,7 @@ def test_the_browser_gets_at_most_100_frames_a_second_while_joints_get_all(
             except TimeoutError:
                 break
             received += msg["type"] == "hw.telemetry"
-        assert received <= BROWSER_TELEMETRY_HZ + 1
-        assert received >= 0.7 * BROWSER_TELEMETRY_HZ  # capped, not starved
+        assert received <= BROWSER_MAX_HZ + 1
+        assert received >= 0.7 * BROWSER_MAX_HZ  # capped, not starved
         # The device really sent ~500 Hz (a loaded machine gets less; still far more than 100).
-        assert len(frames) > 2.5 * BROWSER_TELEMETRY_HZ
+        assert len(frames) > 2.5 * BROWSER_MAX_HZ

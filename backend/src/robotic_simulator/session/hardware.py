@@ -96,6 +96,7 @@ from robotic_simulator.joints.hardware import check_command
 from robotic_simulator.model import RobotModel
 from robotic_simulator.model.loader import did_you_mean
 from robotic_simulator.session.robot_session import RobotSession, SessionError
+from robotic_simulator.telemetry import BROWSER_MAX_HZ
 
 log = logging.getLogger(__name__)
 
@@ -105,9 +106,6 @@ TELEMETRY_WAIT_S = 0.5
 """How long ``hw.enable`` waits for a position from every mapped device."""
 QUIET_NACKS = frozenset({"STOPPED"})
 """Refused setpoints not worth an ``error``: a STOP discarded them on purpose."""
-BROWSER_TELEMETRY_HZ = 100
-"""The most ``hw.telemetry`` per second and device sent to the browser; the newest frame
-wins. Joints (and the recorder) get every frame the device sends."""
 GAIN_JUMP = 10.0
 """``hw.gains``: a value more than this many times its current one needs ``confirm``."""
 PROPORTIONAL_GAINS = frozenset({"kp", "pos_gain"})
@@ -144,7 +142,7 @@ class SessionHardware:
         """The hardware profile in use (``use_profile``), its devices named by device id."""
         self._tasks: set[asyncio.Task[Any]] = set()
         self._outgoing: dict[str, _Throttle] = {}
-        """Per device: the browser telemetry stream's cap (``BROWSER_TELEMETRY_HZ``)."""
+        """Per device: the browser telemetry stream's cap (``BROWSER_MAX_HZ``)."""
 
     # -- lifecycle ------------------------------------------------------------
     def attach(self) -> None:
@@ -732,7 +730,7 @@ class SessionHardware:
     # -- tuning (Phase 5, ADR-0011) --------------------------------------------
     async def _telemetry_rate(self, msg: s.HwTelemetryRate, re: str | None) -> list[BaseModel]:
         """``hw.telemetry_rate``: the rate the device sends at. The browser still gets
-        at most ``BROWSER_TELEMETRY_HZ``; the joints and the recorder get every frame."""
+        at most ``BROWSER_MAX_HZ``; the joints and the recorder get every frame."""
         dev = self.manager.device(msg.device)
         if dev.info is not None and msg.hz > dev.info.capabilities.max_telemetry_hz:
             top = dev.info.capabilities.max_telemetry_hz
@@ -843,13 +841,13 @@ class SessionHardware:
                 self._motion_ended(event.device)
 
     def _telemetry_out(self, frame: TelemetryFrame) -> None:
-        """Send ``hw.telemetry`` at most ``BROWSER_TELEMETRY_HZ`` times a second per
+        """Send ``hw.telemetry`` at most ``BROWSER_MAX_HZ`` times a second per
         device. A frame that comes sooner waits; a newer one replaces it."""
         throttle = self._outgoing.setdefault(frame.device, _Throttle())
         throttle.pending = frame
         if throttle.timer is not None:
             return  # a send is due; it takes the newest frame
-        wait = throttle.sent + 1.0 / BROWSER_TELEMETRY_HZ - time.monotonic()
+        wait = throttle.sent + 1.0 / BROWSER_MAX_HZ - time.monotonic()
         if wait <= 0:
             self._send_telemetry(frame.device)
         else:
