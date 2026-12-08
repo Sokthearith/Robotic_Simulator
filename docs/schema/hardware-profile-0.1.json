@@ -1,5 +1,145 @@
 {
   "$defs": {
+    "BoardBlock": {
+      "additionalProperties": false,
+      "description": "How the board is built (ADR-0019): which board, its link and its pins.\n\nInformational for the backend: nothing in it is ever sent to the device.\nThe hardware setup (P6-T9) checks the pins against its catalog and\ngenerates the board's sketch from it. The motor, encoder, CAN node id and\ngear ratio stay in ``channels`` and ``mapping``.",
+      "properties": {
+        "id": {
+          "description": "The board's id in the hardware catalog, e.g. esp32_devkit",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "link": {
+          "default": "usb",
+          "description": "How the host reaches the board",
+          "enum": [
+            "usb",
+            "wifi"
+          ],
+          "title": "Link",
+          "type": "string"
+        },
+        "can": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanBlock"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "channels": {
+          "items": {
+            "$ref": "#/$defs/BoardChannel"
+          },
+          "title": "Channels",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "BoardBlock",
+      "type": "object"
+    },
+    "BoardChannel": {
+      "additionalProperties": false,
+      "properties": {
+        "ch": {
+          "description": "A channel of this device (devices[].channels[].ch)",
+          "minimum": 0,
+          "title": "Ch",
+          "type": "integer"
+        },
+        "pins": {
+          "description": "Pin role -> GPIO for this channel's driver and encoder, e.g. step, dir, en, enc_a, enc_b",
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,31}$": {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "title": "Pins",
+          "type": "object"
+        }
+      },
+      "required": [
+        "ch"
+      ],
+      "title": "BoardChannel",
+      "type": "object"
+    },
+    "CanBlock": {
+      "additionalProperties": false,
+      "description": "The CAN bus the board drives (an ODrive, P5-T11), and how it is wired.",
+      "properties": {
+        "backend": {
+          "description": "twai: the ESP32's built-in CAN with a transceiver on two pins; mcp2515: an SPI CAN module",
+          "enum": [
+            "twai",
+            "mcp2515"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "bitrate": {
+          "description": "bit/s, e.g. 250000 or 500000",
+          "exclusiveMinimum": 0,
+          "title": "Bitrate",
+          "type": "integer"
+        },
+        "crystal_hz": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The MCP2515 module's crystal, e.g. 8000000",
+          "title": "Crystal Hz"
+        },
+        "transceiver": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The transceiver chip, e.g. SN65HVD230",
+          "title": "Transceiver"
+        },
+        "pins": {
+          "description": "Pin role -> GPIO: tx and rx (twai), or cs, sck, miso, mosi, int (mcp2515)",
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,31}$": {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "title": "Pins",
+          "type": "object"
+        }
+      },
+      "required": [
+        "backend",
+        "bitrate"
+      ],
+      "title": "CanBlock",
+      "type": "object"
+    },
     "ChannelEntry": {
       "additionalProperties": false,
       "properties": {
@@ -70,6 +210,18 @@
           "minItems": 1,
           "title": "Channels",
           "type": "array"
+        },
+        "board": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoardBlock"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional: the board's catalog id, link, CAN back end and pins (ADR-0019). Never sent to the device"
         }
       },
       "required": [

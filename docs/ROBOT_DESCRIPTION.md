@@ -14,6 +14,13 @@
 > `# yaml-language-server: $schema=../docs/schema/robot-description-0.1.json`
 > as the first line of a robot file to get autocompletion and inline checks.
 >
+>
+> **Phase 6** ([PLAN-phase-6.md](PLAN-phase-6.md)): 📋 joints described by a
+> D-H row (§4a, P6-T2), 📋 GLB mesh visuals (§3, P6-T2 and P6-T5), 📋 robots
+> made in the robot editor (§13, P6-T6) and 📋 URDF import and export (§12,
+> P6-T3 and P6-T4). This page describes them already; the loader refuses
+> `dh` and `mesh` with a plain message until P6-T2 merges.
+>
 > **Examples:** [`robots/two_link_arm.yaml`](../robots/two_link_arm.yaml) (start
 > here), [`robots/scara.yaml`](../robots/scara.yaml),
 > [`robots/articulated.yaml`](../robots/articulated.yaml).
@@ -78,7 +85,30 @@ home:        { <joint_name>: <value> }  # optional; default 0 (or nearest in-lim
 | `cylinder` | `radius`, `length` (or `radius_top`, `radius_bottom`); optional `radius_inner`, `segments` | Axis along local **Z**, centred on its origin (unlike Three.js, which uses Y; the viewer converts). `radius_top` is at +Z. `radius_inner` makes a hollow tube. `segments` is a viewer hint only (e.g. 6 for a hex bolt) |
 | `sphere` | `radius` | |
 | `hull` | `r1`, `r2`, `length`, `thickness`; optional `holes: [{center: [x, y], radius}]` | 2D convex hull of a circle r1 at the origin and a circle r2 at +X·length, extruded along Z (centred). The rounded link-plate shape from v4. Holes go straight through |
-| `mesh` | `uri: meshes/x.glb`, `scale` | 🔮 Phase 6 (CAD/GLB). The loader rejects it until then. Collision will use its convex hull |
+| `mesh` | `uri: meshes/x.glb`; optional `scale: [x, y, z]` (default 1) | 📋 Phase 6 (P6-T2 loads it, P6-T5 draws it; [ADR-0018](adr/0018-glb-meshes-and-urdf.md)). The loader refuses it until then. See below |
+
+**Meshes (📋 Phase 6).** A `mesh` is a binary glTF file (`.glb`, the only
+format; convert STL or DAE with e.g. Blender first). Its `uri` is relative to
+the robot file, under a `meshes/` folder next to it: no `..`, no absolute
+path, no URL. glTF is Y-up; the viewer turns it into our Z-up frame once, at
+load, then applies `scale` and the shape's `origin`. A mesh is **visual
+only**: it is never used as collision geometry (its `collide` is ignored), so
+give the link collision primitives in `collisions` (a box or a cylinder
+around it is enough). A link whose only shapes are meshes is left out of the
+collision check, and the loader warns. While a mesh loads, or if it fails to,
+the viewer draws the link's collision primitives instead.
+
+```yaml
+- name: upper_arm
+  visuals:
+    - shape: mesh
+      uri: meshes/upper_arm.glb   # robots/meshes/upper_arm.glb
+      scale: [0.001, 0.001, 0.001]  # the file is in millimetres
+  collisions:
+    - shape: box
+      size: ["300mm", "80mm", "80mm"]
+      origin: {xyz: ["150mm", 0, 0]}
+```
 
 Bare numbers are metres. Any length may also be written as a string, e.g.
 `length: "300mm"`, and any `rpy` angle as e.g. `"90deg"`.
@@ -109,6 +139,36 @@ Bare numbers are metres. Any length may also be written as a string, e.g.
   `mimic: {joint: finger_left, multiplier: -1, offset: 0}`.
 - **Joint vector order:** the order of non-fixed joints in the file. This is
   the order used everywhere: API, sliders and hardware.
+
+### 4a. Joints from a D-H row (📋 Phase 6)
+
+Instead of `origin` and `axis`, a joint may give its **Denavit–Hartenberg**
+row ([ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md)), the way
+robotics courses and the owner's v6 prototype describe an arm. The **standard
+(distal)** convention is used: from frame *i−1*, turn θ about z, move d along
+z, move a along the new x, turn α about the new x.
+
+```yaml
+- name: shoulder
+  type: revolute
+  parent: base
+  child: link1
+  dh: {theta: 0, d: "100mm", a: "300mm", alpha: "90deg"}
+  limits: {lower: "-135deg", upper: "135deg"}
+```
+
+- `theta`, `d`, `a`, `alpha` are all required; units as everywhere (bare
+  numbers are metres and radians; `"90deg"`, `"150mm"` strings allowed).
+- The joint variable **adds** to `theta` (revolute, continuous) or to `d`
+  (prismatic). So `theta` is the joint's angle at q = 0.
+- A joint has `origin` + `axis` **or** `dh`, never both. D-H rows and origin
+  joints may be mixed in one chain: each D-H row starts from the previous
+  joint's D-H frame (the base frame for the first one).
+- `convention: modified` (Craig) is refused: only the standard convention is
+  supported.
+- The loader turns each row into an `origin` and `axis`, so FK, IK,
+  collision, the viewer and URDF export work as before. `GET /api/robots/{name}`
+  serves the joint with both its `origin` and its `dh` row (§10).
 
 **Tree rule:** every link except `base_link` is the `child` of exactly one
 joint. Branches are allowed, so a link may be the parent of several joints.
@@ -362,11 +422,50 @@ unconnected links), limits, home values and more.
 
 Beginner-friendly errors are a requirement, not a nice-to-have.
 
-## 12. Compatibility with URDF (🔮 Phase 6)
+## 12. Compatibility with URDF (📋 Phase 6)
 
-| This format | URDF |
-|---|---|
-| `links[].visuals` | `<link><visual>` (box, cylinder, sphere, mesh; `hull` exported as mesh) |
-| `joints[]` origin, axis, limits | `<joint>` same fields |
-| `end_effectors` | fixed joint + empty link |
-| `hardware`, `ik`, `display`, unit strings | not exported (or kept as `<!-- -->` comments / a ros2_control block) |
+URDF is the robot format of ROS. Phase 6 imports and exports **a subset** of it
+([ADR-0018](adr/0018-glb-meshes-and-urdf.md)): 📋 import (P6-T3), 📋 export
+(P6-T4), both in the robot editor (`POST /api/editor/urdf/import`,
+`GET /api/editor/robots/{name}.urdf`). The robot file stays the source of
+truth; a round trip keeps FK exactly.
+
+| This format | URDF | Import | Export |
+|---|---|---|---|
+| `links[]` | `<link>` | ✔ | ✔ |
+| `visuals`, `collisions`: box, cylinder, sphere | `<visual>`, `<collision>` with `<box>`, `<cylinder>`, `<sphere>` | ✔ | ✔ |
+| `mesh` (`.glb`) | `<mesh filename="….glb">` | ✔ | ✔ |
+| other mesh files (`.stl`, `.dae`, …) | `<mesh>` | a placeholder box, with a warning naming the file | — |
+| `hull` | — | — | a box around it, with a warning |
+| `joints[]`: revolute, continuous, prismatic, fixed; `origin`, `axis`, `limits` | `<joint>` with `<origin>`, `<axis>`, `<limit>` | ✔ | ✔ |
+| a `dh` row (§4a) | — | — | written as its `origin` (URDF has no D-H) |
+| `end_effectors` | a fixed joint to an empty link | — | ✔ |
+| `hardware` | — | — | an XML comment |
+| `ik`, `collision`, `display`, `home` | — | defaults | not exported |
+| — | `<transmission>`, `<gazebo>`, `<ros2_control>`, xacro | skipped, with a warning each | — |
+
+Import parses with the standard XML parser and refuses `<!ENTITY>`: a URDF
+can't make the backend read a file or the network. Unit strings are resolved
+on export (URDF is in metres and radians).
+
+## 13. Robots made in the robot editor (📋 Phase 6)
+
+The robot editor (`/editor.html`, 📋 P6-T7,
+[ADR-0016](adr/0016-robot-editor-ui.md)) saves robot files in the **user data
+folder** ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)), not in the
+repository:
+
+```
+~/.robotic_simulator/      ROBOTIC_SIMULATOR_HOME or --data-dir moves it
+  robots/<name>.yaml       this format, written by the editor
+  robots/meshes/…          their meshes
+  profiles/<name>.yaml     hardware profiles from the hardware setup
+```
+
+- `GET /api/robots` lists the built-in robots (`robots/` in the repository,
+  `source: "builtin"`) and the user's (`source: "user"`). A user robot can't
+  take a built-in name, and only user robots can be overwritten or deleted.
+- Names are `[a-z0-9_-]{1,64}`. Writes are atomic, and nothing outside the
+  folder is touched (`..`, absolute paths and reserved names are refused).
+- A saved file is an ordinary robot file: edit it by hand, copy it into
+  `robots/`, or share it.
