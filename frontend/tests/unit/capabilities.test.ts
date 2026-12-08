@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HwDevice } from '../../src/api/messages';
 import {
+  channelNote,
   channelProblem,
   channelWords,
   featureWords,
@@ -84,7 +85,14 @@ describe('capabilities in plain words', () => {
     expect(channelProblem(d, 1)).toBe("Channel 1 can't hold a position (it only does speed control).");
     expect(channelProblem(d, 2)).toBe("Channel 2 doesn't report its position.");
     expect(channelProblem(d, 3)).toBe("Channel 3 can't be controlled.");
-    expect(channelProblem(d, 7)).toBe('This device has no channel 7.');
+    expect(channelProblem(d, 7)).toBeNull(); // not listed: the backend can't judge it either
+    expect([0, 1, 2, 3, 7].map((ch) => channelNote(d, ch))).toEqual([
+      null,
+      "can't hold a position",
+      'no position reading',
+      "can't hold a position",
+      null,
+    ]);
     expect(channelProblem({ ...d, capabilities: undefined } as HwDevice, 1)).toBeNull();
   });
 });

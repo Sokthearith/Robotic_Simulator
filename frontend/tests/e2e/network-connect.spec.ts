@@ -78,6 +78,16 @@ test('connect a board over the network: the notice, a busy device, and a recent 
     await page.locator('#cw-net-port').fill(String(fake.port));
     await page.locator('#cw-net-host').press('Enter');
     await expect(page.locator('#cw-net-help')).toContainText(`Chosen: ${fake.host}:${fake.port}`);
+    // Editing the field drops the old choice: Connect never goes to an address the field doesn't show.
+    await page.locator('#cw-net-port').press('End');
+    await page.locator('#cw-net-port').pressSequentially('9');
+    await expect(page.locator('#cw-next')).toBeDisabled();
+    await expect(page.locator('#cw-net-help')).not.toContainText('Chosen');
+    await expect(page.locator('#cw-net-port')).toBeFocused();
+    await expect(page.locator('#cw-net-port')).toHaveValue(`${fake.port}9`);
+    await page.locator('#cw-net-port').press('Backspace');
+    await page.locator('#cw-net-use').click();
+    await expect(page.locator('#cw-net-help')).toContainText(`Chosen: ${fake.host}:${fake.port}`);
     await axe(page, 'dialog.cw');
 
     // ---- the notice first: nothing is sent until it is read ----------------
@@ -88,7 +98,7 @@ test('connect a board over the network: the notice, a busy device, and a recent 
     await expect(notice).toContainText(
       'Anyone on this network could connect to this device. Use it only on a network you trust, and keep the E-stop within reach.',
     );
-    await expect(page.locator('#cw-net-accept')).toBeFocused();
+    await expect(page.locator('#cw-net-cancel')).toBeFocused(); // the safe choice, like Skip tests
     await expect(page.locator('#cw-next')).toBeDisabled();
     expect(tcpConnects()).toBe(0);
     await axe(page, 'dialog.cw');

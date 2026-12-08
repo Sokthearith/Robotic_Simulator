@@ -96,22 +96,40 @@ export function hasFeature(device: HwDevice | null | undefined, feature: string)
   return device?.capabilities?.features.includes(feature) ?? false;
 }
 
+type Limit = 'no-control' | 'no-position-control' | 'no-position-reading';
+
+function channelLimit(device: HwDevice | null | undefined, ch: number): { limit: Limit; c: ChannelCaps } | null {
+  // Not listed (or no capabilities yet): the backend can't judge it either, and lets it through.
+  const c = device?.capabilities?.channels.find((x) => x.ch === ch);
+  if (!c) return null;
+  if (!c.control.includes('position')) return { limit: c.control.length ? 'no-position-control' : 'no-control', c };
+  if (!c.telemetry.includes('pos')) return { limit: 'no-position-reading', c };
+  return null;
+}
+
 /**
  * Why a channel can't drive a joint, in plain words; null when it can. A joint
  * needs position control and a position reading (`hw.map` refuses the rest
- * with `NOT_SUPPORTED`). A device without capabilities can't be judged: null.
+ * with `NOT_SUPPORTED`). A channel the capabilities don't list can't be judged: null.
  */
 export function channelProblem(device: HwDevice | null | undefined, ch: number): string | null {
-  const caps = device?.capabilities;
-  if (!caps) return null;
-  const c = caps.channels.find((x) => x.ch === ch);
-  if (!c) return `This device has no channel ${ch}.`;
-  if (!c.control.includes('position'))
-    return c.control.length
-      ? `Channel ${ch} can't hold a position (it only does ${listWords(words(CONTROL_WORDS, c.control))} control).`
-      : `Channel ${ch} can't be controlled.`;
-  if (!c.telemetry.includes('pos')) return `Channel ${ch} doesn't report its position.`;
-  return null;
+  const found = channelLimit(device, ch);
+  if (!found) return null;
+  switch (found.limit) {
+    case 'no-control':
+      return `Channel ${ch} can't be controlled.`;
+    case 'no-position-control':
+      return `Channel ${ch} can't hold a position (it only does ${listWords(words(CONTROL_WORDS, found.c.control))} control).`;
+    case 'no-position-reading':
+      return `Channel ${ch} doesn't report its position.`;
+  }
+}
+
+/** The same, short, for a channel list: `can't hold a position`, `no position reading`; null when it can. */
+export function channelNote(device: HwDevice | null | undefined, ch: number): string | null {
+  const found = channelLimit(device, ch);
+  if (!found) return null;
+  return found.limit === 'no-position-reading' ? 'no position reading' : "can't hold a position";
 }
 
 /** Why "Set zero here" isn't offered on this device, or null when it is. */

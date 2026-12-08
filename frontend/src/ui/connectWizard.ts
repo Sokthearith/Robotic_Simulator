@@ -57,7 +57,15 @@ import type {
 } from '../api/messages';
 import { WsRequestError, type WsClient } from '../api/ws';
 import { displayUnit } from '../robots/description';
-import { channelProblem, channelWords, featureWords, hasFeature, listWords, NO_SET_ZERO } from './capabilities';
+import {
+  channelNote,
+  channelProblem,
+  channelWords,
+  featureWords,
+  hasFeature,
+  listWords,
+  NO_SET_ZERO,
+} from './capabilities';
 import './connectWizard.css';
 
 // ===========================================================================
@@ -169,16 +177,25 @@ export function parseNetAddress(
     };
   const withPort = /^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/.exec(host);
   if (withPort) {
+    if (portPart !== '' && portPart !== withPort[3])
+      return {
+        address: null,
+        error: `The address says port ${withPort[3]!} and the Port field ${portPart}: give the port once.`,
+      };
     host = (withPort[1] ?? withPort[2])!;
     portPart = withPort[3]!;
   } else if (host.startsWith('[') && host.endsWith(']')) {
     host = host.slice(1, -1);
   }
   if (!host || host.length > 253) return { address: null, error: 'That address is too long.' };
-  if (host.includes(':') && !/^[0-9a-f:.]+$/i.test(host))
+  // What the backend accepts (api/schemas.py `_check_host`): an IP address, or a name of
+  // dot-separated labels made of letters, digits and inner hyphens.
+  if (host.includes(':') ? !isIpv6(host) : !isHostName(host))
     return {
       address: null,
-      error: 'That address has a colon in it. For an IPv6 address, use only hex digits and colons.',
+      error: host.includes(':')
+        ? "That isn't an IPv6 address. Put a port in the Port field, not after a name."
+        : 'A name uses only letters, digits, hyphens and dots between its parts, like robot.local or my-robot-1.local.',
     };
   const port = portPart === '' ? DEFAULT_TCP_PORT : Number(portPart);
   if (!/^\d+$/.test(portPart === '' ? '0' : portPart) || !Number.isInteger(port) || port < 1 || port > 65535)
@@ -187,6 +204,27 @@ export function parseNetAddress(
       error: 'The port is a whole number from 1 to 65535 (5757 unless your board says otherwise).',
     };
   return { address: { host, port }, error: null };
+}
+
+const HOST_LABEL = /^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$/;
+
+/** A host name (or an IPv4 address, which has the same shape): `robot.local`, `192.168.1.40`. */
+function isHostName(host: string): boolean {
+  return host
+    .replace(/\.$/, '')
+    .split('.')
+    .every((label) => HOST_LABEL.test(label));
+}
+
+/** An IPv6 address, with an optional zone (`fe80::1%eth0`), as the URL parser reads one. */
+function isIpv6(host: string): boolean {
+  const [addr, zone, ...rest] = host.split('%');
+  if (rest.length || zone === '' || (zone !== undefined && !/^[A-Za-z0-9_.-]+$/.test(zone))) return false;
+  try {
+    return new URL(`http://[${addr!}]/`).hostname.startsWith('[');
+  } catch {
+    return false;
+  }
 }
 
 /** `robot.local:5757`, `[fe80::1]:5757`. */
@@ -1541,6 +1579,11 @@ export class ConnectWizardView {
     const active = document.activeElement;
     const inside = active instanceof HTMLElement && this.dialog.contains(active) && active !== this.dialog;
     const focusId = inside ? active.id : this.lastFocus;
+    // A rebuild while typing (an edit dropped a stale choice) keeps the caret where it was.
+    const caret =
+      inside && active instanceof HTMLInputElement && typeof active.selectionStart === 'number'
+        ? [active.selectionStart, active.selectionEnd ?? active.selectionStart]
+        : null;
 
     for (const child of [...this.dialog.childNodes]) if (child !== this.live) child.remove();
     this.live.before(this.header(s), this.stepper(s), this.alerts(s), this.body(s), this.footer(s));
@@ -1555,11 +1598,15 @@ export class ConnectWizardView {
     this.shownConfirmSkip = s.step === 'test' && s.test.confirmSkip;
     const noticeShown = s.netNotice && !this.shownNetNotice;
     this.shownNetNotice = s.netNotice;
-    const wanted = skipShown ? 'cw-skip-cancel' : noticeShown ? 'cw-net-accept' : focusId;
+    // The network notice: focus on its safe choice too, so a second Enter doesn't connect unread.
+    const wanted = skipShown ? 'cw-skip-cancel' : noticeShown ? 'cw-net-cancel' : focusId;
     const found = wanted ? document.getElementById(wanted) : null;
     const target = found && this.dialog.contains(found) ? found : this.fallbackFocus(wanted, s);
-    if (target && this.dialog.contains(target) && !target.matches(':disabled')) target.focus();
-    else if (!this.dialog.contains(document.activeElement) || document.activeElement === this.dialog) {
+    if (target && this.dialog.contains(target) && !target.matches(':disabled')) {
+      target.focus();
+      if (caret && target.id === focusId && target instanceof HTMLInputElement && target.setSelectionRange)
+        target.setSelectionRange(caret[0]!, caret[1]!);
+    } else if (!this.dialog.contains(document.activeElement) || document.activeElement === this.dialog) {
       // The focused control is gone (e.g. a new step): start at the primary action.
       const next = document.getElementById('cw-next');
       if (next && !next.matches(':disabled')) next.focus();
@@ -2301,7 +2348,9 @@ export class ConnectWizardView {
             h(
               'option',
               { value: c, selected: row.channel === c },
-              channelProblem(this.wizard.state.device, c) ? `Channel ${c} (can't hold a position)` : `Channel ${c}`,
+              channelNote(this.wizard.state.device, c)
+                ? `Channel ${c} (${channelNote(this.wizard.state.device, c)!})`
+                : `Channel ${c}`,
             ),
           ),
         ),
@@ -2382,6 +2431,17 @@ export class ConnectWizardView {
   private netHostText = '';
   private netPortText = '';
 
+  /** Connect must never go to an address other than the one in the fields: an edit drops the old choice. */
+  private dropStaleNetChoice(): void {
+    const c = this.wizard.state.choice;
+    if (c?.kind !== 'tcp') return;
+    const { address } = parseNetAddress(this.netHostText, this.netPortText);
+    if (!address || address.host !== c.host || address.port !== c.port) this.wizard.choose(null);
+  }
+
+  /** What last opened "Network (Wi-Fi)" by itself; a user who closes it keeps it closed until that changes. */
+  private netOpenedFor = '';
+
   /**
    * A board on Wi-Fi (ADR-0010): its address and port, the recent addresses, and
    * before the first network connect in this browser, the notice that anyone on
@@ -2389,7 +2449,10 @@ export class ConnectWizardView {
    */
   private networkSection(s: Readonly<WizardState>): HTMLElement {
     const chosen = s.choice?.kind === 'tcp' ? s.choice : null;
-    if (chosen || s.netNotice || s.netError || s.recent.length > 0) this.openDetails.add('cw-network');
+    const reason = JSON.stringify([chosen, s.netNotice, s.netError, s.recent.length > 0]);
+    if ((chosen || s.netNotice || s.netError || s.recent.length > 0) && reason !== this.netOpenedFor)
+      this.openDetails.add('cw-network');
+    this.netOpenedFor = reason;
     const use = (): void => {
       const host = document.getElementById('cw-net-host');
       const port = document.getElementById('cw-net-port');
@@ -2444,7 +2507,10 @@ export class ConnectWizardView {
               value: this.netHostText,
               'aria-describedby': 'cw-net-help',
               'aria-invalid': s.netError ? 'true' : null,
-              oninput: (ev: Event) => (this.netHostText = (ev.target as HTMLInputElement).value),
+              oninput: (ev: Event) => {
+                this.netHostText = (ev.target as HTMLInputElement).value;
+                this.dropStaleNetChoice();
+              },
               onkeydown: onEnter,
             }),
           ),
@@ -2460,7 +2526,10 @@ export class ConnectWizardView {
               autocomplete: 'off',
               placeholder: String(DEFAULT_TCP_PORT),
               value: this.netPortText,
-              oninput: (ev: Event) => (this.netPortText = (ev.target as HTMLInputElement).value),
+              oninput: (ev: Event) => {
+                this.netPortText = (ev.target as HTMLInputElement).value;
+                this.dropStaleNetChoice();
+              },
               onkeydown: onEnter,
             }),
           ),
@@ -2580,7 +2649,12 @@ export class ConnectWizardView {
             placeholder: '/dev/ttyUSB0 or COM3',
             value: this.typedPath,
             'aria-describedby': 'cw-port-path-help',
-            oninput: (ev: Event) => (this.typedPath = (ev.target as HTMLInputElement).value),
+            oninput: (ev: Event) => {
+              this.typedPath = (ev.target as HTMLInputElement).value;
+              // Connect must never go to a path other than the one in the field.
+              const c = this.wizard.state.choice;
+              if (c?.kind === 'serial' && c.typed && c.port !== this.typedPath.trim()) this.wizard.choose(null);
+            },
             onkeydown: (ev: Event) => {
               if ((ev as KeyboardEvent).key === 'Enter') {
                 ev.preventDefault();

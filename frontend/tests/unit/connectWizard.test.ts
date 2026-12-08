@@ -1437,6 +1437,11 @@ describe('parseNetAddress', () => {
     ['fe80::1', '', { host: 'fe80::1', port: 5757 }],
     ['[fe80::1]', '', { host: 'fe80::1', port: 5757 }],
     ['[fe80::1]:5800', '', { host: 'fe80::1', port: 5800 }],
+    ['[fe80::1]:5800', '5800', { host: 'fe80::1', port: 5800 }],
+    ['fe80::1%eth0', '', { host: 'fe80::1%eth0', port: 5757 }],
+    ['my-robot-1.local', '', { host: 'my-robot-1.local', port: 5757 }],
+    ['robot.local.', '', { host: 'robot.local.', port: 5757 }],
+    ['ROBOT', '', { host: 'ROBOT', port: 5757 }],
   ])('%j port %j is %j', (host, port, address) => {
     expect(parseNetAddress(host, port)).toEqual({ address, error: null });
   });
@@ -1454,7 +1459,19 @@ describe('parseNetAddress', () => {
     ['robot.local', '57.5', /1 to 65535/],
     ['robot.local', 'abc', /1 to 65535/],
     ['x'.repeat(254), '', /too long/],
-    ['robot:local:x', '', /colon/],
+    ['robot:local:x', '', /isn't an IPv6 address/],
+    ['a:b', '', /isn't an IPv6 address/],
+    ['fe80::1%', '', /isn't an IPv6 address/],
+    ['fe80::zz', '', /isn't an IPv6 address/],
+    // Names the backend refuses (api/schemas.py _check_host): refused here, before the notice.
+    ['robot_1.local', '', /letters, digits, hyphens/],
+    ['a..b', '', /letters, digits, hyphens/],
+    ['-robot.local', '', /letters, digits, hyphens/],
+    ['robot-.local', '', /letters, digits, hyphens/],
+    ['robot!', '', /letters, digits, hyphens/],
+    ['rob\u00f6t.local', '', /letters, digits, hyphens/],
+    [`${'a'.repeat(64)}.local`, '', /letters, digits, hyphens/],
+    ['robot.local:5800', '5757', /give the port once/],
   ])('refuses %j port %j in plain words', (host, port, error) => {
     const r = parseNetAddress(host, port);
     expect(r.address).toBeNull();
