@@ -2,9 +2,16 @@
 // transceiver such as a TJA1050 or an MCP2562 (ADR-0014,
 // docs/boards/esp32-can-odrive.md).
 //
-// - The ESP-IDF TWAI driver (driver/twai.h) buffers frames in FreeRTOS
-//   queues of its own: send() and receive() only touch the queues, with a
-//   timeout of 0, so they never block the control tick.
+// - Received frames wait in the ESP-IDF TWAI driver's (driver/twai.h) own
+//   queue. Frames to send wait in an ordered software queue (CanTxFifo, 32
+//   frames, no heap) that feeds the controller one frame at a time, from
+//   send() and receive() (the driver's own transmit queue is off). Nothing
+//   blocks the control tick.
+// - dropPending() removes matching frames from that queue, and aborts the
+//   one in the controller (twai_stop + twai_start: reset mode aborts a
+//   transmission) if it matches. With no other node to acknowledge (every
+//   drive unpowered) the controller retries its frame forever, and it would
+//   reach the drive at power-up.
 // - Classic CAN, every id accepted (the ODrive channel filters by node id).
 // - Bit rates 125k, 250k, 500k and 1M (the ODrive's are 125k..1M; the
 //   owner's bench runs 250k).
@@ -26,6 +33,7 @@
 
 #include <stdint.h>
 
+#include "../../../can/CanTxFifo.h"
 #include "../../../can/ICanBus.h"
 
 namespace robosim {
@@ -38,7 +46,9 @@ class TwaiCanBus : public ICanBus {
     int rx_pin = 4;  ///< from the transceiver's RXD (CRX)
     /// bit/s: 125000, 250000, 500000 or 1000000; begin() refuses others.
     uint32_t bitrate = 250000;
-    uint8_t tx_queue = 32;  ///< frames
+    /// Unused since the ordered software queue (CanTxFifo::kCapacity frames);
+    /// kept so existing Config code still builds.
+    uint8_t tx_queue = 32;
     uint8_t rx_queue = 64;  ///< frames
   };
 
@@ -56,8 +66,11 @@ class TwaiCanBus : public ICanBus {
   bool receive(CanFrame* frame) override;
   bool healthy() const override { return healthy_; }
   CanBusStats stats() const override { return stats_; }
+  uint8_t dropPending(uint32_t mask, uint32_t match) override;
 
   const Config& config() const { return config_; }
+  /// Frames waiting in the software queue.
+  uint8_t queued() const { return tx_.size(); }
   /// The controller's error counters at the last status read.
   uint32_t txErrors() const { return tx_errors_; }
   uint32_t rxErrors() const { return rx_errors_; }
@@ -73,6 +86,8 @@ class TwaiCanBus : public ICanBus {
   /// Read the controller's state (at most every kStatusPeriodMs unless
   /// `force`): track bus off, start recovery, restart after it.
   void refresh(bool force);
+  /// Hand the oldest queued frame to the controller if it is free.
+  void pump();
 
   Config config_;
   bool installed_ = false;
@@ -83,6 +98,8 @@ class TwaiCanBus : public ICanBus {
   uint32_t tx_errors_ = 0;
   uint32_t rx_errors_ = 0;
   CanBusStats stats_;
+  CanTxFifo tx_;
+  CanFrame in_controller_;  ///< the frame last handed to the controller
 };
 
 }  // namespace esp32

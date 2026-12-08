@@ -69,6 +69,10 @@ RoboSimDevice device(board::kDeviceName, board::kBoardName, board::kFwVersion);
 
 void controlTick(void* /*arg*/, float dt) { device.controlTick(dt); }
 
+/// The longest setup() waits for the ODrive's first heartbeat (two of its
+/// 100 ms periods and a margin).
+constexpr uint32_t kFirstHeartbeatWaitMs = 250;
+
 }  // namespace
 
 void setup() {
@@ -92,6 +96,19 @@ void setup() {
   device.addChannel(channel0, channel0.channelInfo());
   device.begin(transport, esp32board);
   esp32board.startControlTask(&controlTick, nullptr);
+
+  // 4. Give the ODrive time to be heard (it sends a heartbeat every 100 ms)
+  //    before the first host message is read: ENABLE needs one (SAFETY.md
+  //    rule 1), and a host that connects as the board resets sends it at once.
+  //    An ODrive that stays silent is reported when ENABLE is refused.
+  const uint32_t start = millis();
+  for (;;) {
+    esp32board.lock();  // the control task updates the channel
+    const bool heard = channel0.online();
+    esp32board.unlock();
+    if (heard || millis() - start >= kFirstHeartbeatWaitMs) break;
+    delay(5);
+  }
 }
 
 void loop() { device.poll(); }

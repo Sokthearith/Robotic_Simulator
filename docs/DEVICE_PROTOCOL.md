@@ -94,7 +94,7 @@ The backend's mapping converts joint values to actuator values
 | `GET_CAPABILITIES` | — | `CAPABILITIES` |
 | `GET_STATUS` | — | `STATUS` |
 | `CONFIGURE_JOINT` | `ch`, `motor: {...}`, `encoder: {...}`, `limits: {min, max, vel, acc}`, `pid?: {kp, ki, kd, i_max}`, `stop_mode` | `ACK` / `NACK`. `pid` sets every gain it names (`i_max` omitted: no bound); without `pid` the channel keeps the gains it has (its defaults, or the last `pid` or `SET_GAINS`) |
-| `ENABLE` / `DISABLE` | `ch?` (all if omitted) | `ACK` / `NACK` |
+| `ENABLE` / `DISABLE` | `ch?` (all if omitted) | `ACK` / `NACK`. `ENABLE` is all or nothing: a latched fault on any of the channels → `NACK` with that fault's code; a channel whose driver isn't ready refuses it too and nothing is enabled. The ODrive channel ([ADR-0014](adr/0014-odrive-can-channel.md)): `NACK DRIVER` (and `DRIVER` latched) when the drive sent no heartbeat in the last 500 ms or reports an axis error; `NACK CONFIG` while the board's current limit isn't set (`kCurrentLimitA` 0); `NACK NOT_ENABLED` while a `Clear_Errors` waits for the drive to confirm it. The `msg` says which |
 | `SET_POSITION` | `ch`, `pos`, `vel_max?`, `ack?` | `ACK`, unless `ack: false` (see §5) |
 | `SET_VELOCITY` | `ch`, `vel`, `ack?` | `ACK`, unless `ack: false` |
 | `GET_FEEDBACK` | `ch?` | `FEEDBACK` |
@@ -103,7 +103,7 @@ The backend's mapping converts joint values to actuator values
 | `STOP` | `ch?`, `mode: "decel" \| "hold" \| "disable"` | `ACK` (always processed first) |
 | `CLEAR_FAULT` | `ch?` | `ACK` / `NACK` |
 | `SET_ZERO` | `ch`, `pos` | `ACK`: sets the current encoder reading to `pos` |
-| `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); ✅ FakeDevice (P5-T4, `plant=True`) and the firmware library (P5-T9, a board opts in per channel with `ChannelInfo.gains`) |
+| `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. Exception, the ODrive channel ([ADR-0014](adr/0014-odrive-can-channel.md)): `vel_gain` and `vel_integrator_gain` travel in one CAN frame, so until the firmware knows both (named once, or the board's `kGainsMatchDrive`), naming only one is `NACK INVALID` with that reason. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); ✅ FakeDevice (P5-T4, `plant=True`) and the firmware library (P5-T9, a board opts in per channel with `ChannelInfo.gains`) |
 
 ### Device → host
 

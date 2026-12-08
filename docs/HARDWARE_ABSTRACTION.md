@@ -381,10 +381,10 @@ command the motor. Call it at a fixed rate (1 kHz) from a timer task.
 | `IMotor` | `enable()`, `disable()`, `enabled()`, `setOutput(u)`, `capabilities()` → `MotorCapabilities {max_output, velocity_output, current_sense}`, `current()` | 🟡 `StepDirMotor` (ESP32: a hardware timer; STM32: 32-bit timer PWM), 🟡 `PioStepMotor` (RP2040 PIO), 🟡 `PwmHBridgeMotor` (DC, Arduino), ✅ `SimMotor`; 📋 `HobbyServo`, ODrive over CAN (Phase 5), 🔮 `BldcFocMotor` |
 | `IEncoder` | `begin()`, `update(dt)` (once per tick, before reading), `readCounts()`, `position()`, `velocity()`, `healthy()` | 🟡 `QuadratureEncoder` (ESP32 PCNT, overflow handled), 🟡 `TimerEncoder` (STM32 timer encoder mode, 16 bits extended in software), 🟡 `PioQuadratureEncoder` (RP2040 PIO), 🟡 `InterruptQuadratureEncoder` (Arduino pin interrupts), ✅ `SimEncoder`; 📋 `As5047Encoder` (SPI), `As5600Encoder` (I²C), `AbzEncoder` (+ index homing), `StepCountEncoder` (open-loop fallback) |
 | `IController` | `update(target, measured, dt)` → `u`, `reset()`, `setGains(PidGains)` (also while running, for `SET_GAINS`: the integral is kept, clamped to the new `i_max`), `setOutputLimit(limit)`, `shift(delta)` (after `SET_ZERO`) | ✅ `PidController` (anti-windup, derivative on measurement); 📋 `PassThrough` |
-| `IChannel` | What `RoboSimDevice` drives: `begin()`, `configure(limits, pid*, stop_mode)`, `enable()`, `setPosition(pos, vel_max)`, `setVelocity(vel)`, `stop(mode)`, `update(dt)`, `setZero(pos)`, `raiseFault(code)`, `clearFault()`, `takeNewFault(&code)`, `state()` → `{enabled, homed, fault}`, `telemetry(signal)`, `setGains(gains, count)` (by name, `SET_GAINS`) | ✅ `Channel` (the loop on this board); 🟡 `ODriveChannel` (the loop in an ODrive, over CAN, P5-T11: tested against `SimODrive`, bench tests pending) |
+| `IChannel` | What `RoboSimDevice` drives: `begin()`, `configure(limits, pid*, stop_mode)`, `enable()`, `setPosition(pos, vel_max)`, `setVelocity(vel)`, `stop(mode)`, `update(dt)`, `setZero(pos)`, `raiseFault(code)`, `clearFault()`, `takeNewFault(&code)`, `state()` → `{enabled, homed, fault}`, `telemetry(signal)`, `setGains(gains, count)` (by name, `SET_GAINS`), `checkEnable()` (default Ok: called for every channel of an `ENABLE` before any is enabled; anything else refuses it, nothing enabled), `refusal()` (default none: the `msg` for a refused `ENABLE` or `SET_GAINS`) | ✅ `Channel` (the loop on this board); 🟡 `ODriveChannel` (the loop in an ODrive, over CAN, P5-T11: tested against `SimODrive`, bench tests pending) |
 | `ChannelInfo` (a struct) | What a channel reports in `CAPABILITIES`: `motor`, `encoder` and `control` types, `telemetry` fields, `max_rate_hz`, an optional `settings`, and optional `gains` (the names `SET_GAINS` takes; with them the device lists `pid_tuning`) | ✅ `ChannelInfo::defaults()` (FakeDevice's channel), ✅ `ChannelInfo::pidDefaults()` (the same with `kp`, `ki`, `kd`, `i_max`), 🟡 `ClosedLoopStepperSettings::channelInfo()` |
 | `IDriverSettings` | `configure(motor, encoder)`: applies `CONFIGURE_JOINT`'s `motor` and `encoder` objects (steps per rev, microsteps, CPR…) to the drivers; `false` refuses with `NACK CONFIG`, whose `msg` is `refusal()` when the settings give one | 🟡 `ClosedLoopStepperSettings` (ESP32, STM32, RP2040: one copy each for now), 🟡 `DcQuadratureSettings` (Arduino), 🟡 `ODriveChannel`'s node check (`motor.node_id` must be the firmware's) |
-| `ICanBus` | `begin()`, `send(frame)`, `receive(&frame)` (neither blocks), `healthy()`, `stats()`; classic CAN frames | 🟡 `TwaiCanBus` (ESP32's own controller + a transceiver), 🟡 `Mcp2515CanBus` (an MCP2515 SPI module, autowp-mcp2515), ✅ `SimCanBus` (tests, `native_device --odrive`) |
+| `ICanBus` | `begin()`, `send(frame)`, `receive(&frame)` (neither blocks), `healthy()`, `stats()`, `dropPending(mask, match)` (drop queued frames not yet sent, the controller's own too if it can abort it; default none); classic CAN frames | 🟡 `TwaiCanBus` (ESP32's own controller + a transceiver), 🟡 `Mcp2515CanBus` (an MCP2515 SPI module, autowp-mcp2515), ✅ `SimCanBus` (tests, `native_device --odrive`) |
 
 `Channel` (or `PidChannel`, which brings its own `PidController`) ties one
 motor, one encoder and one controller together with the limits, a
@@ -406,9 +406,13 @@ and streams the trajectory to it: the ODrive stays in position mode
 moving, every 10 ms at rest. A stream that stops leaves the drive holding a
 position, never running at an old speed. `ENABLE` sends velocity 0, the
 position to hold, the mode, the drive's own limits (`Set_Limits`) and then
-closed loop, each queued only after the one before it; the back ends keep
-frame order (`Mcp2515CanBus` through an ordered software queue, since its
-three buffers go out highest first). It asks for the encoder estimate every
+closed loop, each queued only after the one before it, and only for a drive
+that sent a heartbeat in the last 500 ms with no axis error (else `NACK
+DRIVER`); the back ends keep frame order (an ordered software queue feeding
+the controller one frame at a time: the MCP2515's three buffers go out
+highest first). Disabling drops the axis's frames still queued
+(`dropPending`) before IDLE, so nothing held for an unpowered drive reaches
+it later. It asks for the encoder estimate every
 10 ms (unless the ODrive sends it unasked) and the current every 100 ms
 (RTR frames). STOP `disable` and every fault except `LIMIT` put the axis in
 IDLE in the same tick; the watchdog does the configured `stop_mode`, like

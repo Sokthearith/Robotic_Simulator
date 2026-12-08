@@ -35,6 +35,21 @@ class CanTxFifo {
     }
   }
   void clear() { head_ = count_ = 0; }
+  /// Remove every frame whose `id & mask == match` (standard or extended),
+  /// keeping the others in order. How many were removed.
+  uint8_t removeMatching(uint32_t mask, uint32_t match) {
+    uint8_t kept = 0;
+    for (uint8_t i = 0; i < count_; ++i) {
+      const CanFrame f = items_[(head_ + i) % kCapacity];
+      if ((f.id & mask) != match) {
+        items_[(head_ + kept) % kCapacity] = f;
+        ++kept;
+      }
+    }
+    const uint8_t removed = static_cast<uint8_t>(count_ - kept);
+    count_ = kept;
+    return removed;
+  }
   uint8_t size() const { return count_; }
   bool empty() const { return count_ == 0; }
 
