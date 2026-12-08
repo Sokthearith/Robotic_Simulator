@@ -1,5 +1,5 @@
 /**
- * Phase 3 P3-T10 (docs/PLAN-phase-3.md, Step 5): connect wizard step ④
+ * Phase 3 P3-T10 (Phase 3 plan, Step 5): connect wizard step ④
  * "Test and enable", against FakeDevice in-process and on a pseudo-terminal.
  *
  * Connect and map `two_link_arm`. The motors can't go on before every joint

@@ -1,28 +1,40 @@
-"""The hardware profile format ``hardware-profile/0.1`` as pydantic models.
+"""The hardware profile formats ``hardware-profile/0.1`` and ``/0.2`` as pydantic models.
 
 These models describe the file **as written** (unit strings allowed). The
-loader turns a validated file into a ``HardwareProfile``. The JSON Schema in
-``docs/schema/hardware-profile-0.1.json`` is generated from these models;
-regenerate it from the repository root with::
+loader turns a validated file into a ``HardwareProfile``. The JSON Schemas in
+``docs/schema/hardware-profile-0.1.json`` and ``-0.2.json`` are generated
+from these models; regenerate them from the repository root with::
 
     .venv/bin/python -m robotic_simulator.hardware.profiles
+
+**0.2** (Phase 7, P7-T1; ADR-0025, ADR-0026, ADR-0027) adds, per channel,
+``driver_model``, ``supply_v``, ``level_shifter``, ``motor_feedback`` (what the
+hardware is; never sent), ``encoder2`` and ``pid_source`` (ADR-0025),
+``servo`` (ADR-0026), ``gains`` and ``calibrated`` (ADR-0027); per mapped
+joint, ``limits`` that may only narrow the robot file's (checked against the
+robot by the loader, P7-T20). ``ProfileFile`` reads both versions; a 0.1 file
+using a 0.2 field is refused, naming the field. ``ProfileFile01`` is the 0.1
+format exactly, kept for its JSON Schema.
 
 Spec: docs/HARDWARE_ABSTRACTION.md §5.
 """
 
 from __future__ import annotations
 
+import datetime
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from robotic_simulator.hardware.transports.serial import DEFAULT_BAUD
 from robotic_simulator.model.schema import JointQuantity, Name
 
 SCHEMA_ID = "hardware-profile/0.1"
+SCHEMA_ID_02 = "hardware-profile/0.2"
 VID_PID_PATTERN = r"^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$"
 SCHEMA_FILE = "hardware-profile-0.1.json"
+SCHEMA_FILES = {"0.1": SCHEMA_FILE, "0.2": "hardware-profile-0.2.json"}
 
 
 class Strict(BaseModel):
@@ -180,7 +192,9 @@ class MapEntry(Strict):
     """Checked by the loader (it needs the joint's type): an angle or a length."""
 
 
-class ProfileFile(Strict):
+# ``hardware-profile/0.1`` exactly, for its JSON Schema (files load with
+# ``ProfileFile``). No docstring: it would change the committed schema.
+class ProfileFile01(Strict):
     schema_: Literal["hardware-profile/0.1"] = Field(alias="schema")
     robot: Name = Field(description="The robot file this profile is for (its name)")
     devices: list[Device] = Field(min_length=1)
@@ -193,17 +207,176 @@ class ProfileFile(Strict):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, populate_by_name=True)
 
 
-def json_schema() -> dict[str, Any]:
-    schema = ProfileFile.model_json_schema(by_alias=True)
+# --------------------------------------------------------------------------
+# hardware-profile/0.2 (Phase 7)
+
+GainName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+
+
+class ServoBlock(Strict):
+    """An RC servo's pulse range and park angle (ADR-0026, SAFETY.md rule 12)."""
+
+    min_us: int = Field(ge=300, le=3000, description="Pulse width at one end of the travel, µs")
+    max_us: int = Field(ge=300, le=3000, description="Pulse width at the other end, µs")
+    range: JointQuantity = Field(description='The travel between min_us and max_us, e.g. "180deg"')
+    park: JointQuantity = Field(
+        description="The joint position the servo jumps to at every Enable motors;"
+        " within the joint's limits (the enable dialog names it)"
+    )
+
+    @model_validator(mode="after")
+    def _pulse_order(self) -> ServoBlock:
+        if self.min_us >= self.max_us:
+            raise ValueError("servo: min_us must be less than max_us")
+        return self
+
+
+def _iso(value: Any) -> Any:
+    """YAML reads ``2026-12-08`` as a date: keep it as its ISO text."""
+    return value.isoformat() if isinstance(value, datetime.date) else value
+
+
+CalibStepName = Literal["wiring", "direction", "gear", "zero", "limits", "tuning"]
+
+
+class CalibratedBlock(Strict):
+    """What the calibration wizard did, and when (ADR-0027): the "✓ calibrated" mark."""
+
+    date: Annotated[str, BeforeValidator(_iso)] = Field(
+        pattern=r"^\d{4}-\d{2}-\d{2}", description="ISO date (and time), e.g. 2026-12-08"
+    )
+    steps: list[CalibStepName] = Field(min_length=1)
+
+
+class ChannelEntry02(ChannelEntry):
+    """A ``hardware-profile/0.2`` channel."""
+
+    driver_model: Name | None = Field(
+        default=None,
+        description="The driver board, an id in the hardware catalog (e.g. tmc2209)."
+        " Informational: never sent",
+    )
+    supply_v: float | None = Field(
+        default=None, gt=0, description="The motor supply voltage, V. Informational"
+    )
+    level_shifter: bool | None = Field(
+        default=None,
+        description="A 3.3 V -> 5 V level shifter sits between the board and a 5 V-logic"
+        " driver. Informational",
+    )
+    motor_feedback: Name | None = Field(
+        default=None,
+        description="The drive's own motor feedback, a key of its catalog entry"
+        " (abz, spi, hall). Informational",
+    )
+    encoder2: Part | None = Field(
+        default=None,
+        description="A second encoder, on the joint (ADR-0025); sent in CONFIGURE_JOINT",
+    )
+    pid_source: Literal["motor", "joint"] | None = Field(
+        default=None,
+        description="Which encoder the PID follows; motor when absent. joint needs encoder2",
+    )
+    servo: ServoBlock | None = Field(
+        default=None, description="RC servo settings (motor type rc_servo only)"
+    )
+    gains: dict[GainName, Annotated[float, Field(ge=0)]] | None = Field(
+        default=None,
+        description="Named gains (the channel's gains capability), sent with SET_GAINS"
+        " at every Enable motors (ADR-0027)",
+    )
+    calibrated: CalibratedBlock | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ChannelEntry02:
+        if self.pid_source == "joint" and self.encoder2 is None:
+            raise ValueError("pid_source: joint needs a second encoder (encoder2)")
+        if self.servo is not None and self.motor.type != "rc_servo":
+            raise ValueError(f"servo settings need motor type rc_servo, not {self.motor.type}")
+        return self
+
+
+class Device02(Device):
+    channels: list[ChannelEntry02] = Field(min_length=1)  # type: ignore[assignment]
+
+
+class LimitsOverride(Strict):
+    """Travel limits found by calibration: only ever narrower than the robot file's."""
+
+    lower: JointQuantity | None = None
+    upper: JointQuantity | None = None
+
+
+class MapEntry02(MapEntry):
+    limits: LimitsOverride | None = Field(
+        default=None,
+        description="Narrower travel limits (ADR-0027); a wider value is refused when the"
+        " profile loads",
+    )
+
+
+_FIELDS_02 = {
+    "channel": set(ChannelEntry02.model_fields) - set(ChannelEntry.model_fields),
+    "mapping": set(MapEntry02.model_fields) - set(MapEntry.model_fields),
+}
+
+
+class ProfileFile(Strict):
+    """A hardware profile file, ``hardware-profile/0.1`` or ``/0.2``."""
+
+    schema_: Literal["hardware-profile/0.1", "hardware-profile/0.2"] = Field(alias="schema")
+    robot: Name = Field(description="The robot file this profile is for (its name)")
+    devices: list[Device02] = Field(min_length=1)
+    mapping: dict[Name, MapEntry02 | None] = Field(
+        default_factory=dict,
+        description="Joint name -> device channel. null leaves the joint unmapped,"
+        " even if the robot file gives it a default",
+    )
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, populate_by_name=True)
+
+    @model_validator(mode="after")
+    def _version_fields(self) -> ProfileFile:
+        if self.schema_ != SCHEMA_ID:
+            return self
+        used = [
+            f"devices[{i}].channels[{j}].{name}"
+            for i, d in enumerate(self.devices)
+            for j, c in enumerate(d.channels)
+            for name in sorted(_FIELDS_02["channel"] & c.model_fields_set)
+        ] + [
+            f"mapping.{joint}.{name}"
+            for joint, m in self.mapping.items()
+            if m is not None
+            for name in sorted(_FIELDS_02["mapping"] & m.model_fields_set)
+        ]
+        if used:
+            need = "this field needs" if len(used) == 1 else "these fields need"
+            raise ValueError(
+                f"{', '.join(used)}: {need} schema: {SCHEMA_ID_02} (this file says {SCHEMA_ID})"
+            )
+        return self
+
+
+def json_schema(version: Literal["0.1", "0.2"] = "0.1") -> dict[str, Any]:
+    model: type[BaseModel] = ProfileFile01 if version == "0.1" else ProfileFile
+    schema = model.model_json_schema(by_alias=True)
+    extra = (
+        ""
+        if version == "0.1"
+        else " 0.2 adds the driver model, supply, second encoder, servo, gains,"
+        " calibration and narrowed limits (Phase 7)."
+    )
     return {
         **schema,
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": f"https://github.com/Sokthearith/Robotic_Simulator/docs/schema/{SCHEMA_FILE}",
-        "title": "Hardware profile 0.1",
+        "$id": "https://github.com/Sokthearith/Robotic_Simulator/docs/schema/"
+        + SCHEMA_FILES[version],
+        "title": f"Hardware profile {version}",
         "description": "The boards a robot runs on, and which joint drives which channel."
-        " See docs/HARDWARE_ABSTRACTION.md §5.",
+        f" See docs/HARDWARE_ABSTRACTION.md §5.{extra}",
     }
 
 
-def json_schema_text() -> str:
-    return json.dumps(json_schema(), indent=2) + "\n"
+def json_schema_text(version: Literal["0.1", "0.2"] = "0.1") -> str:
+    return json.dumps(json_schema(version), indent=2) + "\n"

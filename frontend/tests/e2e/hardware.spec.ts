@@ -1,5 +1,5 @@
 /**
- * Phase 2 "Done when" (docs/PLAN-phase-2.md, P2-T9): in the browser, against
+ * Phase 2 "Done when" (Phase 2 plan, P2-T9): in the browser, against
  * FakeDevice in-process and on a pseudo-terminal serial port, a user lists
  * ports, connects, sees the board's identity and capabilities, maps joints to
  * channels, watches the link and telemetry, sees an injected fault in the

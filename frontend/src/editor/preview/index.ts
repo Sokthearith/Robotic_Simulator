@@ -1,5 +1,5 @@
 /**
- * The 3D preview of the draft (P6-T7, docs/PLAN-phase-6.md Step 4): the robot
+ * The 3D preview of the draft (P6-T7, Phase 6 plan Step 4): the robot
  * as a stick figure with its D-H frames drawn (x red, y green, z blue), the
  * selected joint in amber. Two modes, as in v6: **Manual** (a slider per joint)
  * and **Demo** (every joint sweeps through its range).

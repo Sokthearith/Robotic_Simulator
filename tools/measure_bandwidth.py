@@ -2,7 +2,7 @@
 
 How many bytes is one ``TELEMETRY`` line for 1-7 channels and 1-5 fields, and
 how often can a device send it? The answer decides binary protocol v1
-(PLAN-phase-5.md, decision 6): v1 goes into the Phase 6 plan only if v0 can't
+(Phase 5 plan, decision 6): v1 goes into the Phase 6 plan only if v0 can't
 carry **500 Hz x 2 channels x pos, vel, err** in at most 50 % of a 921,600
 baud serial link.
 
@@ -92,7 +92,7 @@ SHARE = 0.5  # of the link, for telemetry
 TCP_BITS_PER_S = 2_000_000
 TCP_HEADER_BYTES = 40  # IPv4 (20) + TCP (20), per line
 
-# Decision 6 of PLAN-phase-5.md.
+# Decision 6 of Phase 5 plan.
 DECISION_CHANNELS = 2
 DECISION_FIELDS = ("pos", "vel", "err")
 DECISION_HZ = 500

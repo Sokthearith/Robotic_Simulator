@@ -67,11 +67,13 @@ from robotic_simulator.kinematics.fk import forward_kinematics
 from robotic_simulator.model import RobotCatalog, RobotDescriptionError, RobotModel
 from robotic_simulator.model.loader import did_you_mean
 from robotic_simulator.model.robot import Joint
+from robotic_simulator.session import jog as session_jog
 from robotic_simulator.session.kinematics import (
     DefaultKinematics,
     Kinematics,
     KinematicsUnavailable,
 )
+from robotic_simulator.session.motion import SessionMotion
 
 JOG_MAX_ANGLE = math.radians(5.0)
 """``hw.jog`` bound for revolute joints, rad."""
@@ -170,6 +172,8 @@ class RobotSession:
         self.speed = s.SPEED_FIRST_MOTION
         """Hardware mode: the speed cap, a fraction of each joint's velocity limit."""
         self._collision: tuple[RobotModel, tuple[float, ...], CollisionReport] | None = None
+        self.motion = SessionMotion(self)
+        """``motion.*`` and ``program.*`` (Phase 7, ``session/motion.py``, P7-T3)."""
 
     @property
     def clock(self) -> Callable[[], float]:
@@ -205,6 +209,16 @@ class RobotSession:
     @property
     def moving(self) -> bool:
         return self.source is not None and self.source.read().moving
+
+    def busy(self) -> bool:
+        """Something plays (a program, P7-T3): ``api/ws.py`` keeps streaming ``state``
+        even while the joints rest (a dwell)."""
+        return self.motion.busy()
+
+    def drain_events(self) -> list[BaseModel]:
+        """Unsolicited messages to send (``program.progress``, ``program.done``);
+        ``api/ws.py`` asks with every streamed ``state``."""
+        return self.motion.events()
 
     def state(self) -> s.State | None:
         """The current state message, or ``None`` before a robot is loaded."""
@@ -285,6 +299,11 @@ class RobotSession:
                 model, _ = self._robot()
                 poses = self._kin.poses(model, self._joint_vector(model, q))
                 return [s.FkResultMessage(re=re, links=poses.links, ee=poses.ee)]
+            # Phase 7 (P7-T1): routed to the modules that bring them
+            case s.MotionPlan() | s.ProgramCheck() | s.ProgramRun() | s.ProgramStop():
+                return self.motion.handle(msg, re)
+            case s.IkJog():
+                return session_jog.jog(self, msg, re)
         raise SessionError("BAD_MESSAGE", f"unhandled message type {type(msg).__name__}")
 
     def _load_robot(self, name: str, re: str | None) -> list[BaseModel]:

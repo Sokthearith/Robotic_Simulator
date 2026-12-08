@@ -1,6 +1,6 @@
 """Generic forward kinematics (``kinematics.fk``), Phase 1.5 Step 3.
 
-Acceptance (docs/PLAN-phase-1.5.md, Step 3): the generic FK equals the v4
+Acceptance (Phase 1.5 plan, Step 3): the generic FK equals the v4
 FK, after the Y-up -> Z-up conversion, to < 1e-9 m on 1,000 random in-limit
 poses, for both v4 robots. The tree walk is also checked against the
 obviously-correct reference in ``reference_fk.py`` on every robot file and on a

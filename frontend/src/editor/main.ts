@@ -7,24 +7,29 @@
  * `table/` and `preview/` (P6-T7), `diagram/` (P6-T8), `hardware/` (P6-T10).
  * Kinematics stay in the backend (ADR-0001): views ask `api/rest.ts` for
  * frames and draw what comes back.
+ *
+ * Phase 7 (P7-T1, ADR-0023): once the robot builder lands (P7-T13,
+ * `builder/index.ts` says `BUILDER_READY`), a *Builder* tab is added before
+ * the others and becomes the start view. Until then nothing changes.
  */
 import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/jetbrains-mono';
 import '../styles.css';
-import { ArrowLeft, Cpu, PencilRuler, Waypoints, createIcons } from 'lucide';
+import { ArrowLeft, Blocks, Cpu, PencilRuler, Waypoints, createIcons } from 'lucide';
+import { BUILDER_READY, mount as mountBuilder, type EditorTab } from './builder';
 import { mount as mountDiagram } from './diagram';
 import { mount as mountHardware } from './hardware';
 import { mount as mountPreview } from './preview';
 import { createEditorState } from './selection';
 import { mount as mountTable } from './table';
 
-const TABS = ['robot', 'diagram', 'hardware'] as const;
-type Tab = (typeof TABS)[number];
+type Tab = EditorTab;
+const TABS: readonly Tab[] = BUILDER_READY ? ['builder', 'robot', 'diagram', 'hardware'] : ['robot', 'diagram', 'hardware'];
 
 /** The tab a URL hash names (`#diagram`), or the first. */
 function tabFromHash(hash: string): Tab {
   const name = hash.replace(/^#/, '');
-  return (TABS as readonly string[]).includes(name) ? (name as Tab) : 'robot';
+  return (TABS as readonly string[]).includes(name) ? (name as Tab) : TABS[0]!;
 }
 
 /** WAI-ARIA tabs: one tab selected and focusable, its panel shown. */
@@ -63,8 +68,33 @@ function wireTabs(): void {
   window.addEventListener('hashchange', () => showTab(tabFromHash(location.hash), false));
 }
 
+/** The *Builder* tab and its panel, first in the tab list (only once the builder has landed). */
+function addBuilderTab(): HTMLElement {
+  const robotTab = document.getElementById('tab-robot')!;
+  const tab = document.createElement('button');
+  tab.id = 'tab-builder';
+  tab.type = 'button';
+  tab.className = robotTab.className;
+  tab.setAttribute('role', 'tab');
+  tab.setAttribute('aria-controls', 'panel-builder');
+  tab.innerHTML = '<i data-lucide="blocks" class="h-4 w-4" aria-hidden="true"></i> Builder';
+  robotTab.before(tab);
+  const panel = document.createElement('section');
+  panel.id = 'panel-builder';
+  panel.setAttribute('role', 'tabpanel');
+  panel.setAttribute('aria-labelledby', 'tab-builder');
+  panel.tabIndex = 0;
+  panel.hidden = true;
+  const host = document.createElement('div');
+  host.id = 'editor-builder';
+  panel.append(host);
+  document.getElementById('panel-robot')!.before(panel);
+  return host;
+}
+
 function start(): void {
-  createIcons({ icons: { ArrowLeft, Cpu, PencilRuler, Waypoints } });
+  const builderHost = BUILDER_READY ? addBuilderTab() : null;
+  createIcons({ icons: { ArrowLeft, Blocks, Cpu, PencilRuler, Waypoints } });
   if (new URLSearchParams(location.search).get('theme') === 'light') {
     document.documentElement.classList.replace('dark', 'light');
   }
@@ -74,6 +104,7 @@ function start(): void {
   // The 3D preview (P6-T7) fetches `state.preview` once per edit; the diagram only draws it.
   mountDiagram(document.getElementById('editor-diagram')!, state, { fetchPreview: false });
   mountHardware(document.getElementById('editor-hardware')!, state);
+  if (builderHost) mountBuilder(builderHost, { state, showTab: (tab) => showTab(tab, false) });
   wireTabs();
   showTab(tabFromHash(location.hash), false);
 }

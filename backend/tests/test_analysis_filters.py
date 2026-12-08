@@ -1,6 +1,6 @@
 """P5-T2: the low-pass and Kalman filters.
 
-Acceptance (docs/PLAN-phase-5.md, Step 2): the low-pass attenuates a tone at
+Acceptance (Phase 5 plan, Step 2): the low-pass attenuates a tone at
 10× its cutoff by ≥ 19 dB; the Kalman velocity's RMS error on a noisy
 ramp-and-sine (σ = 1 encoder count) is ≤ ⅓ of the finite difference's; each
 function runs on 30,000 samples in < 50 ms.

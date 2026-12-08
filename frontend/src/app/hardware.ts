@@ -1,5 +1,5 @@
 /**
- * What the app shell knows about hardware (docs/PLAN-phase-2.md P2-T9).
+ * What the app shell knows about hardware (Phase 2 plan P2-T9).
  *
  * `HardwareShell` follows the `hw.*` and `session.mode` messages of one tab
  * and keeps what the status bar, the STOP button and the fault banner show:

@@ -331,7 +331,7 @@ Good to know:
 ### Control and analysis (✅ Phase 5)
 
 The messages for tuning a joint's controller, recording telemetry and
-analysing it ([PLAN-phase-5.md](PLAN-phase-5.md); ADRs
+analysing it (ADRs
 [0011](adr/0011-live-gain-tuning.md), [0012](adr/0012-telemetry-recording-and-analysis.md),
 [0013](adr/0013-step-test-through-the-motion-path.md)). The types are in place
 (P5-T1) and every request works (✅ P5-T6). Recording ids come from

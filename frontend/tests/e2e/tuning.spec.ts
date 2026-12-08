@@ -1,5 +1,5 @@
 /**
- * Phase 5 P5-T8 (docs/PLAN-phase-5.md, Step 5): the tuning panel against a
+ * Phase 5 P5-T8 (Phase 5 plan, Step 5): the tuning panel against a
  * FakeDevice with the PID plant (`--plant`, P5-T4), connected over TCP
  * through the connect wizard (the in-process fake has no plant).
  *

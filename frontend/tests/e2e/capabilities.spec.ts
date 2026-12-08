@@ -1,5 +1,5 @@
 /**
- * P4-T9 (docs/PLAN-phase-4.md): the wizard follows what the device can do
+ * P4-T9 (Phase 4 plan): the wizard follows what the device can do
  * (its CAPABILITIES), never the board's name. A FakeDevice describes a
  * smaller board: no `set_zero`, and channel 1 does speed control only.
  *

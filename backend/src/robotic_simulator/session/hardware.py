@@ -111,8 +111,11 @@ from robotic_simulator.joints.hardware import check_command
 from robotic_simulator.model import RobotModel
 from robotic_simulator.model.loader import did_you_mean
 from robotic_simulator.session import tuning
+from robotic_simulator.session.calibration import SessionCalibration
+from robotic_simulator.session.patterns import SessionPatterns
 from robotic_simulator.session.robot_session import RobotSession, SessionError
 from robotic_simulator.telemetry import BROWSER_MAX_HZ
+from robotic_simulator.telemetry.bandwidth import TelemetryAuto
 
 log = logging.getLogger(__name__)
 
@@ -172,6 +175,15 @@ class SessionHardware:
         """The ``hw.step`` waiting for its joint to settle."""
         self._last_recording: str | None = None
         """The id of this session's last ``hw.record.start`` recording."""
+        # Phase 7 (P7-T1): each part gets its requests, every hardware event, a new
+        # robot and the socket closing, so its task never edits this file.
+        self.calibration = SessionCalibration(self)
+        """``hw.bench.confirm``, ``hw.calib.*`` and ``require_bench`` (P7-T25)."""
+        self.lab = SessionPatterns(self)
+        """``hw.pattern.*`` and ``analysis.encoders`` (P7-T23)."""
+        self.telemetry_auto = TelemetryAuto(self)
+        """``hw.telemetry_auto`` (P7-T23)."""
+        self._parts = (self.calibration, self.lab, self.telemetry_auto)
 
     # -- lifecycle ------------------------------------------------------------
     def attach(self) -> None:
@@ -189,6 +201,8 @@ class SessionHardware:
             await hardware.aclose()
         for task in list(self._tasks):
             task.cancel()
+        for part in self._parts:
+            await part.close()
 
     def devices(self) -> list[s.HwDevice]:
         """Every connected device, as this session sees it (sent after ``session.hello``)."""
@@ -199,6 +213,8 @@ class SessionHardware:
         model = self.session.model
         if self.profile is not None and (model is None or model.name != self.profile.robot):
             self.profile = None
+        for part in self._parts:
+            part.on_robot_loaded()
         if not self.mapping:
             return []
         self.mapping.clear()
@@ -379,6 +395,28 @@ class SessionHardware:
                 return await self._filter(msg, re)
             case s.AnalysisSysid():
                 return await self._sysid(msg, re)
+            # Phase 7 (P7-T1): routed to the parts that bring them
+            case (
+                s.HwBenchConfirm()
+                | s.HwCalibWiring()
+                | s.HwCalibDirection()
+                | s.HwCalibGear()
+                | s.HwCalibProtractor()
+                | s.HwCalibZero()
+                | s.HwCalibMarkEnd()
+                | s.HwCalibAutotune()
+                | s.HwCalibSave()
+            ):
+                return await self.calibration.handle(msg, re)
+            case s.HwPatternStart() | s.HwPatternStop() | s.AnalysisEncoders():
+                return await self.lab.handle(msg, re)
+            case s.HwTelemetryAuto():
+                return await self.telemetry_auto.handle(msg, re)
+            case s.HwGainsRead() | s.HwGainsSave():
+                raise SessionError(
+                    "NOT_AVAILABLE",
+                    f"'{msg.type}' isn't available in this version yet: it comes with P7-T20",
+                )
         raise SessionError("BAD_MESSAGE", f"unhandled message type {type(msg).__name__}")
 
     async def _connect(self, spec: ConnectSpec) -> str:
@@ -406,7 +444,7 @@ class SessionHardware:
             self._held = None
             for event in held:
                 if event.device != target:
-                    self._on_event(event)
+                    self._handle_event(event)  # the parts saw it already
         mine = [e for e in held if e.device == target]
         if mine:
             return [self._device_message(mine[-1], re), *self._after_device_change(mine[-1])]
@@ -1154,6 +1192,11 @@ class SessionHardware:
 
     # -- events ---------------------------------------------------------------
     def _on_event(self, event: HwEvent) -> None:
+        for part in self._parts:  # Phase 7: every event, held or not
+            part.on_event(event)
+        self._handle_event(event)
+
+    def _handle_event(self, event: HwEvent) -> None:
         match event:
             case DeviceChanged():
                 if self._held is not None:

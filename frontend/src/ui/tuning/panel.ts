@@ -773,7 +773,7 @@ export class TuningPanel {
       : "Nothing applied from this tab yet, so the values the board runs now aren't shown here.";
     const notController = t.control === 'you' ? null : 'Another tab controls this device, so gains are set from there.';
     this.setAction(this.apply, notController, this.busy.has('gains') ? 'Applying…' : null);
-    // The last good gains, one click away (PLAN-phase-5 risks: bad gains make a joint oscillate).
+    // The last good gains, one click away (Phase 5 plan risks: bad gains make a joint oscillate).
     const plan = restorePlan(this.previous.get(channel), applied, avail.names);
     this.restoreBox.hidden = plan === null;
     if (plan) {

@@ -1,6 +1,7 @@
 """WebSocket message types (docs/WEBSOCKET_API.md). The frontend mirror is
 ``frontend/src/api/messages.ts``; ``backend/tests/contract/ws_examples.json``
-holds one example of every type, and both sides test against it.
+(with ``ws_examples.p5.json`` and ``ws_examples.p7.json``) holds one example of
+every type, and both sides test against it.
 
 Every message is one JSON object ``{"v": 1, "type": "<namespace.action>", ...}``.
 Requests may carry an ``id``; the reply carries it back as ``re``.
@@ -42,6 +43,9 @@ ErrorCode = Literal[
     "NOT_SUPPORTED",  # the device can't do it (its CAPABILITIES); nothing was sent
     "NOT_AVAILABLE",  # not available yet (a request whose handler hasn't landed)
     "CONFIRM_NEEDED",  # hw.gains: a gain over 10x its current value; resend with confirm
+    # Phase 7 (P7-T1): ADR-0030 and ADR-0029
+    "SIM_ONLY",  # program.run (and other simulator-only requests) in hardware mode
+    "BENCH_NOT_CONFIRMED",  # a bench motion before hw.bench.confirm (SAFETY.md rule 11)
     "INTERNAL_ERROR",
 ]
 
@@ -191,6 +195,10 @@ class HwEnable(_Request):
     """Configure and enable every mapped channel; the speed cap starts at 25 %."""
 
     type: Literal["hw.enable"] = "hw.enable"
+    confirm_servos: dict[str, float] | None = None
+    """Phase 7 (ADR-0026, SAFETY.md rule 12; 📋 P7-T20): each RC servo joint that
+    will jump, and the park angle (rad or m) the user was shown. Without it, or
+    with a stale one, a robot with servos is refused with ``CONFIRM_NEEDED``."""
 
 
 class HwDisable(_Request):
@@ -243,8 +251,9 @@ class HwSetZero(_Request):
 # ---- Client -> server: control and analysis (Phase 5, section 5) -----------
 
 GainValue = Annotated[float, Field(ge=0, allow_inf_nan=False)]
-SeriesName = Literal["pos", "vel", "cur", "err", "out", "target"]
-"""A telemetry field, or ``target`` (``pos + err``, the device's setpoint)."""
+SeriesName = Literal["pos", "vel", "cur", "err", "out", "target", "pos2"]
+"""A telemetry field, or ``target`` (``pos + err``, the device's setpoint).
+``pos2``: the second encoder's position (Phase 7, ADR-0025)."""
 
 
 class HwTelemetryRate(_Request):
@@ -315,6 +324,305 @@ class AnalysisSysid(_Request):
     model: Literal["fopdt", "dc_motor"]
 
 
+# ---- Client -> server: Phase 7 (docs/PLAN-phase-7.md, WEBSOCKET_API.md §8) ----
+#
+# Each request answers NOT_AVAILABLE, naming its task, until that task lands.
+
+Profile = Literal["trapezoid", "quintic"]
+"""The speed profile of a move: a trapezoid (constant acceleration) or a quintic
+polynomial (smooth acceleration); both respect the joints' limits (P7-T2)."""
+MoveKind = Literal["joint", "linear"]
+"""``joint``: every joint on its own profile, arriving together. ``linear``: the
+tool in a straight line (IK every 5 mm or 2°), orientation by slerp."""
+SpeedFraction = Annotated[float, Field(gt=0, le=1)]
+"""A fraction of each joint's velocity and acceleration limits (the UI's speed %)."""
+JOG_STEP_MAX_M = 0.05
+"""``ik.jog``: the largest step along one axis, m (the simulator; hardware: 5 mm)."""
+JOG_TURN_MAX_RAD = 0.2617993877991494
+"""``ik.jog``: the largest turn about one axis, rad (15°; hardware: 5°)."""
+JogStep = Annotated[float, Field(ge=-JOG_STEP_MAX_M, le=JOG_STEP_MAX_M)]
+JogTurn = Annotated[float, Field(ge=-JOG_TURN_MAX_RAD, le=JOG_TURN_MAX_RAD)]
+PROGRAM_SCHEMA = "program/0.1"
+PROGRAM_MAX_WAYPOINTS = 200
+
+
+class Waypoint(BaseModel):
+    """One waypoint of a program: where to go, and how to get there from the
+    previous one (or from where the robot is, for the first)."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    name: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    q: Annotated[list[float], Field(min_length=1)]
+    """The joint values, SI, in the program's ``joint_order``."""
+    move: MoveKind = "joint"
+    speed: SpeedFraction = 1.0
+    dwell: Annotated[float, Field(ge=0, le=60)] = 0.0
+    """Seconds to wait after arriving."""
+    profile: Profile = "trapezoid"
+
+
+class ProgramJson(BaseModel):
+    """A motion program, ``program/0.1`` (docs/schema/program-0.1.json; ADR-0030).
+    Saved and loaded as a JSON file; a program for another robot, or other
+    joints, is refused."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        allow_inf_nan=False,
+        serialize_by_alias=True,
+        validate_by_name=True,
+        validate_by_alias=True,
+    )
+
+    schema_: Literal["program/0.1"] = Field(alias="schema")
+    name: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    robot: str
+    """The robot's name (``session.robot_loaded``)."""
+    joint_order: Annotated[list[str], Field(min_length=1)]
+    """The robot's moving joints, in order: each waypoint's ``q`` follows it."""
+    ee: str | None = None
+    """The end effector a linear segment moves in a straight line; the first one when absent."""
+    waypoints: Annotated[list[Waypoint], Field(min_length=1, max_length=PROGRAM_MAX_WAYPOINTS)]
+
+
+def program_json_schema_text() -> str:
+    """``docs/schema/program-0.1.json``, generated from ``ProgramJson``
+    (``backend/tests/test_p7_stubs.py`` fails if the committed file is stale)."""
+    import json
+
+    schema = ProgramJson.model_json_schema(by_alias=True)
+    full = {
+        **schema,
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://github.com/Sokthearith/Robotic_Simulator/docs/schema/program-0.1.json",
+        "title": "Motion program 0.1",
+        "description": "Waypoints the simulator plays as one timeline (ADR-0030; never on"
+        " hardware). Joint values in SI units, in the robot's joint order."
+        " See docs/WEBSOCKET_API.md §8.",
+    }
+    return json.dumps(full, indent=2) + "\n"
+
+
+class MotionPlan(_Request):
+    """Plan one move without playing it (P7-T2/T3): ``motion.planned``."""
+
+    type: Literal["motion.plan"] = "motion.plan"
+    q: Annotated[list[float], Field(min_length=1)]
+    """Where to go: joint values, SI, in ``joint_order``."""
+    start: Annotated[list[float], Field(min_length=1)] | None = None
+    """Where from; the last commanded pose when absent."""
+    move: MoveKind = "joint"
+    speed: SpeedFraction = 1.0
+    profile: Profile = "trapezoid"
+    ee: str | None = None
+    """``linear``: the end effector moved in a straight line; the first one when absent."""
+
+
+class ProgramCheck(_Request):
+    """Plan a whole program and check it for collisions, without playing it: ``program.checked``."""
+
+    type: Literal["program.check"] = "program.check"
+    program: ProgramJson
+
+
+class ProgramRun(_Request):
+    """Play a program in the simulator (ADR-0030: never on hardware, ``SIM_ONLY``).
+    Checked first, like ``program.check``; a colliding program is refused."""
+
+    type: Literal["program.run"] = "program.run"
+    program: ProgramJson
+    loop: bool = False
+    """Start again from the first waypoint after the last, until ``program.stop``."""
+    playback: Annotated[float, Field(ge=0.1, le=4.0)] = 1.0
+    """Playback speed: 0.5 plays it at half speed. The plan itself doesn't change."""
+
+
+class ProgramStop(_Request):
+    """Stop the program at the current sample: ``program.done`` with ``reason: "stopped"``."""
+
+    type: Literal["program.stop"] = "program.stop"
+
+
+class IkJog(_Request):
+    """Move the tool by a small step (P7-T4): the current TCP ⊕ the step, in the
+    world frame or the tool's own frame, solved by the robot's IK. Answered
+    like ``ik.solve`` with ``apply``: ``ik.result``, then ``state``. In
+    hardware mode each step is at most 5 mm and 5°, and is checked like any move."""
+
+    type: Literal["ik.jog"] = "ik.jog"
+    frame: Literal["world", "tool"] = "world"
+    dxyz: tuple[JogStep, JogStep, JogStep] = (0.0, 0.0, 0.0)
+    """m, along x, y, z of ``frame``."""
+    drpy: tuple[JogTurn, JogTurn, JogTurn] = (0.0, 0.0, 0.0)
+    """rad, about x, y, z of ``frame``; only for robots with ``ik.orientation: full``."""
+    ee: str | None = None
+
+
+class HwBenchConfirm(_Request):
+    """The user confirms the motors are on the bench (off the mechanism, or the
+    joint free to turn) and the E-stop is in reach (ADR-0029, SAFETY.md rule 11).
+    Lasts for the session; asked again after a reconnect, a fault or a new robot."""
+
+    type: Literal["hw.bench.confirm"] = "hw.bench.confirm"
+    on_bench: Literal[True]
+    estop_in_reach: Literal[True]
+
+
+PatternKind = Literal["back_and_forth", "sine", "triangle"]
+
+
+class HwPatternStart(_Request):
+    """A test pattern on one joint (P7-T23, ADR-0029): generated in the backend
+    around the joint's command, checked first (limits, collisions over one
+    period, ≤ 15° (15 mm) and ≤ 25 % of the velocity limit on a device), recorded
+    while it runs, stopped by STOP, a fault, a disconnect or closing the tab."""
+
+    type: Literal["hw.pattern.start"] = "hw.pattern.start"
+    joint: str
+    kind: PatternKind
+    amplitude: Annotated[float, Field(gt=0)]
+    """Peak distance from the start, rad or m."""
+    period: Annotated[float, Field(gt=0, le=60)]
+    """Seconds per cycle."""
+    cycles: Annotated[int, Field(ge=1, le=1000)] = 1
+
+
+class HwPatternStop(_Request):
+    type: Literal["hw.pattern.stop"] = "hw.pattern.stop"
+
+
+class HwCalibWiring(_Request):
+    """Calibration, wiring (P7-T25): motors off, the user turns the joint by
+    hand; each encoder that sees it moving gets a tick, and two encoders that
+    count opposite ways are found. ``hw.calib.result`` after ``seconds``."""
+
+    type: Literal["hw.calib.wiring"] = "hw.calib.wiring"
+    joint: str
+    seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
+
+
+class HwCalibDirection(_Request):
+    """Calibration, direction: a ``TEST_MOVE`` (MCU-driven motors) or a 5°
+    closed-loop jog (drives with their own loop) finds reversed motors and
+    encoders. Again with ``observed``: the user's check by eye, no motion."""
+
+    type: Literal["hw.calib.direction"] = "hw.calib.direction"
+    joint: str
+    observed: Literal["as_model", "reversed"] | None = None
+    """How the joint moved, seen by the user: the model's positive way, or the other."""
+
+
+class HwCalibGear(_Request):
+    """Calibration, gear ratio measured: ±15° back and forth at ≤ 25 %, motor
+    encoder against the joint encoder (a joint with ``encoder2``)."""
+
+    type: Literal["hw.calib.gear"] = "hw.calib.gear"
+    joint: str
+
+
+class HwCalibProtractor(_Request):
+    """Calibration, gear ratio with a protractor: first ``move`` (≤ 15°, rad or
+    m) makes a move; then ``measured``, what the user read, gives the ratio."""
+
+    type: Literal["hw.calib.protractor"] = "hw.calib.protractor"
+    joint: str
+    move: float | None = None
+    measured: float | None = None
+
+    @model_validator(mode="after")
+    def _one_of(self) -> HwCalibProtractor:
+        if (self.move is None) == (self.measured is None):
+            raise ValueError("give either move (to make the move) or measured (what you read)")
+        return self
+
+
+class HwCalibZero(_Request):
+    """Calibration, zero of an absolute joint encoder: the ``zero_offset`` that
+    makes the current position read ``value``, proposed for the profile
+    (ADR-0028: incremental encoders use ``hw.set_zero`` every session)."""
+
+    type: Literal["hw.calib.zero"] = "hw.calib.zero"
+    joint: str
+    value: float = 0.0
+
+
+class HwCalibMarkEnd(_Request):
+    """Calibration, travel ends: motors off, the user moves the joint by hand to
+    one end; its position becomes that end, with a margin. The limits proposed
+    may only narrow the robot file's (ADR-0027)."""
+
+    type: Literal["hw.calib.mark_end"] = "hw.calib.mark_end"
+    joint: str
+    end: Literal["lower", "upper"]
+
+
+class HwCalibAutotune(_Request):
+    """Calibration, first tuning (ADR-0029): ≤ 6 step tests that raise or lower
+    ``kp`` / ``pos_gain``, stopping on overshoot. ``action: keep`` keeps the best
+    gains found, ``discard`` restores the starting ones."""
+
+    type: Literal["hw.calib.autotune"] = "hw.calib.autotune"
+    joint: str
+    action: Literal["run", "keep", "discard"] = "run"
+    step: Annotated[float, Field(gt=0)] | None = None
+    """rad or m, at most 5° (5 mm); default 5° (5 mm)."""
+    overshoot: Annotated[float, Field(gt=0, le=50)] = 10.0
+    """%, stop as soon as a run overshoots more."""
+    max_runs: Annotated[int, Field(ge=1, le=6)] = 6
+    confirm: bool = False
+    """Allow a gain above 10× its starting value (else ``CONFIRM_NEEDED``)."""
+
+
+class HwCalibSave(_Request):
+    """Calibration, save: what the steps found (gear ratio, direction, second
+    encoder invert, absolute zero, gains, servo park angle, narrowed limits, and
+    a ``calibrated`` block) is written to the hardware profile (ADR-0027)."""
+
+    type: Literal["hw.calib.save"] = "hw.calib.save"
+    joints: list[str] | None = None
+    """None: every joint with something to save."""
+    profile: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    """The profile to write (user folder); the one in use when absent."""
+
+
+class HwGainsRead(_Request):
+    """Read a joint's live gains from the device (``GET_GAINS``, ADR-0027): ``hw.gains``
+    with ``source: "device"``. ``NOT_SUPPORTED`` without ``get_gains`` in ``features``."""
+
+    type: Literal["hw.gains.read"] = "hw.gains.read"
+    joint: str
+
+
+class HwGainsSave(_Request):
+    """Save a joint's applied gains to the hardware profile (ADR-0027): ``hw.profile_saved``."""
+
+    type: Literal["hw.gains.save"] = "hw.gains.save"
+    joint: str
+    profile: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    """The profile to write (user folder); the one in use when absent."""
+
+
+class HwTelemetryAuto(_Request):
+    """Let the backend choose a device's telemetry rate (P7-T23): the highest that
+    keeps the link ≤ 50 % busy for its encoding, channels and fields. Answered
+    by ``hw.telemetry_budget`` (and ``hw.device`` when the rate changes)."""
+
+    type: Literal["hw.telemetry_auto"] = "hw.telemetry_auto"
+    device: DeviceId
+    on: bool = True
+    """False: keep the rate it has; ``hw.telemetry_rate`` sets one by hand."""
+
+
+class AnalysisEncoders(_Request):
+    """Compare the motor and joint encoders of a recording (P7-T23; a joint with
+    ``encoder2``): ``analysis.encoder_compare``."""
+
+    type: Literal["analysis.encoders"] = "analysis.encoders"
+    recording: str
+    joint: str
+
+
 ClientMessage = Annotated[
     SessionHello
     | SessionLoadRobot
@@ -340,7 +648,28 @@ ClientMessage = Annotated[
     | HwRecordStop
     | HwStep
     | AnalysisFilter
-    | AnalysisSysid,
+    | AnalysisSysid
+    # Phase 7 (P7-T1; WEBSOCKET_API.md §8): NOT_AVAILABLE until each task lands
+    | MotionPlan
+    | ProgramCheck
+    | ProgramRun
+    | ProgramStop
+    | IkJog
+    | HwBenchConfirm
+    | HwPatternStart
+    | HwPatternStop
+    | HwCalibWiring
+    | HwCalibDirection
+    | HwCalibGear
+    | HwCalibProtractor
+    | HwCalibZero
+    | HwCalibMarkEnd
+    | HwCalibAutotune
+    | HwCalibSave
+    | HwGainsRead
+    | HwGainsSave
+    | HwTelemetryAuto
+    | AnalysisEncoders,
     Field(discriminator="type"),
 ]
 
@@ -473,6 +802,9 @@ class ChannelCapabilitiesJson(_Strict):
     max_rate_hz: int
     gains: list[str] | None = None
     """The names ``hw.gains`` takes for this channel; absent: not tunable live."""
+    encoder2: list[str] | None = None
+    """Phase 7 (ADR-0025; 📋 P7-T19): the types a second (joint) encoder on this
+    channel may be; absent: no second encoder."""
 
 
 class CapabilitiesJson(_Strict):
@@ -539,6 +871,9 @@ class HwMotion(_Reply):
     enabled: bool
     speed: float
     """Fraction of each joint's velocity limit, 0.05 to 1."""
+    measured_only: list[str] | None = None
+    """Phase 7 (ADR-0026; 📋 P7-T20): encoder-only joints, left out of
+    ``hw.enable``: measured, never moved."""
 
 
 class HwZeroed(_Reply):
@@ -584,6 +919,9 @@ class TelemetryChannel(_Strict):
     err: float | None = None
     out: float | None = None
     """Controller output."""
+    pos2: float | None = None
+    """Phase 7 (ADR-0025; 📋 P7-T19): the second encoder's position (the one
+    the PID doesn't follow), actuator units like ``pos``."""
 
 
 # ---- Server -> client: control and analysis (Phase 5) ----------------------
@@ -612,6 +950,9 @@ class StepMetricsJson(_Strict):
     rise_time: float | None = None
     peak_time: float | None = None
     settling_time: float | None = None
+    iae: float | None = None
+    """Phase 7 (📋 P7-T23): the integral of the absolute error, ∫|target − pos| dt
+    from the step's start (rad·s or m·s)."""
 
 
 class TrackingErrorJson(_Strict):
@@ -643,6 +984,9 @@ class HwGainsApplied(_Reply):
     channel: int
     gains: dict[str, float]
     """Every gain of the channel whose value the backend knows (it sent it), after the change."""
+    source: Literal["sent", "device"] | None = None
+    """Phase 7 (ADR-0027; 📋 P7-T20): ``device`` for the reply to ``hw.gains.read``
+    (read back with ``GET_GAINS``); absent or ``sent``: what the backend sent."""
 
 
 class HwRecording(_Reply):
@@ -663,6 +1007,10 @@ class HwStepResult(_Reply):
     tracking: TrackingErrorJson
     series: list[SeriesJson]
     """``target`` (the commanded ramp, ADR-0013), ``pos``, and ``err`` when streamed."""
+    hints: list[str] | None = None
+    """Phase 7 (📋 P7-T23): tuning hints in plain words, for the channel's gain names."""
+    gains: dict[str, float] | None = None
+    """Phase 7 (📋 P7-T23): the gains the step ran with (the last 5 runs are overlaid)."""
 
 
 class AnalysisSeries(_Reply):
@@ -703,6 +1051,257 @@ class HwTelemetry(_Reply):
     """One per channel, in channel order, with the fields ``hw.device`` lists."""
 
 
+# ---- Server -> client: Phase 7 (WEBSOCKET_API.md §8) ------------------------
+
+
+class MotionAnalysisJson(_Strict):
+    """What a planned or played move does (P7-T2): the charts of the last move."""
+
+    duration: float
+    """s."""
+    path_length: float
+    """m, along the tool's path."""
+    peak_tool_speed: float
+    """m/s."""
+    peak_joint_speeds: list[float]
+    """rad/s or m/s, in ``joint_order``."""
+    series: list[SeriesJson]
+    """Each joint's position (``name``: the joint) and speed (``"<joint> speed"``),
+    and ``"tool speed"``; time from the move's start."""
+    csv: str | None = None
+    """Where the full-rate samples download: ``/api/motion/last.csv``."""
+
+
+class PlanCollisionJson(_Strict):
+    """The first contact along a plan."""
+
+    pairs: list[tuple[str, str]]
+    """Part names; ``"floor"`` for the floor."""
+    t: float
+    """s from the start of the plan."""
+    segment: int | None = None
+    """For a program: the waypoint (0-based) whose segment collides."""
+
+
+class MotionPlanned(_Reply):
+    """The reply to ``motion.plan``. ``ok: false`` when the move can't be made
+    (a linear move through a singularity or out of reach, a limit on the way):
+    ``reason`` says why and ``done`` how far it got."""
+
+    type: Literal["motion.planned"] = "motion.planned"
+    ok: bool
+    move: MoveKind
+    profile: Profile
+    duration: float
+    """s; 0 when not ``ok``."""
+    analysis: MotionAnalysisJson | None = None
+    collision: PlanCollisionJson | None = None
+    """The first contact on the way, if any (the plan is still returned)."""
+    reason: str | None = None
+    done: float | None = None
+    """``ok: false``, linear move: the distance done before it failed, m."""
+
+
+class ProgramSegmentJson(_Strict):
+    """One segment of a planned program: from the previous waypoint to waypoint ``index``."""
+
+    index: int
+    move: MoveKind
+    start: float
+    """s from the program's start."""
+    duration: float
+    """s of motion, without the dwell."""
+    dwell: float
+
+
+class ProgramChecked(_Reply):
+    """The reply to ``program.check``, and to ``program.run`` when it starts.
+    ``ok: false`` (``program.check`` only): a segment can't be planned
+    (``reason``, ``segment``) or the program collides (``collision``)."""
+
+    type: Literal["program.checked"] = "program.checked"
+    ok: bool
+    duration: float
+    """s, one pass, dwells included."""
+    segments: list[ProgramSegmentJson]
+    collision: PlanCollisionJson | None = None
+    reason: str | None = None
+    segment: int | None = None
+
+
+class ProgramProgress(_Reply):
+    """Where a playing program is: ≤ 10 per second, unsolicited."""
+
+    type: Literal["program.progress"] = "program.progress"
+    t: float
+    """s of plan time since this pass started."""
+    segment: int
+    duration: float
+    """s, one pass."""
+    cycle: int = 0
+    """Passes finished (``loop``)."""
+
+
+class ProgramDone(_Reply):
+    """A program ended: played to the end, ``program.stop`` (also its reply),
+    STOP, leaving the simulator, or a new robot."""
+
+    type: Literal["program.done"] = "program.done"
+    reason: Literal["finished", "stopped", "error"]
+    t: float
+    """s of plan time when it ended."""
+    analysis: MotionAnalysisJson | None = None
+    """The last pass's charts (``finished``)."""
+    message: str | None = None
+
+
+class HwBench(_Reply):
+    """Whether this session's bench confirmation holds (ADR-0029): the reply to
+    ``hw.bench.confirm``, and sent on its own when it is cleared."""
+
+    type: Literal["hw.bench"] = "hw.bench"
+    confirmed: bool
+    reason: str | None = None
+    """Why it was cleared: a reconnect, a fault, a new robot."""
+
+
+class HwPattern(_Reply):
+    """A test pattern's state: the reply to ``hw.pattern.start`` (``running``)
+    and ``hw.pattern.stop``, and sent on its own when it ends."""
+
+    type: Literal["hw.pattern"] = "hw.pattern"
+    joint: str
+    kind: PatternKind
+    running: bool
+    t: float = 0.0
+    """s since it started."""
+    cycles_done: int = 0
+    recording: str | None = None
+    """The recording it makes (``hw.recording`` ids)."""
+    reason: Literal["finished", "stopped", "fault", "disconnected"] | None = None
+    """``running: false``: why it ended."""
+
+
+CalibStep = Literal["wiring", "direction", "gear", "protractor", "zero", "mark_end", "autotune"]
+"""A calibration step (``hw.calib.<step>``); ``hw.calib.save`` answers ``hw.profile_saved``."""
+
+
+class HwCalibProgress(_Reply):
+    """A calibration step at work (unsolicited): the wiring ticks, an autotune run."""
+
+    type: Literal["hw.calib.progress"] = "hw.calib.progress"
+    joint: str
+    step: CalibStep
+    fraction: Annotated[float, Field(ge=0, le=1)]
+    message: str
+    data: dict[str, Any] | None = None
+    """Step-specific (WEBSOCKET_API.md §8): ``wiring`` ``{"motor": true, "joint":
+    false}``; ``autotune`` the run's ``{gains, overshoot, settling_time, iae}``."""
+
+
+class CalibProposalJson(_Strict):
+    """What a step found that ``hw.calib.save`` would write to the profile.
+    Joint quantities in rad or m."""
+
+    gear_ratio: float | None = None
+    direction: Literal[1, -1] | None = None
+    encoder2_invert: bool | None = None
+    zero_offset: float | None = None
+    """Absolute joint encoders only (ADR-0028)."""
+    gains: dict[str, float] | None = None
+    lower: float | None = None
+    """Narrowed travel limits (never wider than the robot file's, ADR-0027)."""
+    upper: float | None = None
+    servo_park: float | None = None
+    regenerate_sketch: bool | None = None
+    """True when the fix is compiled into the sketch (an invert the board sets
+    at build time): regenerate and flash it."""
+
+
+class HwCalibResult(_Reply):
+    """The reply to a ``hw.calib.<step>``: what it found, in plain words and as data."""
+
+    type: Literal["hw.calib.result"] = "hw.calib.result"
+    joint: str
+    step: CalibStep
+    ok: bool
+    message: str
+    findings: dict[str, Any] = {}
+    """Step-specific measurements (WEBSOCKET_API.md §8), e.g. ``gear``
+    ``{"configured": 5.0, "measured": 5.2}``."""
+    proposed: CalibProposalJson | None = None
+
+
+class HwProfileSaved(_Reply):
+    """The reply to ``hw.gains.save`` and ``hw.calib.save``: what was written to which profile."""
+
+    type: Literal["hw.profile_saved"] = "hw.profile_saved"
+    profile: str
+    joints: list[str]
+    saved: list[str]
+    """What was written, in plain words: ``"shoulder: gains"``, ``"shoulder: calibrated"``."""
+
+
+class HwTelemetryBudget(_Reply):
+    """How busy a device's link is (P7-T23): the reply to ``hw.telemetry_auto``,
+    and sent on its own when frames are dropped or the automatic rate changes."""
+
+    type: Literal["hw.telemetry_budget"] = "hw.telemetry_budget"
+    device: str
+    auto: bool
+    hz: int
+    """The telemetry rate in use."""
+    load: Annotated[float, Field(ge=0)]
+    """Fraction of the link the telemetry uses at ``hz`` (the automatic rate keeps it ≤ 0.5)."""
+    encoding: Literal["v0", "bin1"]
+    dropped: int = 0
+    """Frames lost since the last ``hw.telemetry_budget``."""
+    message: str | None = None
+
+
+class EncoderStatsJson(_Strict):
+    mean: float
+    rms: float
+    max_abs: float
+
+
+class GearCheckJson(_Strict):
+    configured: float
+    """The mapping's ``gear_ratio``."""
+    suggested: float
+    """The ratio the two encoders agree on."""
+    error_pct: float
+
+
+class XyJson(_Strict):
+    """An XY plot: ``y`` against ``x``, at most 2,000 points."""
+
+    x_name: str
+    y_name: str
+    unit: str
+    x: list[float]
+    y: list[float]
+
+
+class AnalysisEncoderCompare(_Reply):
+    """The reply to ``analysis.encoders``: the motor encoder against the joint
+    encoder, both at the joint (rad or m), Δ = motor − joint."""
+
+    type: Literal["analysis.encoder_compare"] = "analysis.encoder_compare"
+    recording: str
+    joint: str
+    delta: EncoderStatsJson
+    backlash: float | None = None
+    """The jump of Δ at direction reversals; absent: no reversal recorded."""
+    drift: float | None = None
+    """How much Δ grew from the start to the end of the recording."""
+    gear: GearCheckJson | None = None
+    series: list[SeriesJson]
+    """``motor``, ``joint`` and ``delta`` over time."""
+    xy: XyJson | None = None
+    """Motor against joint."""
+
+
 ServerMessage = Annotated[
     SessionWelcome
     | SessionRobotLoaded
@@ -724,7 +1323,19 @@ ServerMessage = Annotated[
     | HwRecording
     | HwStepResult
     | AnalysisSeries
-    | AnalysisModel,
+    | AnalysisModel
+    # Phase 7 (P7-T1; WEBSOCKET_API.md §8)
+    | MotionPlanned
+    | ProgramChecked
+    | ProgramProgress
+    | ProgramDone
+    | HwBench
+    | HwPattern
+    | HwCalibProgress
+    | HwCalibResult
+    | HwProfileSaved
+    | HwTelemetryBudget
+    | AnalysisEncoderCompare,
     Field(discriminator="type"),
 ]
 

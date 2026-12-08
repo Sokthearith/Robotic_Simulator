@@ -1,5 +1,5 @@
 /**
- * P6-T10 (docs/PLAN-phase-6.md Step 5, Done-when 5): the hardware setup in the
+ * P6-T10 (Phase 6 plan Step 5, Done-when 5): the hardware setup in the
  * robot editor (`/editor.html#hardware`).
  *
  * 1. From the catalog (no board connected): the owner's bench (FireBeetle 2

@@ -1,6 +1,6 @@
 """Phase 6's shared files (P6-T1): the editor API stubs and the profile ``board`` block.
 
-docs/PLAN-phase-6.md, Step 1 acceptance: the main app is unchanged; every
+Phase 6 plan, Step 1 acceptance: the main app is unchanged; every
 editor route exists and answers 501 with the task that builds it. Since P6-T2
 the model takes ``dh`` and ``mesh`` (details in ``test_dh.py``, ``test_model_mesh.py``).
 Since P6-T9 every editor route is built (the hardware routes: ``test_hw_catalog.py``).

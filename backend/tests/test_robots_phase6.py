@@ -1,4 +1,4 @@
-"""The Phase 6 robots (P6-T11, docs/PLAN-phase-6.md Step 6, Done-when 6).
+"""The Phase 6 robots (P6-T11, Phase 6 plan Step 6, Done-when 6).
 
 Three new robot files, each needing no code: ``dh_6dof`` (the owner's v6 6-DOF
 preset as a D-H table), ``cartesian_gantry`` (three prismatic joints) and

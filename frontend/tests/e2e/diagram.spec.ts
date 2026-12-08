@@ -1,5 +1,5 @@
 /**
- * The kinematic diagram (P6-T8, docs/PLAN-phase-6.md Step 4): side, front and
+ * The kinematic diagram (P6-T8, Phase 6 plan Step 4): side, front and
  * top views drawn from the backend's frames, the textbook symbol for each
  * joint type and axis, the shared selection both ways, the frames table, and
  * axe 0 violations.

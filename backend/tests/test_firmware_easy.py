@@ -8,7 +8,7 @@ sketch, unchanged, built for the PC: its CAN bus is a ``SimCanBus`` with a
 test hooks. Checks that need a device program or two channels are skipped,
 as on the owner's bench.
 
-PLAN-phase-5.md, Step 6 acceptance: the sketch "passes the conformance suite
+Phase 5 plan, Step 6 acceptance: the sketch "passes the conformance suite
 at both levels".
 
 The binary is ``$ROBOSIM_EASY_BIN``, else this module builds it with

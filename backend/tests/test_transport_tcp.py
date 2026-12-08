@@ -5,7 +5,7 @@ to a FakeDevice that listens like a Wi-Fi board, in-process
 (``start_fake_tcp_device``) or as its command line (``--tcp``). The shared
 conformance suite also runs over TCP (test_fake_device_conformance.py).
 
-Acceptance (docs/PLAN-phase-4.md, Step 1): a closed port fails within 2.5 s
+Acceptance (Phase 4 plan, Step 1): a closed port fails within 2.5 s
 with a plain reason, a busy device gives ``HW_BUSY``, a client that goes away
 while a channel is enabled trips the watchdog within ``watchdog_ms`` + 10 %
 and the next client is accepted, the backend notices a device that goes away

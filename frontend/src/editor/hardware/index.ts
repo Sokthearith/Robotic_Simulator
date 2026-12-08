@@ -1,5 +1,5 @@
 /**
- * The per-joint hardware setup (P6-T10; docs/PLAN-phase-6.md Step 5,
+ * The per-joint hardware setup (P6-T10; Phase 6 plan Step 5,
  * ADR-0019, docs/HARDWARE_SETUP.md).
  *
  * `mount(root, state)` builds the view inside `root` (`#editor-hardware` on

@@ -1,5 +1,5 @@
 /**
- * P4-T9 (docs/PLAN-phase-4.md): connecting a board over the network
+ * P4-T9 (Phase 4 plan): connecting a board over the network
  * (ADR-0010) from the wizard. A FakeDevice listens on TCP like a Wi-Fi board.
  *
  * - Before the first network connect in a browser, the wizard says that anyone

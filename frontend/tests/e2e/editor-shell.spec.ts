@@ -1,5 +1,5 @@
 /**
- * The robot editor's shell (P6-T1, docs/PLAN-phase-6.md Step 1): `/editor.html`
+ * The robot editor's shell (P6-T1, Phase 6 plan Step 1): `/editor.html`
  * opens with three tabs (Robot, Diagram, Hardware), each showing its view,
  * the tabs work with the mouse, the keyboard and the URL hash, the page
  * scrolls (the main app's body doesn't), axe finds no violation, and the main

@@ -189,7 +189,7 @@ class _Connection:
             replies = await self._guarded(msg, self._handle(msg))
             for reply in replies:
                 self.push(reply)
-            if any(_streams(r) for r in replies):
+            if any(_streams(r) for r in replies) or self.session.busy():
                 self.wake.set()
 
     async def _handle(self, msg: BaseModel) -> list[BaseModel]:
@@ -247,6 +247,9 @@ class _Connection:
                 await asyncio.sleep(1.0 / (HARDWARE_STATE_RATE_HZ if hardware else STATE_RATE_HZ))
                 async with self.lock:
                     state = self.session.state()
+                    events = self.session.drain_events()  # program.progress, … (Phase 7)
+                for event in events:
+                    self.outbox.put_nowait(event)
                 if state is None:
                     break
                 if state.mode == "hardware":
@@ -254,7 +257,7 @@ class _Connection:
                         self.outbox.put_nowait(state)
                     continue  # all the time in hardware mode
                 self.outbox.put_nowait(state)
-                if not any(state.qd):
+                if not any(state.qd) and not self.session.busy():
                     break  # that was the final, resting state
 
     async def writer(self) -> None:

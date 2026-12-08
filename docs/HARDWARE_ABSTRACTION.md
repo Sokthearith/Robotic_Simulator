@@ -322,7 +322,7 @@ must then name a device and a channel the profile defines.
 > ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)). Phase 4: the library also builds
 > for 8-bit AVR, with its memory sizes as settings in `config.h` (below), and
 > the STM32, RP2040 and Arduino Mega ports build in CI with 0 library warnings
-> (🟡 not flashed; [PLAN-phase-4.md](PLAN-phase-4.md)). It also has TCP
+> (🟡 not flashed). It also has TCP
 > transports (`transport/`): `TcpServerTransport` for any Arduino Wi-Fi board
 > and `PosixTcpTransport` for the PC.
 

@@ -10,7 +10,7 @@
 import type { EditorDraft } from '../../api/messages';
 import { deg, displayText, fromDisplay, mm, parseQuantity, toDisplay, type Quantity } from './units';
 
-/** The most moving joints a robot made in the editor may have (PLAN-phase-6 Done-when 4). */
+/** The most moving joints a robot made in the editor may have (Phase 6 plan Done-when 4). */
 export const MAX_JOINTS = 8;
 
 export type JointType = 'revolute' | 'continuous' | 'prismatic' | 'fixed';

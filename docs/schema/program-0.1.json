@@ -1,0 +1,135 @@
+{
+  "$defs": {
+    "Waypoint": {
+      "additionalProperties": false,
+      "description": "One waypoint of a program: where to go, and how to get there from the\nprevious one (or from where the robot is, for the first).",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "q": {
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "title": "Q",
+          "type": "array"
+        },
+        "move": {
+          "default": "joint",
+          "enum": [
+            "joint",
+            "linear"
+          ],
+          "title": "Move",
+          "type": "string"
+        },
+        "speed": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Speed",
+          "type": "number"
+        },
+        "dwell": {
+          "default": 0.0,
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Dwell",
+          "type": "number"
+        },
+        "profile": {
+          "default": "trapezoid",
+          "enum": [
+            "trapezoid",
+            "quintic"
+          ],
+          "title": "Profile",
+          "type": "string"
+        }
+      },
+      "required": [
+        "q"
+      ],
+      "title": "Waypoint",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Waypoints the simulator plays as one timeline (ADR-0030; never on hardware). Joint values in SI units, in the robot's joint order. See docs/WEBSOCKET_API.md \u00a78.",
+  "properties": {
+    "schema": {
+      "const": "program/0.1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "name": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Name"
+    },
+    "robot": {
+      "title": "Robot",
+      "type": "string"
+    },
+    "joint_order": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Joint Order",
+      "type": "array"
+    },
+    "ee": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ee"
+    },
+    "waypoints": {
+      "items": {
+        "$ref": "#/$defs/Waypoint"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Waypoints",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "robot",
+    "joint_order",
+    "waypoints"
+  ],
+  "title": "Motion program 0.1",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sokthearith/Robotic_Simulator/docs/schema/program-0.1.json"
+}

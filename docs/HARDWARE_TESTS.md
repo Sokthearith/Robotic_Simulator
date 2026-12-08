@@ -447,7 +447,6 @@ at once. Ctrl-C stops the run at any time.
 
 ## 🔌 Your bench: ESP32 + CAN + ODrive (Phase 5, after P5-T11)
 
-These come from [PLAN-phase-5.md](PLAN-phase-5.md#hardware-tests-owner-only).
 They can only run once the ODrive driver (P5-T11) is merged and the
 `esp32_odrive` env exists. Wiring: [boards/esp32-can-odrive.md](boards/esp32-can-odrive.md).
 
@@ -462,7 +461,6 @@ They can only run once the ODrive driver (P5-T11) is merged and the
 
 ## 🛠️ Your bench: hardware setup, `dclab_arm` and `bin1` (Phase 6)
 
-These come from [PLAN-phase-6.md](PLAN-phase-6.md#hardware-tests-owner-only).
 They use the same bench as HT-10…HT-15. The sketch comes from the robot
 editor's Hardware tab ([HARDWARE_SETUP.md](HARDWARE_SETUP.md)).
 

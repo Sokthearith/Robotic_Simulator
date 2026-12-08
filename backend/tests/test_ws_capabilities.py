@@ -6,7 +6,7 @@ The devices are FakeDevices describing a smaller board: in-process behind
 ``hw.connect {transport: "fake"}`` (``start_fake_device`` is swapped for one
 with options), and once over TCP like a Wi-Fi board.
 
-Acceptance (docs/PLAN-phase-4.md, Step 3):
+Acceptance (Phase 4 plan, Step 3):
 
 - ``hw.set_zero`` on a device without ``set_zero`` → ``NOT_SUPPORTED``, and
   the device receives nothing;

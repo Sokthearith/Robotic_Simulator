@@ -4,7 +4,7 @@
  * `gains` capability, local validation, and the `CONFIRM_NEEDED` dialog text.
  *
  * Gain names always come from `CAPABILITIES` (a channel's `gains`); this
- * file names no gain, board or driver (CLAUDE.md, PLAN-phase-5 Step 5).
+ * file names no gain, board or driver (CLAUDE.md, Phase 5 plan Step 5).
  */
 import type { ConfirmDetails, DeviceControl, ErrorDetails, HwDevice, JointMapping } from '../../api/messages';
 import { fmtNumber } from './units';

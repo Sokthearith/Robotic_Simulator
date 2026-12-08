@@ -434,8 +434,8 @@ and the 512/513-byte limit; and v0 lines with `SET_ENCODING`. The firmware's
 
 ### Bandwidth
 
-v1 went into Phase 6 because of this measurement: decision 6 of
-[PLAN-phase-5.md](PLAN-phase-5.md) (P5-T9) asked whether v0 carries
+v1 went into Phase 6 because of this measurement: Phase 5's
+bandwidth check (P5-T9) asked whether v0 carries
 **500 Hz × 2 channels × `pos`, `vel`, `err`** in at most 50 % of a 921,600
 baud serial link. It doesn't (73 %); ADR-0020's target for `bin1` is
 **≤ 25 %**.

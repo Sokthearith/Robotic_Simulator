@@ -55,8 +55,10 @@ describe('WebSocket contract, Phase 5', () => {
     expect(json.server).toEqual(server);
   });
 
-  it('with ws_examples.json, every message type has an example', () => {
-    const types = (side: 'client' | 'server') => new Set([...before[side], ...json[side]].map((m) => m.type));
+  it('with ws_examples.json (and ws_examples.p7.json, wsContract.p7.test.ts), every message type has an example', () => {
+    const p7 = read('ws_examples.p7.json');
+    const types = (side: 'client' | 'server') =>
+      new Set([...before[side], ...json[side], ...p7[side]].map((m) => m.type));
     expect(types('client')).toEqual(new Set(CLIENT_MESSAGE_TYPES));
     expect(types('server')).toEqual(new Set(SERVER_MESSAGE_TYPES));
   });

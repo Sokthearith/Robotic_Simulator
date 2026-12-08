@@ -1,6 +1,6 @@
 """P5-T2: step metrics and tracking error against closed-form answers.
 
-Acceptance (docs/PLAN-phase-5.md, Step 2): on analytic second-order step
+Acceptance (Phase 5 plan, Step 2): on analytic second-order step
 responses (ζ = 0.2, 0.5, 0.7, 1.0; ωn = 10 rad/s; 1 kHz samples) the
 overshoot is within 0.5 % of ``exp(−πζ/√(1−ζ²))``, and the settling and rise
 times are within one sample of the closed-form response evaluated on a 1 µs

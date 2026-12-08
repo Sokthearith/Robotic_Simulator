@@ -8,6 +8,13 @@ that file), made of one router per task's file:
 - ``meshes.py``: ``/api/robots/{name}/meshes/…`` (P6-T5)
 - ``hardware.py``: catalog, pin checks, profiles, sketch (P6-T9)
 
+Phase 7 (P7-T1) adds, each a stub until its task lands:
+
+- ``builder.py``: ``/api/editor/builder/{catalog,parts,import-v74}`` (P7-T12)
+- ``drafts.py``: ``PUT /api/editor/drafts/{name}`` (P7-T12)
+- ``stats.py``: ``POST /api/editor/stats`` (P7-T12)
+- ``wiring.py``: ``POST /api/editor/hardware/wiring`` (P7-T16)
+
 Until its task lands, each route answers 501 with the task's name.
 """
 
@@ -15,10 +22,19 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from robotic_simulator.api.editor import hardware, meshes, robots, urdf
+from robotic_simulator.api.editor import (
+    builder,
+    drafts,
+    hardware,
+    meshes,
+    robots,
+    stats,
+    urdf,
+    wiring,
+)
 
 router = APIRouter()
-for part in (robots, urdf, meshes, hardware):
+for part in (robots, urdf, meshes, hardware, builder, drafts, stats, wiring):
     router.include_router(part.router)
 
 __all__ = ["router"]

@@ -128,7 +128,7 @@ boards:
       a transceiver only, since the simple API wires an MCP2515 to GPIO 18,
       19 and 23 (this chip has no GPIO 23).
 
-  # ---- The Phase 4 reference boards (docs/PLAN-phase-4.md): their own
+  # ---- The Phase 4 reference boards (Phase 4 plan): their own
   # firmware ports, configured in firmware/src/<board>/board_config.h.
   - id: arduino_mega2560
     title: Arduino Mega 2560

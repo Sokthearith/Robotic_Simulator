@@ -7,16 +7,22 @@
  * frames that come back.
  */
 import type {
+  BuilderCatalogJson,
+  BuilderPartsResult,
+  DraftStatsJson,
   EditorDraft,
   EditorPreview,
   EditorProblem,
   HardwareCatalogJson,
   OpenedDraft,
   PinProblem,
+  SavedDraftJson,
   SavedProfileJson,
   SketchJson,
   UrdfExport,
   UrdfImportResult,
+  WiringJson,
+  WorkspaceJson,
 } from './messages';
 
 /** The browser self-test report. Only accepted when the backend runs with `--report`. */
@@ -45,7 +51,7 @@ export class RestError extends Error {
   }
 }
 
-/** A hardware profile as JSON (`hardware-profile/0.1`, its `board` blocks included). */
+/** A hardware profile as JSON (`hardware-profile/0.1` or `/0.2`, its `board` blocks included). */
 export type ProfileJson = Record<string, unknown>;
 
 async function send(method: string, url: string, body?: unknown): Promise<Response> {
@@ -150,4 +156,46 @@ export async function saveProfile(name: string, profile: ProfileJson): Promise<S
 /** The Arduino sketch of a profile's board (ADR-0015); `device` picks one when several have a board. P6-T9. */
 export async function makeSketch(profile: ProfileJson, device?: string): Promise<SketchJson> {
   return json<SketchJson>('POST', '/api/editor/hardware/sketch', device === undefined ? { profile } : { profile, device });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7 (docs/PLAN-phase-7.md). Each route answers 501 until its task lands:
+// the call then rejects with a `RestError` whose message names the task.
+
+/** `n` reachable points of robot `name` (fixed seed: the same points every time). P7-T4. */
+export async function fetchWorkspace(name: string, n = 3000): Promise<WorkspaceJson> {
+  return json<WorkspaceJson>('GET', `/api/robots/${encodeURIComponent(name)}/workspace?n=${n}`);
+}
+
+/** Where the last move's samples download as CSV (a link's `href`). P7-T3. */
+export const MOTION_CSV_URL = '/api/motion/last.csv';
+
+/** The templates, modules, tools, bases, styles and paint the builder offers. P7-T12. */
+export async function fetchBuilderCatalog(): Promise<BuilderCatalogJson> {
+  return json<BuilderCatalogJson>('GET', '/api/editor/builder/catalog');
+}
+
+/** The draft with its `part` visuals and fitted `capsule` collisions, and design warnings. P7-T12. */
+export async function builderParts(draft: EditorDraft): Promise<BuilderPartsResult> {
+  return json<BuilderPartsResult>('POST', '/api/editor/builder/parts', { robot: draft });
+}
+
+/** A v7.4 builder JSON file as a `robot-description/0.2` draft. P7-T12. */
+export async function importV74(builder: unknown): Promise<BuilderPartsResult> {
+  return json<BuilderPartsResult>('POST', '/api/editor/builder/import-v74', { builder });
+}
+
+/** Save a draft for *Try in the simulator*; open `/?robot=<reply.name>`. P7-T12. */
+export async function saveTryDraft(name: string, draft: EditorDraft): Promise<SavedDraftJson> {
+  return json<SavedDraftJson>('PUT', `/api/editor/drafts/${encodeURIComponent(name)}`, { robot: draft });
+}
+
+/** The stat bars of a draft: DOF, reach, horizontal reach, vertical range. P7-T12. */
+export async function draftStats(draft: EditorDraft): Promise<DraftStatsJson> {
+  return json<DraftStatsJson>('POST', '/api/editor/stats', { robot: draft });
+}
+
+/** One channel's wiring diagram as data. P7-T16. */
+export async function fetchWiring(profile: ProfileJson, device: string, channel: number): Promise<WiringJson> {
+  return json<WiringJson>('POST', '/api/editor/hardware/wiring', { profile, device, channel });
 }

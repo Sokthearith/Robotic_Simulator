@@ -1,7 +1,7 @@
 // board_config.h: pins and parts of the STM32 Nucleo-F446RE reference port.
 //
 // This is a REFERENCE BOARD with EXAMPLE WIRING, not the owner's PCB
-// (docs/PLAN-phase-4.md, "Board choices"). Every pin below is a suggestion
+// (Phase 4 plan, "Board choices"). Every pin below is a suggestion
 // that fits the F446's timers (datasheet DS10693, alternate functions;
 // stm32duino's PeripheralPins.c for this variant), marked with the tag:
 //

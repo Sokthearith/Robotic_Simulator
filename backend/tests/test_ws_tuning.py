@@ -3,7 +3,7 @@
 ``hw.record.start`` / ``hw.record.stop``, ``hw.step``, ``analysis.filter`` and
 ``analysis.sysid``.
 
-Acceptance (PLAN-phase-5 Step 4): ``hw.step`` on FakeDevice (2 joints, PID
+Acceptance (Phase 5 plan Step 4): ``hw.step`` on FakeDevice (2 joints, PID
 plant) gives metrics within 5 % of the same metrics computed offline from the
 CSV, and is refused like ``hw.jog`` (motors off, over 5°, a path collision,
 a watching tab) with nothing sent; ``hw.gains`` more than 10× the current

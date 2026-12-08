@@ -1,5 +1,5 @@
 /**
- * Phase 3 "Done when" in the browser (docs/PLAN-phase-3.md, P3-T9): against
+ * Phase 3 "Done when" in the browser (Phase 3 plan, P3-T9): against
  * FakeDevice in-process and on a pseudo-terminal serial port, a user maps the
  * joints, presses *Enable motors* and moves the robot with IK and with a joint
  * slider. The 3D view shows the **measured** robot and a **ghost** of the

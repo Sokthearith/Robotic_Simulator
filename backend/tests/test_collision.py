@@ -54,7 +54,7 @@ def test_v4_sweep_finds_the_v4_pairs_and_counts(name: str) -> None:
     assert poses == ref["sweep_poses"]
     assert len(collision_parts(model)) == ref["parts"]
     assert dict(counts) == {k: v["count"] for k, v in ref["sweep_hits"].items()}
-    # 17 pair types for the arm, none for the SCARA (V4_AUDIT.md)
+    # 17 pair types for the arm, none for the SCARA (the v4 baseline)
     assert len(counts) == {"articulated": 17, "scara": 0}[name]
 
 

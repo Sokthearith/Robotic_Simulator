@@ -1,6 +1,6 @@
 """Device protocol v0 codec (``hardware.protocol``), Phase 2 task P2-T1.
 
-Acceptance (docs/PLAN-phase-2.md, Step 1):
+Acceptance (Phase 2 plan, Step 1):
 - CRC of ``123456789`` is 0x29B1; 10,000 random valid messages round-trip.
 - Every single-bit flip in 1,000 encoded lines is detected: dropped and
   counted, never delivered.

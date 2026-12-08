@@ -1,5 +1,5 @@
 /**
- * Phase 5 P5-T7 (docs/PLAN-phase-5.md, Step 5): the telemetry dock against
+ * Phase 5 P5-T7 (Phase 5 plan, Step 5): the telemetry dock against
  * the in-process FakeDevice.
  *
  * Basic mode hides the dock; Advanced shows it collapsed. Open it: the empty

@@ -8,7 +8,7 @@ An open-source, beginner-friendly robotics platform: 3D visualization,
 kinematics, simulation and hardware control in one local app.
 
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
-![Phase](https://img.shields.io/badge/phase-2%20hardware%20comms-4F46E5)
+![Phase](https://img.shields.io/badge/phase-7%20v7.4%20parity-4F46E5)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/frontend-Vite%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Three.js](https://img.shields.io/badge/3D-Three.js-000000?logo=threedotjs)
@@ -111,7 +111,7 @@ target, press play. More in [Getting Started](docs/GETTING_STARTED.md).
 | For… | Start with |
 |---|---|
 | Beginners | [Getting Started](docs/GETTING_STARTED.md) · [Glossary](docs/GLOSSARY.md) |
-| Contributors | [Architecture](docs/ARCHITECTURE.md) · [Phase 2 plan](docs/PLAN-phase-2.md) · [Development](docs/DEVELOPMENT.md) |
+| Contributors | [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Development](docs/DEVELOPMENT.md) |
 | Hardware people | [Safety](docs/SAFETY.md) · [Hardware abstraction](docs/HARDWARE_ABSTRACTION.md) · [Device protocol](docs/DEVICE_PROTOCOL.md) |
 | UI people | [UI design guide](docs/UI_DESIGN.md) · [WebSocket API](docs/WEBSOCKET_API.md) |
 

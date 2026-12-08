@@ -1,6 +1,6 @@
 """The sketch generator (P6-T9; ADR-0015, ADR-0019).
 
-docs/PLAN-phase-6.md, Step 5 acceptance: the owner's bench gives a sketch
+Phase 6 plan, Step 5 acceptance: the owner's bench gives a sketch
 equal to ``data/sketch/owner_bench.ino``. The sketch uses the simple Arduino
 API's real names (``firmware/lib/RoboSimDevice/src/RoboSim.h``): every
 generated sketch here is compiled against the library on the PC (a C++

@@ -1,4 +1,4 @@
-// CANSimple codec, SimCanBus and SimODrive (PLAN-phase-5.md, Step 4, P5-T10).
+// CANSimple codec, SimCanBus and SimODrive (Phase 5 plan, Step 4, P5-T10).
 //
 // The frame examples come from the ODrive 0.5 CAN protocol documentation (the
 // id rule and its example: "an Axis ID of 0x01 with a command of 0x0C would

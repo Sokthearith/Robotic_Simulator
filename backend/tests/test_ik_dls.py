@@ -1,6 +1,6 @@
 """The generic damped-least-squares IK solver (``kinematics.ik_dls``), Phase 1.5 Step 4.
 
-Acceptance (docs/PLAN-phase-1.5.md, Step 4):
+Acceptance (Phase 1.5 plan, Step 4):
 
 - v4 path samples (circle, box, Lissajous; 180 each), solved in sequence from
   the home pose as the browser does: max error <= v4, no clamping, no

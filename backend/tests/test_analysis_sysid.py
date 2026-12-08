@@ -3,7 +3,7 @@
 The data comes from known plants, simulated here independently of the code
 under test: exactly (zero-order hold) on a grid ten times finer than the
 samples, with the dead time on that finer grid, then sampled and given
-measurement noise at 30 dB SNR. Acceptance (PLAN-phase-5 Step 2): K and τ
+measurement noise at 30 dB SNR. Acceptance (Phase 5 plan Step 2): K and τ
 within 5 %, θ within 2 samples, R² > 0.95, on 20 random plants; 30,000
 samples in < 50 ms."""
 

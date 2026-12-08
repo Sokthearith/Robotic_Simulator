@@ -5,7 +5,7 @@
 > same conformance suite as FakeDevice. 🟡 The ESP32 port builds for a
 > **placeholder** board; nobody has flashed it yet, and the bench tests
 > ([HARDWARE_TESTS.md](../docs/HARDWARE_TESTS.md)) are pending
-> ([the plan](../docs/PLAN-phase-3.md)).
+> (the Phase 3 plan).
 >
 > **Phase 4:** ✅ TCP transports (`native_device --tcp`, and
 > `TcpServerTransport` for Arduino Wi-Fi boards); the memory sizes are

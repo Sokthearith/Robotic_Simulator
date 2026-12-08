@@ -1,7 +1,7 @@
 // RoboSimDevice (P3-T3): `pio test -e native -d firmware -f test_device`.
 //
 // Every row of DEVICE_PROTOCOL.md §5 and every NACK code of §6 has a test
-// here, plus the acceptance of PLAN-phase-3.md Step 2. The device runs over
+// here, plus the acceptance of Phase 3 plan Step 2. The device runs over
 // an in-memory transport with an injected clock and SimAxis channels; its
 // output is checked line by line (CRC, JSON, fields).
 //

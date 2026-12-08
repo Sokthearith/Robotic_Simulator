@@ -17,11 +17,12 @@ def _examples(name: str) -> dict:
     return json.loads((Path(__file__).parent / "contract" / name).read_text(encoding="utf-8"))
 
 
-# ws_examples.p5.json adds Phase 5's messages (its own file so the TypeScript
-# halves can be owned by different tasks; together they cover every type).
+# ws_examples.p5.json and ws_examples.p7.json add Phase 5's and Phase 7's
+# messages (their own files so the TypeScript halves can be owned by different
+# tasks; together they cover every type).
+FILES = ("ws_examples.json", "ws_examples.p5.json", "ws_examples.p7.json")
 EXAMPLES = {
-    side: [*_examples("ws_examples.json")[side], *_examples("ws_examples.p5.json")[side]]
-    for side in ("client", "server")
+    side: [ex for name in FILES for ex in _examples(name)[side]] for side in ("client", "server")
 }
 ADAPTERS = {"client": s.client_message_adapter, "server": s.server_message_adapter}
 TYPES = {"client": s.CLIENT_MESSAGE_TYPES, "server": s.SERVER_MESSAGE_TYPES}

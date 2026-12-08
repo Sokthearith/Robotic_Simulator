@@ -1,6 +1,6 @@
 """FakeDevice's simulated motor and PID (P5-T4, ``hardware/devices/sim_plant.py``).
 
-Acceptance (PLAN-phase-5 Step 3): with the default gains a step overshoots
+Acceptance (Phase 5 plan Step 3): with the default gains a step overshoots
 by under 5 %; with ``kp`` doubled, by over 10 %; ``SET_GAINS`` while enabled
 changes the response without a jump in the target or a fault (the last part
 is ``gains_checks.accepted_while_enabled``). The plant is checked in

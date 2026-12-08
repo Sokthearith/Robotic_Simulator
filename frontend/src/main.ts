@@ -15,6 +15,7 @@ import {
   Power,
   RotateCw,
   Route,
+  Ruler,
   SlidersHorizontal,
   Sun,
   Target,
@@ -31,6 +32,7 @@ import { runSelfTest } from './selftest/selftest';
 import { ConnectWizard, ConnectWizardView } from './ui/connectWizard';
 import { mount as mountGraphs } from './ui/graphs';
 import { HardwareShellView } from './ui/hardwareShell';
+import { mountSimTools } from './ui/sim';
 import { mount as mountTuning } from './ui/tuning';
 import { bindViewButton } from './ui/viewMode';
 
@@ -49,6 +51,7 @@ createIcons({
     Power,
     RotateCw,
     Route,
+    Ruler,
     SlidersHorizontal,
     Sun,
     Target,
@@ -122,6 +125,7 @@ async function boot(): Promise<void> {
     hardware.setJoints(model.joint_order);
     graphs.setJoints(movingJoints(model));
     tuning.setJoints(movingJoints(model));
+    sim.setRobot(model);
   };
   // Phase 3: motion on hardware. Refused IK moves are shown like refused joint commands.
   app.onRefusal = (err) => hardware.reportRefusal(err);
@@ -135,7 +139,9 @@ async function boot(): Promise<void> {
     commanded: () => (app.lastState ? [...app.lastState.q_cmd] : null),
   };
   new ConnectWizardView(wizard);
-  new HardwareShellView(hardware, wizard);
+  const shellView = new HardwareShellView(hardware, wizard);
+  // Phase 7: Simulation 2.0's tools, each mounted once its task has landed (ui/sim/index.ts).
+  const sim = mountSimTools({ ws, hardware, app, shellView });
   // Phase 5: Basic / Advanced, the telemetry dock (P5-T7) and the tuning panel (P5-T8).
   bindViewButton(document.getElementById('btn-view') as HTMLButtonElement);
   const graphs = mountGraphs(document.getElementById('telemetry-dock')!, {

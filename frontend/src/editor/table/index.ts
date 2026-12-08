@@ -1,5 +1,5 @@
 /**
- * The joint table (P6-T7, docs/PLAN-phase-6.md Step 4; docs/ROBOT_EDITOR.md):
+ * The joint table (P6-T7, Phase 6 plan Step 4; docs/ROBOT_EDITOR.md):
  * start from a preset, edit each joint's D-H row (or origin) and limits in
  * degrees and millimetres, add, remove and reorder joints (revolute or
  * prismatic, up to 8), then Save, Save as, Import URDF or Export URDF. Leaving

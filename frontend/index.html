@@ -48,6 +48,12 @@
           <i data-lucide="power" class="h-5 w-5"></i> <span id="btn-enable-label">Enable motors</span>
         </button>
 
+        <!-- Phase 7 mount point (P7-T1): the calibration wizard's button (P7-T26, ui/calibrate/), hidden until it lands. -->
+        <button id="btn-calibrate" type="button" hidden
+          class="panel flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold hover:text-primary">
+          <i data-lucide="ruler" class="icon"></i> Calibrate
+        </button>
+
         <button id="btn-stop" type="button" class="stop-button" hidden aria-keyshortcuts="Space"
           title="Stop every motor now (Space)">
           <i data-lucide="octagon-x" class="h-5 w-5"></i> STOP
@@ -207,7 +213,26 @@
       <div class="flex justify-between"><span class="text-muted">Target reach</span><span id="hud-reach" class="num font-bold">--</span></div>
       <div class="flex justify-between"><span class="text-muted">Interference</span><span id="hud-coll" class="num font-bold">--</span></div>
       <div id="hud-coll-detail" class="text-xs leading-snug whitespace-pre-line text-danger"></div>
+      <!-- Phase 7 mount point: each touching pair with its depth (P7-T11, ui/sim/collisionHud.ts). -->
+      <div id="collision-hud" hidden></div>
     </div>
+
+    <!-- Phase 7 mount points (P7-T1; ui/sim/index.ts mounts each tool when its file exists).
+         The view toolbar (P7-T8): ortho/persp, Iso/Front/Right/Top, edges, PNG. -->
+    <div id="view-toolbar" class="panel pointer-events-auto absolute bottom-12 left-[26rem] z-10 rounded-xl p-1.5" role="toolbar" aria-label="View" hidden></div>
+    <!-- Simulation 2.0 (P7-T10, P7-T11): the Program, Jog and Charts tabs; a tab shows when its tool lands. -->
+    <section id="sim-tools" class="sim-tools panel pointer-events-auto absolute top-24 right-4 z-10 w-96 rounded-2xl p-3" aria-label="Simulation tools" hidden>
+      <div role="tablist" aria-label="Simulation tools" class="mb-2 flex gap-1">
+        <button id="sim-tab-program" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-program" tabindex="-1" hidden>Program</button>
+        <button id="sim-tab-jog" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-jog" tabindex="-1" hidden>Jog</button>
+        <button id="sim-tab-charts" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-charts" tabindex="-1" hidden>Charts</button>
+      </div>
+      <div id="sim-program" role="tabpanel" aria-labelledby="sim-tab-program" tabindex="0" hidden></div>
+      <div id="sim-jog" role="tabpanel" aria-labelledby="sim-tab-jog" tabindex="0" hidden></div>
+      <div id="sim-charts" role="tabpanel" aria-labelledby="sim-tab-charts" tabindex="0" hidden></div>
+    </section>
+    <!-- The calibration wizard (P7-T26, ui/calibrate/), opened by Calibrate. -->
+    <section id="calibrate-panel" class="calibrate-panel" aria-label="Calibration wizard" hidden></section>
 
     <!-- Phase 5 mount points: the telemetry dock (P5-T7) and the tuning panel (P5-T8). Hidden until they land. -->
     <section id="telemetry-dock" class="telemetry-dock" aria-label="Telemetry graphs" hidden></section>

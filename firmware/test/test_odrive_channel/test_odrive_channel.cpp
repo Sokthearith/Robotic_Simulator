@@ -1,5 +1,5 @@
 // ODriveChannel against simulated ODrives on a simulated CAN bus
-// (PLAN-phase-5.md, Step 6 acceptance, P5-T11; ADR-0014).
+// (Phase 5 plan, Step 6 acceptance, P5-T11; ADR-0014).
 //
 // Two benches:
 // - Bench: ODriveChannels driven directly (IChannel calls, update() at 1 kHz),

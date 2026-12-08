@@ -1,6 +1,6 @@
 """The hardware catalog, the pin checks and the hardware setup's routes (P6-T9).
 
-docs/PLAN-phase-6.md, Step 5 acceptance: the owner's bench (FireBeetle 2
+Phase 6 plan, Step 5 acceptance: the owner's bench (FireBeetle 2
 ESP32-E, MCP2515 CS 5, SPI 18/19/23, 250 kbit/s, 8 MHz; ODrive node 2; gear
 100) gives a profile that ``use_profile`` loads; pin 6 on an ESP32 → "used by
 the flash chip"; CS on an input-only pin → refused. The sketch itself:

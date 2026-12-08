@@ -1,6 +1,6 @@
 """``robotic-simulator conformance``, the device conformance tool (P4-T10).
 
-docs/PLAN-phase-4.md, Step 4 acceptance:
+Phase 4 plan, Step 4 acceptance:
 
 - ``--fake`` and ``--spawn <native_device>`` pass at both levels, over pty and TCP;
 - at level ``protocol`` a recording transport shows that no ``ENABLE``,

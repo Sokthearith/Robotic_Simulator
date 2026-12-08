@@ -1,4 +1,4 @@
-"""The path interference check (Phase 4, P4-T3 and P4-H3, docs/PLAN-phase-4.md Step 5).
+"""The path interference check (Phase 4, P4-T3 and P4-H3, Phase 4 plan Step 5).
 
 ``collision.first_collision`` samples the straight joint-space move between
 two poses (at most 2° or 2 mm per joint between samples) and returns the

@@ -4,7 +4,7 @@ Every test runs the real app (``create_app``) with an in-process FakeDevice
 (``hw.connect {transport: "fake"}``), and looks at what the device received
 through ``app.state.hardware`` (the ``DeviceManager``).
 
-Acceptance (docs/PLAN-phase-2.md, Step 3): two clients (controller and
+Acceptance (Phase 2 plan, Step 3): two clients (controller and
 observer), the observer's STOP, STOP on socket close, ``hw.disconnect`` and
 shutdown, STOP latency under streaming telemetry, ``state.collision`` for
 every robot, and no motion in hardware mode before the motors are enabled

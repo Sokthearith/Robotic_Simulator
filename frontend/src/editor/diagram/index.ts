@@ -1,6 +1,6 @@
 /**
  * The kinematic diagram: side, front and top views in SVG, from the backend's
- * frames (P6-T8, docs/PLAN-phase-6.md Step 4).
+ * frames (P6-T8, Phase 6 plan Step 4).
  *
  * `mount(root, state)` builds the view inside `root` (`#editor-diagram` on
  * `editor.html`). It draws `state.preview` (the frames `POST

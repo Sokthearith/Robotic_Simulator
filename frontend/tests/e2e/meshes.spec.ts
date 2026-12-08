@@ -1,5 +1,5 @@
 /**
- * GLB meshes in the 3D view (P6-T5, docs/PLAN-phase-6.md Done-when 3).
+ * GLB meshes in the 3D view (P6-T5, Phase 6 plan Done-when 3).
  *
  * The robot model the page fetches is two_link_arm with two links drawn by the
  * demo GLB files (robots/meshes/demo/, tools/make_glb.py), which the real

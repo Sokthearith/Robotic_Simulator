@@ -1,5 +1,5 @@
 /**
- * Moving the robot on hardware (docs/PLAN-phase-3.md P3-T9): the rules the
+ * Moving the robot on hardware (Phase 3 plan P3-T9): the rules the
  * shell and the viewer follow, as pure functions, so they are unit-tested
  * without a DOM (`tests/unit/hardwareMotion.test.ts`).
  *

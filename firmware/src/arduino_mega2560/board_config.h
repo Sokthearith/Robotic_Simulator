@@ -1,7 +1,7 @@
 // board_config.h: pins and parts of the Arduino Mega 2560 example.
 //
 // This is a REFERENCE BOARD WITH EXAMPLE WIRING, not anyone's real robot
-// (docs/PLAN-phase-4.md, "Board choices"). Every pin is a choice made for
+// (Phase 4 plan, "Board choices"). Every pin is a choice made for
 // this example and carries the tag below; wire yours the same way, or change
 // the value here and in your notes:
 //

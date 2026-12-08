@@ -7,7 +7,7 @@
 ## Context
 [ADR-0007](0007-device-protocol-v0-framing.md) chose JSON lines + CRC-16 for
 protocol v0 and kept a binary v1 for later, with the same message model.
-Decision 6 of [PLAN-phase-5.md](../PLAN-phase-5.md) made v1 depend on a
+Decision 6 of the Phase 5 plan made v1 depend on a
 measurement: v1 goes into Phase 6 only if v0 can't carry **500 Hz × 2
 channels × `pos`, `vel`, `err`** in at most 50 % of a 921,600 baud link.
 
@@ -146,7 +146,7 @@ differ. [DEVICE_PROTOCOL.md](../DEVICE_PROTOCOL.md) §8 has the full layouts.
   encodings.
 - Follow-up work: P6-T12 (spec, Python codec, FakeDevice, host negotiation,
   vectors, measurement) and P6-T13 (firmware), in
-  [PLAN-phase-6.md](../PLAN-phase-6.md) Step 7. A bench test on the owner's
+  the Phase 6 plan, Step 7. A bench test on the owner's
   board (HT-22) stays with the owner.
 
 ## Revisit if

@@ -10,6 +10,11 @@
  * The elements live in index.html. Every part is updated in place, and the
  * fault banner only when its content changes, so a focused button keeps
  * focus and a screen reader hears each alert once.
+ *
+ * Phase 7 hooks (P7-T1; `HardwareShellHooks`, set with `setHooks`): the
+ * servo dialog before *Enable motors* (P7-T20, ADR-0026), the *Calibrate*
+ * button (P7-T26) and the "✓ calibrated" marks in the status bar (P7-T26).
+ * Until a hook is set, the shell looks and behaves as before.
  */
 import type { Mode } from '../api/messages';
 import {
@@ -56,6 +61,24 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 const CONTROL_WORDS = { you: 'you control it', other: 'watching: another tab controls it', none: 'nobody controls it' };
 
+/**
+ * Phase 7 hooks into the hardware shell. Modules of later tasks set them with
+ * `HardwareShellView.setHooks` (they get the view in `ui/sim/index.ts`'s
+ * `SimToolContext`), so they never edit this file.
+ */
+export interface HardwareShellHooks {
+  /**
+   * Before every *Enable motors* (ADR-0026, SAFETY.md rule 12; P7-T20): name
+   * each servo joint and the park angle it will jump to, and resolve true when
+   * the user confirms. False cancels the enable.
+   */
+  confirmEnable?: () => Promise<boolean>;
+  /** The *Calibrate* button (P7-T26): shown in hardware mode once this is set. */
+  openCalibration?: () => void;
+  /** "✓ calibrated" (P7-T26, from the profile's `calibrated` blocks): the joints that are. */
+  calibratedJoints?: () => readonly string[];
+}
+
 export class HardwareShellView {
   private readonly modeSim = byId<HTMLButtonElement>('btn-sim');
   private readonly modeHw = byId<HTMLButtonElement>('btn-hw');
@@ -72,6 +95,8 @@ export class HardwareShellView {
   private readonly banner = byId('fault-banner');
   private readonly statusBar = byId('status-bar');
   private readonly toast = byId('toast');
+  private readonly calibrateButton = byId<HTMLButtonElement>('btn-calibrate');
+  private hooks: HardwareShellHooks = {};
   private bannerKey = '';
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   /** Hardware was asked for while no device was connected: switch once the wizard closes with one. */
@@ -92,6 +117,7 @@ export class HardwareShellView {
     this.stopButton.addEventListener('click', () => this.stop());
     this.enableButton.addEventListener('click', () => void this.toggleMotors());
     this.openZero.addEventListener('click', () => this.openZeroStep());
+    this.calibrateButton.addEventListener('click', () => this.hooks.openCalibration?.());
     // `change`, not `input`: one hw.speed per choice, not one per pixel dragged.
     this.speedSlider.addEventListener('input', () => this.showSpeed(Number(this.speedSlider.value) / 100));
     this.speedSlider.addEventListener('change', () => void this.changeSpeed());
@@ -123,6 +149,12 @@ export class HardwareShellView {
     this.render(shell.state);
   }
 
+  /** Phase 7: set (or replace) hooks; the shell redraws with them. */
+  setHooks(hooks: HardwareShellHooks): void {
+    this.hooks = { ...this.hooks, ...hooks };
+    this.render(this.shell.state);
+  }
+
   /** STOP, from the button or `Space`. */
   stop(): void {
     if (!this.shell.stop()) {
@@ -138,7 +170,7 @@ export class HardwareShellView {
       return;
     }
     if (view.on) await this.shell.disable();
-    else await this.shell.enable();
+    else if (!this.hooks.confirmEnable || (await this.hooks.confirmEnable())) await this.shell.enable();
   }
 
   /** The connect wizard at step ④, where each joint gets *Set zero here*. */
@@ -198,6 +230,7 @@ export class HardwareShellView {
     // Never disabled while a device is connected (UI_DESIGN.md §5); nothing to stop otherwise.
     this.stopButton.hidden = !this.shell.anyDevice;
     this.stopButton.disabled = false;
+    this.calibrateButton.hidden = !hw || !this.hooks.openCalibration;
     this.renderMotion(s);
 
     this.renderBanner(s);
@@ -326,6 +359,10 @@ export class HardwareShellView {
       parts.push(el('span', { text: 'No device connected' }));
     } else {
       for (const d of s.devices) parts.push(...this.deviceParts(d));
+    }
+    const calibrated = hw ? (this.hooks.calibratedJoints?.() ?? []) : [];
+    if (calibrated.length) {
+      parts.push(el('span', { id: 'sb-calibrated' }, `✓ calibrated: ${calibrated.join(', ')}`));
     }
     const faults = s.devices.reduce((n, d) => n + d.faults.length, 0);
     if (s.devices.length) {

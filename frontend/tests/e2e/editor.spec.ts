@@ -1,5 +1,5 @@
 /**
- * The robot editor's Robot tab (P6-T7, docs/PLAN-phase-6.md Step 4, Done-when 4):
+ * The robot editor's Robot tab (P6-T7, Phase 6 plan Step 4, Done-when 4):
  * a user starts from a preset, edits D-H rows, adds and removes joints, sees
  * the 3D preview follow each edit within 150 ms, saves, then opens the robot
  * in the main app and moves it by IK. Import URDF of a fixture, Export URDF as

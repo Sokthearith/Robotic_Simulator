@@ -151,7 +151,7 @@ preview fetches, so each edit costs one request. Selecting a joint anywhere
 sets `state.selection`.
 
 **Tests.** `tests/unit/editorUnits.test.ts`, `editorDraft.test.ts`,
-`editorPreview.test.ts`; `tests/e2e/editor.spec.ts` (PLAN-phase-6 Done-when
+`editorPreview.test.ts`; `tests/e2e/editor.spec.ts` (Phase 6 Done-when
 4: preset → edits → each edit drawn within 150 ms → save → IK in the main
 app; Import URDF of a fixture; Export URDF download; the guard; axe).
 For Playwright, the page exposes `window.__editor` (state, dirty, origin) and

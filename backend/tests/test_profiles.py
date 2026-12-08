@@ -162,7 +162,7 @@ def test_base_loads(arm: RobotModel) -> None:
 
 # (old text, new text, line, field, message fragment)
 CASES = [
-    ("hardware-profile/0.1", "hardware-profile/0.2", 1, "schema", "is not allowed here"),
+    ("hardware-profile/0.1", "hardware-profile/0.9", 1, "schema", "is not allowed here"),
     ("robot: two_link_arm", "robot: Two", 2, "robot", "not a valid name: use snake_case"),
     ("  - name: aux", "  - name: arm", 14, "name", "another device is already called 'arm'"),
     ("name: aux", "name: Aux", 14, "name", "'Aux' is not a valid name"),

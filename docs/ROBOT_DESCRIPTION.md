@@ -15,7 +15,7 @@
 > as the first line of a robot file to get autocompletion and inline checks.
 >
 >
-> **Phase 6** ([PLAN-phase-6.md](PLAN-phase-6.md)): ✅ joints described by a
+> **Phase 6:** ✅ joints described by a
 > D-H row (§4a, P6-T2), ✅ GLB mesh visuals (§3: loaded since P6-T2, drawn
 > since P6-T5), ✅ robots made in the [robot editor](ROBOT_EDITOR.md) (§13,
 > P6-T6 and P6-T7) and ✅ URDF import and export (§12, P6-T3 and P6-T4).

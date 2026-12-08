@@ -1,4 +1,4 @@
-// Channel core + sim plant at 1 kHz (PLAN-phase-3.md, Step 1, P3-T2 acceptance).
+// Channel core + sim plant at 1 kHz (Phase 3 plan, Step 1, P3-T2 acceptance).
 #include <unity.h>
 
 #include <cmath>

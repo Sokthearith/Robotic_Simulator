@@ -2,7 +2,7 @@
 
 Every test runs the real app with an in-process FakeDevice (``hw.connect
 {transport: "fake"}``) and checks what the device received
-(``FakeDevice.received``). Acceptance (docs/PLAN-phase-3.md, Step 4):
+(``FakeDevice.received``). Acceptance (Phase 3 plan, Step 4):
 
 - ``hw.enable``: ``HW_NOT_READY`` with an unmapped joint, ``HW_FAULT`` with a
   latched fault, else ``CONFIGURE_JOINT`` per mapped channel, then ``ENABLE``;
