@@ -294,7 +294,8 @@ def trajectory_samples(
     Each joint follows its own trapezoid (``move_time``): cruise speed
     ``speeds[j]`` (> 0, the ``qd_max`` sent with ``SET_POSITION``) and
     ``accelerations[j]`` (``limits.acceleration``; None: instant). With the
-    speeds of ``synchronized_speeds`` they all arrive together, but a joint
+    speeds of ``synchronized_speeds`` they all arrive together (other speeds
+    work too: a joint that arrives early then waits there), but a joint
     with a lower acceleration ramps for longer, so the path bends off the
     straight line. The motor's lag behind this trajectory isn't modelled (see
     the module doc).
@@ -330,7 +331,16 @@ def trajectory_samples(
     times = [0.0]
     done = [0.0] * len(moving)  # distance travelled at the last sample
     while times[-1] < duration:
-        t = min(p.time_to(s + step) for p, s, step in zip(profiles, done, steps, strict=True))
+        # A joint that has arrived sets no next sample: with speeds that aren't
+        # synchronized it arrives early, and its time_to would be in the past.
+        t = min(
+            (
+                p.time_to(s + step)
+                for p, s, step in zip(profiles, done, steps, strict=True)
+                if s < p.d
+            ),
+            default=duration,
+        )
         t = min(duration, max(t, math.nextafter(times[-1], math.inf)))  # always forward
         times.append(t)
         done = [p.at(t) for p in profiles]
