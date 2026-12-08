@@ -105,6 +105,13 @@ TELEMETRY_WAIT_S = 0.5
 """How long ``hw.enable`` waits for a position from every mapped device."""
 QUIET_NACKS = frozenset({"STOPPED"})
 """Refused setpoints not worth an ``error``: a STOP discarded them on purpose."""
+BROWSER_TELEMETRY_HZ = 100
+"""The most ``hw.telemetry`` per second and device sent to the browser; the newest frame
+wins. Joints (and the recorder) get every frame the device sends."""
+GAIN_JUMP = 10.0
+"""``hw.gains``: a value more than this many times its current one needs ``confirm``."""
+PROPORTIONAL_GAINS = frozenset({"kp", "pos_gain"})
+"""Gains whose change from 0 needs ``confirm`` (0 there means the loop is off)."""
 
 
 class SessionHardware:
@@ -136,6 +143,8 @@ class SessionHardware:
         self.profile: HardwareProfile | None = None
         """The hardware profile in use (``use_profile``), its devices named by device id."""
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._outgoing: dict[str, _Throttle] = {}
+        """Per device: the browser telemetry stream's cap (``BROWSER_TELEMETRY_HZ``)."""
 
     # -- lifecycle ------------------------------------------------------------
     def attach(self) -> None:
@@ -145,6 +154,9 @@ class SessionHardware:
     async def close(self) -> None:
         """The WebSocket closed: the manager stops what this session controlled."""
         await self.manager.detach(self.id)  # STOP (disable), rule 5
+        for throttle in self._outgoing.values():
+            throttle.cancel()
+        self._outgoing.clear()
         hardware = self.session.use_simulation()
         if hardware is not None:
             await hardware.aclose()
@@ -326,6 +338,10 @@ class SessionHardware:
                 return [self._motion_message(re)]
             case s.HwSetZero():
                 return await self._set_zero(msg, re)
+            case s.HwTelemetryRate():
+                return await self._telemetry_rate(msg, re)
+            case s.HwGains():
+                return await self._gains(msg, re)
         raise SessionError("BAD_MESSAGE", f"unhandled message type {type(msg).__name__}")
 
     async def _connect(self, spec: ConnectSpec) -> str:
@@ -713,6 +729,69 @@ class SessionHardware:
             )
         ]
 
+    # -- tuning (Phase 5, ADR-0011) --------------------------------------------
+    async def _telemetry_rate(self, msg: s.HwTelemetryRate, re: str | None) -> list[BaseModel]:
+        """``hw.telemetry_rate``: the rate the device sends at. The browser still gets
+        at most ``BROWSER_TELEMETRY_HZ``; the joints and the recorder get every frame."""
+        dev = self.manager.device(msg.device)
+        if dev.info is not None and msg.hz > dev.info.capabilities.max_telemetry_hz:
+            top = dev.info.capabilities.max_telemetry_hz
+            raise SessionError(
+                "NOT_SUPPORTED",
+                f"'{msg.device}' sends telemetry at {top} Hz at most, not {msg.hz} Hz",
+                hint=f"Choose {top} Hz or less",
+            )
+        if not dev.telemetry:
+            raise SessionError(
+                "NOT_SUPPORTED",
+                f"'{msg.device}' sends no telemetry the app can use",
+                hint="Every channel must list the same telemetry fields (see hw.device)",
+            )
+        return await self._device_call(
+            re,
+            self._then(self.manager.set_telemetry_rate(self.id, msg.device, msg.hz), msg.device),
+        )
+
+    async def _gains(self, msg: s.HwGains, re: str | None) -> list[BaseModel]:
+        """``hw.gains``: ``SET_GAINS`` to the joint's channel, after the checks of
+        WEBSOCKET_API.md (mapped, supported, controller, ``CONFIRM_NEEDED``)."""
+        joint = self.mapping.get(msg.joint)
+        if joint is None:
+            raise SessionError(
+                "HW_NOT_READY",
+                f"joint '{msg.joint}' isn't mapped to a device channel",
+                hint="Map it first (hw.map)",
+            )
+        device, channel = joint.device, joint.channel
+        dev = self.manager.device(device)
+        features = dev.info.capabilities.features if dev.info is not None else []
+        caps = _channel_capabilities(dev, channel)
+        where = f"channel {channel} of '{device}'"
+        if "pid_tuning" not in features or caps is None or not caps.gains:
+            raise SessionError(
+                "NOT_SUPPORTED",
+                f"{where} doesn't take new gains (no pid_tuning)",
+                hint="Its controller is set on the device itself",
+            )
+        unknown = [name for name in msg.gains if name not in caps.gains]
+        if unknown:
+            raise SessionError(
+                "NOT_SUPPORTED",
+                f"{where} has no gain {_listed(unknown)} (its gains: {_listed(caps.gains)})",
+                hint="Use the names the device lists",
+                details=unknown,
+            )
+        self.manager.control(self.id, device)  # HW_BUSY from a watching tab
+        if not msg.confirm:
+            held = _risky_gains(dev.client.gains.get(channel, {}), msg.gains)
+            if held:
+                raise _confirm_needed(held)
+        known = await self.manager.set_gains(self.id, device, channel, msg.gains)
+        finite = {k: v for k, v in known.items() if v != float("inf")}
+        return [
+            s.HwGainsApplied(re=re, joint=msg.joint, device=device, channel=channel, gains=finite)
+        ]
+
     def _on_motion_error(self, failure: CommandFailure) -> None:
         """A setpoint or STOP the device refused or didn't answer (loop thread)."""
         if failure.code in QUIET_NACKS:
@@ -749,8 +828,7 @@ class SessionHardware:
                 for joints in (self.session.hardware, self._enabling):
                     if joints is not None:
                         joints.on_telemetry(event)
-                channels = [s.TelemetryChannel(**row) for row in event.channels]
-                self._push(s.HwTelemetry(device=event.device, t=event.t, channels=channels))
+                self._telemetry_out(event)
             case FaultRaised():
                 self._push(
                     s.HwFault(
@@ -763,6 +841,32 @@ class SessionHardware:
                 self._motion_ended(event.device)
             case Stopped():
                 self._motion_ended(event.device)
+
+    def _telemetry_out(self, frame: TelemetryFrame) -> None:
+        """Send ``hw.telemetry`` at most ``BROWSER_TELEMETRY_HZ`` times a second per
+        device. A frame that comes sooner waits; a newer one replaces it."""
+        throttle = self._outgoing.setdefault(frame.device, _Throttle())
+        throttle.pending = frame
+        if throttle.timer is not None:
+            return  # a send is due; it takes the newest frame
+        wait = throttle.sent + 1.0 / BROWSER_TELEMETRY_HZ - time.monotonic()
+        if wait <= 0:
+            self._send_telemetry(frame.device)
+        else:
+            loop = asyncio.get_running_loop()
+            throttle.timer = loop.call_later(wait, self._send_telemetry, frame.device)
+
+    def _send_telemetry(self, device: str) -> None:
+        throttle = self._outgoing.get(device)
+        if throttle is None:
+            return
+        throttle.timer = None
+        frame, throttle.pending = throttle.pending, None
+        if frame is None:
+            return
+        throttle.sent = time.monotonic()
+        channels = [s.TelemetryChannel(**row) for row in frame.channels]
+        self._push(s.HwTelemetry(device=device, t=frame.t, channels=channels))
 
     def _motion_ended(self, device: str) -> None:
         """A fault (rule 4) or a STOP on a device this session moves: enable again."""
@@ -782,6 +886,9 @@ class SessionHardware:
         follow: list[BaseModel] = []
         if event.status == "disconnected":
             self._frames.pop(event.device, None)
+            throttle = self._outgoing.pop(event.device, None)
+            if throttle is not None:
+                throttle.cancel()
             stale = [j for j, m in self.mapping.items() if m.device == event.device]
             for joint in stale:
                 del self.mapping[joint]
@@ -823,6 +930,7 @@ class SessionHardware:
             control=control,
             faults=[s.LatchedFault(channel=ch, code=code) for ch, code in faults],
             telemetry=list(event.telemetry),
+            telemetry_hz=event.telemetry_hz or None,
             reason=event.reason,
             **extra,
         )
@@ -835,6 +943,61 @@ class SessionHardware:
         )
         joints = sorted(self.mapping.values(), key=lambda m: order.get(m.joint, len(order)))
         return s.HwMapping(re=re, joints=joints)
+
+
+class _Throttle:
+    """One device's browser telemetry stream: when it last sent, what waits."""
+
+    def __init__(self) -> None:
+        self.sent = float("-inf")
+        self.pending: TelemetryFrame | None = None
+        self.timer: asyncio.TimerHandle | None = None
+
+    def cancel(self) -> None:
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+
+
+def _risky_gains(
+    current: Mapping[str, float], requested: Mapping[str, float]
+) -> dict[str, dict[str, float | None]]:
+    """The gains ``hw.gains`` holds back without ``confirm``: unknown now (the device's
+    own default), more than ``GAIN_JUMP`` × the current value, or a proportional
+    gain turned on from 0."""
+    held: dict[str, dict[str, float | None]] = {}
+    for name, value in requested.items():
+        now = current.get(name)
+        if now is None:
+            risky = True
+        elif now == 0:
+            risky = name in PROPORTIONAL_GAINS and value != 0
+        else:
+            risky = value > GAIN_JUMP * now
+        if risky:
+            held[name] = {
+                "current": now if now is not None and now != float("inf") else None,
+                "requested": value,
+            }
+    return held
+
+
+def _confirm_needed(held: Mapping[str, Mapping[str, float | None]]) -> SessionError:
+    def why(name: str, change: Mapping[str, float | None]) -> str:
+        now, value = change["current"], change["requested"]
+        if now is None:
+            return f"{name}'s current value isn't known (the device's own default)"
+        if now == 0:
+            return f"{name} {value:g} turns on a gain that was 0"
+        return f"{name} {value:g} is more than {GAIN_JUMP:g} times its current value ({now:g})"
+
+    reasons = "; ".join(why(name, change) for name, change in held.items())
+    return SessionError(
+        "CONFIRM_NEEDED",
+        f"{reasons}, so nothing was sent",
+        hint="Check the value, then send it again with confirm",
+        details={"gains": {name: dict(change) for name, change in held.items()}},
+    )
 
 
 def _listed(names: list[str] | tuple[str, ...]) -> str:

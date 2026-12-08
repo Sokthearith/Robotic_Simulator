@@ -17,8 +17,7 @@ from robotic_simulator.api.app import create_app
 from robotic_simulator.hardware.manager import DeviceManager
 
 NEW_REQUESTS: list[dict[str, Any]] = [
-    {"type": "hw.telemetry_rate", "device": "dev1", "hz": 200},
-    {"type": "hw.gains", "joint": "shoulder", "gains": {"kp": 2.5}},
+    # hw.telemetry_rate and hw.gains landed in P5-T6 (test_ws_tuning.py).
     {"type": "hw.record.start", "seconds": 5},
     {"type": "hw.record.stop"},
     {"type": "hw.step", "joint": "shoulder", "delta": 0.05},

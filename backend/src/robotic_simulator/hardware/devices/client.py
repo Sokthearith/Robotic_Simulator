@@ -61,6 +61,7 @@ from robotic_simulator.hardware.protocol import (
 )
 from robotic_simulator.hardware.protocol.messages import (
     Capabilities,
+    ConfigureJoint,
     Fault,
     Feedback,
     GetCapabilities,
@@ -69,6 +70,7 @@ from robotic_simulator.hardware.protocol.messages import (
     Hello,
     HelloAck,
     Nack,
+    SetGains,
     Status,
     Stop,
     StopMode,
@@ -194,6 +196,11 @@ class DeviceClient:
 
         self.info: DeviceInfo | None = None
         self.stats: Counter[str] = Counter()
+        self.gains: dict[int, dict[str, float]] = {}
+        """Each channel's controller gains as far as this client knows them: what it
+        sent and the device acknowledged (``CONFIGURE_JOINT`` ``pid``, ``SET_GAINS``).
+        Protocol v0 can't read a device's own defaults, so a gain never sent is
+        missing. ``i_max`` omitted from a ``pid`` is no bound: ``inf``."""
         """Counts: ``sent``, ``received``, ``retries``, ``timeouts``, ``unmatched``,
         ``dropped_<reason>``, ``dropped_by_stop`` (queued motion lines a STOP cancelled)."""
         self.rtt_ms: float | None = None
@@ -346,7 +353,9 @@ class DeviceClient:
                 self._answered(self._clock() - sent_at, retried=attempt > 0)
                 if isinstance(reply, Nack):
                     raise Nacked(message.t, reply)
+                self._remember_gains(message)
                 return reply
+            self._forget_gains(message)
             self._failures += 1
             self._update_link()
             raise RequestTimeout(
@@ -357,6 +366,23 @@ class DeviceClient:
             self._pending.pop(message.s, None)
             if not future.done():
                 future.cancel()
+
+    def _remember_gains(self, message: Message) -> None:
+        """The device acknowledged gains: keep them (``gains``)."""
+        if isinstance(message, ConfigureJoint) and message.pid is not None:
+            p = message.pid
+            i_max = float("inf") if p.i_max is None else p.i_max
+            self.gains[message.ch] = {"kp": p.kp, "ki": p.ki, "kd": p.kd, "i_max": i_max}
+        elif isinstance(message, SetGains):
+            self.gains.setdefault(message.ch, {}).update(message.gains)
+
+    def _forget_gains(self, message: Message) -> None:
+        """No answer: the device may or may not use the gains sent. Unknown again."""
+        if isinstance(message, SetGains) and message.ch in self.gains:
+            for name in message.gains:
+                self.gains[message.ch].pop(name, None)
+        elif isinstance(message, ConfigureJoint) and message.pid is not None:
+            self.gains.pop(message.ch, None)
 
     async def _await_reply(
         self, future: asyncio.Future[Message], pending: _Pending, sent_at: float

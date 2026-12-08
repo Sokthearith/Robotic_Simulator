@@ -58,6 +58,7 @@ from robotic_simulator.hardware.devices.fake import FakeDevice, start_fake_devic
 from robotic_simulator.hardware.protocol.messages import (
     ClearFault,
     Fault,
+    SetGains,
     SetTelemetry,
     SetZero,
     Status,
@@ -135,6 +136,8 @@ class DeviceChanged:
     """Latched faults by channel (``None``: the whole device), until ``clear_fault``."""
     telemetry: tuple[TelemetryField, ...]
     """The fields in every ``TelemetryFrame`` channel, empty if telemetry is off."""
+    telemetry_hz: int = 0
+    """The rate the device was asked for (``SET_TELEMETRY``); 0 when telemetry is off."""
     reason: str | None = None
     """Why it disconnected."""
 
@@ -194,6 +197,7 @@ class ManagedDevice:
     controller: str | None = None
     faults: dict[int | None, str] = field(default_factory=dict)
     telemetry: tuple[TelemetryField, ...] = ()
+    telemetry_hz: int = 0
     fake: FakeDevice | None = None
     """The in-process FakeDevice behind a ``fake`` connection (tests use its hooks)."""
     closing: bool = False
@@ -228,6 +232,7 @@ class ManagedDevice:
             controller=self.controller,
             faults=dict(self.faults),
             telemetry=self.telemetry,
+            telemetry_hz=self.telemetry_hz if self.telemetry else 0,
             reason=reason,
         )
 
@@ -240,6 +245,7 @@ class DeviceManager:
         stop_timeout: float = STOP_TIMEOUT_S,
         status_period: float | None = STATUS_PERIOD_S,
         client_options: Mapping[str, Any] | None = None,
+        fake_options: Mapping[str, Any] | None = None,
         open_serial: Callable[[str, int], Awaitable[Transport]] = SerialTransport.open,
         open_tcp: Callable[[str, int], Awaitable[Transport]] = TcpTransport.open,
     ) -> None:
@@ -248,6 +254,8 @@ class DeviceManager:
         self.status_period = status_period
         self.client_options = dict(client_options or {})
         """Passed to every ``DeviceClient`` (e.g. ``ack_timeout``)."""
+        self.fake_options = dict(fake_options or {})
+        """Passed to every ``fake`` device (e.g. ``plant=True`` for a motor under PID)."""
         self._open_serial = open_serial
         self._open_tcp_link = open_tcp
         self._devices: dict[str, ManagedDevice] = {}
@@ -451,13 +459,38 @@ class DeviceManager:
         except DeviceError as exc:
             raise HardwareError("HW_NOT_CONNECTED", f"{device_id}: {exc}") from exc
 
+    async def set_telemetry_rate(self, session: str, device_id: str, hz: int) -> None:
+        """``SET_TELEMETRY`` at ``hz`` with the fields already in use (controller only).
+        The caller checks ``hz`` against ``max_telemetry_hz``. The browser stream
+        stays capped by the session; this is the rate the device sends at."""
+        dev = self.control(session, device_id)
+        if not dev.telemetry:
+            raise HardwareError("BAD_MESSAGE", f"{device_id} sends no telemetry the app can use")
+        await _call(
+            device_id, dev.client.request(SetTelemetry, rate_hz=hz, fields=list(dev.telemetry))
+        )
+        dev.telemetry_hz = hz
+        self._emit(dev.snapshot())
+
+    async def set_gains(
+        self, session: str, device_id: str, channel: int, gains: Mapping[str, float]
+    ) -> dict[str, float]:
+        """``SET_GAINS`` (controller only, motors enabled or not; ADR-0011). The caller
+        checks the names and values. Returns the channel's gains the backend knows
+        (``DeviceClient.gains``) after the change."""
+        dev = self.control(session, device_id)
+        await _call(device_id, dev.client.request(SetGains, ch=channel, gains=dict(gains)))
+        return dict(dev.client.gains.get(channel, {}))
+
     # -- internals ------------------------------------------------------------
     async def _open(self, spec: ConnectSpec) -> tuple[Transport, FakeDevice | None]:
         if spec.transport == "tcp":
             return await self._open_tcp(spec), None
         if spec.transport == "fake":
             try:
-                transport, fake = await start_fake_device(channels=spec.channels)
+                transport, fake = await start_fake_device(
+                    **{**self.fake_options, "channels": spec.channels}
+                )
             except ValueError as exc:
                 raise HardwareError("BAD_MESSAGE", f"fake device: {exc}") from exc
             return transport, fake
@@ -506,6 +539,7 @@ class DeviceManager:
         except Nacked as exc:
             log.warning("%s refused telemetry at %d Hz: %s", dev.id, rate, exc)
             return ()
+        dev.telemetry_hz = rate
         return fields
 
     async def _stop(self, dev: ManagedDevice, mode: StopMode) -> None:
@@ -581,6 +615,18 @@ class DeviceManager:
                 listener(event)
             except Exception:
                 log.exception("hardware event listener of session %s failed", session)
+
+
+async def _call(device_id: str, request: Awaitable[Any]) -> Any:
+    """A device request, its failures as ``HardwareError``."""
+    try:
+        return await request
+    except Nacked as exc:
+        raise HardwareError("HW_FAULT", f"{device_id}: {exc}") from exc
+    except RequestTimeout as exc:
+        raise HardwareError("HW_TIMEOUT", f"{device_id}: {exc}") from exc
+    except DeviceError as exc:
+        raise HardwareError("HW_NOT_CONNECTED", f"{device_id}: {exc}") from exc
 
 
 def _faults_of(status: Status) -> dict[int | None, str]:

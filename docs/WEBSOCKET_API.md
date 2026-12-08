@@ -222,14 +222,14 @@ sequenceDiagram
 
 | Type | Payload | When |
 |---|---|---|
-| `hw.device` | `{device, status: "connected" \| "disconnected", transport, info?, capabilities?, control: "you" \| "other" \| "none", faults: [{channel?, code}], telemetry: [field], telemetry_hz?, reason?}` | After `session.hello` (one per connected device), and on connect, disconnect (with `reason`, e.g. unplugged, or the network connection lost), control changes and fault clears. `transport` describes the link: `{kind: "serial", port, baud}` or `{kind: "tcp", host, port}`. `info` is the `HELLO_ACK` (`device`, `board`, `fw`, `protocol`, `uid`, `channels`), `capabilities` the `CAPABILITIES` (`watchdog_ms`, `max_telemetry_hz`, `features`, `channels`; a channel's optional `gains` lists the names `hw.gains` takes, Phase 5). `telemetry_hz` is the telemetry rate (📋 Phase 5, the reply to `hw.telemetry_rate`). A fault without `channel` is device-wide |
+| `hw.device` | `{device, status: "connected" \| "disconnected", transport, info?, capabilities?, control: "you" \| "other" \| "none", faults: [{channel?, code}], telemetry: [field], telemetry_hz?, reason?}` | After `session.hello` (one per connected device), and on connect, disconnect (with `reason`, e.g. unplugged, or the network connection lost), control changes and fault clears. `transport` describes the link: `{kind: "serial", port, baud}` or `{kind: "tcp", host, port}`. `info` is the `HELLO_ACK` (`device`, `board`, `fw`, `protocol`, `uid`, `channels`), `capabilities` the `CAPABILITIES` (`watchdog_ms`, `max_telemetry_hz`, `features`, `channels`; a channel's optional `gains` lists the names `hw.gains` takes, Phase 5). `telemetry_hz` is the rate the device was asked for (✅ P5-T6; omitted when telemetry is off; `hw.telemetry_rate` changes it). A fault without `channel` is device-wide |
 | `hw.mapping` | `{joints: [{joint, device, channel, gear_ratio, direction, zero_offset}]}` | After `hw.map`, and when entries are dropped |
 | `hw.motion` | `{enabled, speed}` | Reply to `hw.enable`, `hw.disable` and `hw.speed`. Also sent on its own when motion ends without being asked: a fault on a mapped device, leaving hardware mode, a new robot, the device going away |
 | `hw.zeroed` | `{joint, device, channel, value, actuator}` | Reply to `hw.set_zero` |
 | `hw.stopped` | `{devices}` | Reply to `hw.stop` |
 | `hw.status` | `{device, link: "ok" \| "degraded" \| "lost", rtt_ms?}` | On every change and every second (status bar) |
 | `hw.fault` | `{device, channel?, code, message}` | When the device reports a fault (fault banner). It stays latched until `hw.clear_fault` |
-| `hw.telemetry` | `{device, t, channels: [{pos?, vel?, cur?, err?, out?}]}` | At the telemetry rate (50 Hz, capped by the device). `t` is the device clock in seconds; each channel has the fields `hw.device` lists in `telemetry`, with protocol names (`out` is the controller output). Dropped for a client that falls behind. 📋 Phase 5 (P5-T6): at most **100 per second per device** reach the browser (the newest frame wins), whatever the device's rate; recordings keep every frame |
+| `hw.telemetry` | `{device, t, channels: [{pos?, vel?, cur?, err?, out?}]}` | At the telemetry rate (50 Hz, capped by the device). `t` is the device clock in seconds; each channel has the fields `hw.device` lists in `telemetry`, with protocol names (`out` is the controller output). Dropped for a client that falls behind. ✅ Since P5-T6 at most **100 per second per device** reach the browser (the newest frame wins), whatever the device's rate; the joints get every frame, and so will recordings (📋 P5-T5) |
 
 **One controller, many observers.** Every session receives every device's
 events. The session that connects a device controls it; the others get
@@ -313,8 +313,8 @@ Good to know:
   they need every joint mapped, and `hw.map` refuses such a channel.
 - **Telemetry speed.** The backend asks every device for telemetry at 50 Hz,
   or at the device's `max_telemetry_hz` if that is lower. It never asks for
-  more. 📋 Phase 5 adds `hw.telemetry_rate` ([below](#control-and-analysis--phase-5)),
-  still capped by `max_telemetry_hz`.
+  more by itself. ✅ `hw.telemetry_rate` (P5-T6, [below](#control-and-analysis--phase-5))
+  sets another rate, up to `max_telemetry_hz`.
 - **Hardware profiles** ([HARDWARE_ABSTRACTION.md §5](HARDWARE_ABSTRACTION.md#5-hardware-profile-separate-from-the-robot-file))
   are given to the session in the backend (`SessionHardware.use_profile`);
   no WebSocket message loads one yet. A profile is checked against every
@@ -328,14 +328,15 @@ Good to know:
   `motor`, `encoder`, `control`, `telemetry`, and `max_telemetry_hz`; see
   `hardware/devices/fake.py`).
 
-### Control and analysis (📋 Phase 5)
+### Control and analysis (🟡 Phase 5)
 
 The messages for tuning a joint's controller, recording telemetry and
 analysing it ([PLAN-phase-5.md](PLAN-phase-5.md); ADRs
 [0011](adr/0011-live-gain-tuning.md), [0012](adr/0012-telemetry-recording-and-analysis.md),
 [0013](adr/0013-step-test-through-the-motion-path.md)). The types are in place
-(P5-T1); **until P5-T6 lands every one answers `NOT_AVAILABLE`**, and a
-malformed one still `BAD_MESSAGE`. Recording ids come from `hw.recording`;
+(P5-T1). ✅ `hw.telemetry_rate` and `hw.gains` work (P5-T6); 📋 the others
+answer `NOT_AVAILABLE` until the rest of P5-T6 lands, and a malformed one
+still `BAD_MESSAGE`. Recording ids come from `hw.recording`;
 a recording is downloaded as CSV from `GET /api/recordings/{id}.csv`
 (P5-T5; no list endpoint).
 
