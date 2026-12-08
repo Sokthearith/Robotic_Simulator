@@ -140,6 +140,16 @@ skipped):
 | `LinkChanged` | `device`, `link` (`ok`/`degraded`/`lost`), `rtt_ms` | `hw.status` (on change and every second) |
 | `TelemetryFrame` | `device`, `t` (s, device clock), `channels`: one `{field: value}` per channel, with protocol names (`out` is the controller output) | `hw.telemetry` |
 | `FaultRaised` | `device`, `channel` (`None`: whole device), `code`, `message` | `hw.fault` |
+| `RecordingStopped` | `recording`, `session` (the one that started it) | `hw.recording`, to that session only |
+
+**Recordings** (Phase 5, [ADR-0012](adr/0012-telemetry-recording-and-analysis.md)):
+the manager owns the backend's one `TelemetryRecorder` (`recorder`). It is
+configured when a device's telemetry starts or changes rate and gets every
+`TELEMETRY` frame before the sessions do (the browser stream is capped at
+100 Hz per device; the recorder isn't). One recording at a time, owned by
+the session that started it (`start_recording`, `stop_recording`; another
+session's start is `HW_BUSY`); a session that closes stops its own, which
+stays downloadable.
 
 **For Phase 3 (bench):** many ESP32 boards reset when the serial port opens
 (DTR/RTS) and miss a `HELLO` sent while they boot. The firmware library

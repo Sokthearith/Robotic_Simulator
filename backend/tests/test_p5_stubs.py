@@ -1,8 +1,8 @@
-"""Phase 5's stubs (P5-T1): the contract is in place before the handlers, and
-until they land the app behaves as before. A new request answers
-``NOT_AVAILABLE`` (not ``BAD_MESSAGE``), the CSV route answers 404 (no recorder
-yet, so no recording; P5-T5), and the analysis functions name the task that
-brings them."""
+"""Phase 5's stubs (P5-T1): the contract was in place before the handlers. A
+request whose handler hadn't landed answered ``NOT_AVAILABLE`` (not
+``BAD_MESSAGE``); since P5-T6 every one has its handler, so none does any more.
+The CSV route answers 404 for an id it doesn't have, and the analysis functions
+named the task that brought them."""
 
 from __future__ import annotations
 
@@ -18,8 +18,9 @@ from robotic_simulator.api.app import create_app
 from robotic_simulator.hardware.manager import DeviceManager
 
 NEW_REQUESTS: list[dict[str, Any]] = [
-    {"type": "hw.telemetry_rate", "device": "dev1", "hz": 200},
-    {"type": "hw.gains", "joint": "shoulder", "gains": {"kp": 2.5}},
+    # Every handler landed in P5-T6 (test_ws_tuning.py).
+    {"type": "hw.telemetry_rate", "device": "dev1", "hz": 100},
+    {"type": "hw.gains", "joint": "shoulder", "gains": {"kp": 1.0}},
     {"type": "hw.record.start", "seconds": 5},
     {"type": "hw.record.stop"},
     {"type": "hw.step", "joint": "shoulder", "delta": 0.05},
@@ -49,14 +50,14 @@ def _ask(ws: Any, rid: str, data: dict[str, Any]) -> dict[str, Any]:
             return msg
 
 
-def test_new_requests_answer_not_available_until_their_handlers_land(client: TestClient) -> None:
+def test_every_phase_5_request_has_its_handler(client: TestClient) -> None:
+    """Without a robot or a device each is refused, for its own reason, not ``NOT_AVAILABLE``."""
     with client.websocket_connect("/ws") as ws:
         _ask(ws, "hello", {"type": "session.hello", "client": "test", "version": "0"})
         for i, request in enumerate(NEW_REQUESTS):
             answer = _ask(ws, f"r{i}", request)
             assert answer["type"] == "error", answer
-            assert answer["code"] == "NOT_AVAILABLE", answer
-            assert request["type"] in answer["message"]
+            assert answer["code"] != "NOT_AVAILABLE", answer
         # The session carries on as before.
         assert _ask(ws, "ports", {"type": "hw.ports.list"})["type"] == "hw.ports"
 
@@ -67,7 +68,7 @@ def test_a_bad_new_request_is_still_a_bad_message(client: TestClient) -> None:
         assert answer["code"] == "BAD_MESSAGE"
 
 
-def test_the_recording_csv_route_answers_404_without_a_recorder(client: TestClient) -> None:
+def test_the_recording_csv_route_answers_404_for_an_unknown_id(client: TestClient) -> None:
     response = client.get("/api/recordings/r-1.csv")
     assert response.status_code == 404
 

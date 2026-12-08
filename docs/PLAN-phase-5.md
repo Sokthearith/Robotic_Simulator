@@ -275,7 +275,7 @@ profiles/esp32_odrive_can.example.yaml
   and `api/recordings.py`: `GET /api/recordings/{id}.csv` in the ADR-0012
   format (ids come from `hw.recording`; no list endpoint). Reading back a
   CSV gives the same numbers.
-- [ ] **P5-T6** The session API (`session/hardware.py`, `hardware/manager.py`,
+- [x] **P5-T6** The session API (`session/hardware.py`, `hardware/manager.py`,
   `hardware/devices/client.py`): `hw.telemetry_rate` (≤
   `max_telemetry_hz`, else `NOT_SUPPORTED`); `hw.gains` (controller only; a value more than 10× the current one, or
   non-zero where it was 0 for `kp`/`pos_gain`, answers `CONFIRM_NEEDED`
