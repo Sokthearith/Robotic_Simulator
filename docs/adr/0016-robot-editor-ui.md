@@ -2,6 +2,7 @@
 
 - **Status:** Accepted by delegation (owner, 2026-12-08); the owner may overrule
 - **Date:** 2026-12-08
+- **Amended by:** [ADR-0023](0023-robot-builder-in-the-editor.md) (2026-12-08): the robot builder is the editor's start view; *Try in the simulator* saves a draft
 - **Deciders:** window 1 (coordinator), by the owner's delegation for Phases 5–6
 - **Settles:** ROADMAP open decision #5
 

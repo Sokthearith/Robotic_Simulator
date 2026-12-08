@@ -2,6 +2,7 @@
 
 - **Status:** Accepted by delegation (owner, 2026-12-08); the owner may overrule
 - **Date:** 2026-12-08
+- **Amended by:** [ADR-0021](0021-mesh-formats-and-collision-capsules.md) (2026-12-08): STL and OBJ converted to GLB on URDF import; a `capsule` collision shape
 - **Deciders:** window 1 (coordinator), by the owner's delegation for Phases 5–6
 
 ## Context

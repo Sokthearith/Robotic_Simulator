@@ -11,7 +11,7 @@ Pick the path that fits you.
 ## 🧑‍💻 I want to contribute
 1. [Project Specification](PROJECT_SPEC.md): goals and requirements
 2. [Architecture](ARCHITECTURE.md): how the pieces fit
-3. [Roadmap](ROADMAP.md) → [Phase 6](PLAN-phase-6.md) and [Phase 5](PLAN-phase-5.md) are closed (🟡 done in simulation, bench tests pending). Phase 7 isn't planned yet: the owner decides what comes next
+3. [Roadmap](ROADMAP.md) → [Phase 7](PLAN-phase-7.md) (📋 planned: parity with the owner's v7.4 prototype). [Phase 6](PLAN-phase-6.md) and [Phase 5](PLAN-phase-5.md) are closed (🟡 done in simulation, bench tests pending)
 4. [Development Guide](DEVELOPMENT.md): setup, tests, conventions
 5. [Decision Records](adr/): why things are the way they are
 
@@ -42,6 +42,7 @@ Pick the path that fits you.
 | [PROJECT_SPEC](PROJECT_SPEC.md) | Stable | Goals, scope, requirements |
 | [ARCHITECTURE](ARCHITECTURE.md) | Design | Layers, modules, data flow, extension points |
 | [ROADMAP](ROADMAP.md) | Living | Phases, feature status, open decisions |
+| [PLAN-phase-7](PLAN-phase-7.md) | 📋 Planned | Parity with the owner's v7.4 prototype: motion and programs (simulator), robot builder, Simulation 2.0, hardware setup v2 with a wiring diagram, dual encoders, RC servos, motor lab, calibration wizard |
 | [PLAN-phase-6](PLAN-phase-6.md) | 🟡 Done in simulation | Robot editor with D-H and a kinematic diagram, URDF import/export, GLB meshes, hardware setup, more robots |
 | [PLAN-phase-5](PLAN-phase-5.md) | 🟡 Done in simulation | Telemetry graphs, PID tuning, step response, recordings, system identification; the ESP32 → CAN → ODrive driver; a simple Arduino API |
 | [PLAN-phase-4](PLAN-phase-4.md) | 🟡 Done in simulation | Other boards, Wi-Fi/TCP, capability-driven app, conformance tool: steps, acceptance tests, results, task board |
@@ -64,4 +65,4 @@ Pick the path that fits you.
 | [boards/](boards/) | 🟡 builds in CI, not flashed | One page per board: wiring, build, the bench tests that apply |
 | [GLOSSARY](GLOSSARY.md) | Living | Terms |
 | [V4_AUDIT](V4_AUDIT.md) | Snapshot | Prototype review |
-| [adr/](adr/) | — | Decision records 0001–0020 (0011–0020 accepted by delegation, 2026-12-08) |
+| [adr/](adr/) | — | Decision records 0001–0030 (0011–0030 accepted by delegation or by the owner, 2026-12-08) |

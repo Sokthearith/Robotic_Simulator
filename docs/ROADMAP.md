@@ -12,7 +12,9 @@ flowchart LR
     P3 --> P4["4 · Universal hardware<br/>🟡 done in simulation"]
     P4 --> P5["5 · Control & analysis<br/>+ ODrive CAN · 🟡 done in simulation"]
     P4 --> P6["6 · Robot editor · URDF · GLB<br/>🟡 done in simulation"]
-    style P6 fill:#4F46E5,color:#fff
+    P5 --> P7["7 · v7.4 parity<br/>📋 planned"]
+    P6 --> P7
+    style P7 fill:#4F46E5,color:#fff
 ```
 
 ---
@@ -106,6 +108,25 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 | More robots: `dh_6dof`, `cartesian_gantry`, `dclab_arm` | ✅ P6-T11; 🟡 `dclab_arm` on the real arm: HT-21 |
 | Binary protocol v1 (`bin1`): COBS frames, fixed structs for the fast messages, v0 fallback ([ADR-0020](adr/0020-binary-protocol-v1.md)) | 🟡 host side (P6-T12) and firmware (P6-T13), tested on the PC: 22.2 % of a 921,600 baud link for 2 channels × 3 fields at 500 Hz (v0: 73 %); not flashed yet, bench test HT-22 pending |
 
+## Phase 7: Parity with the owner's v7.4 prototype · 📋 planned ([detailed plan](PLAN-phase-7.md))
+
+Brings the owner's v7.4 prototype (`legacy/v7.4/`, reference only) into our
+architecture: math in Python, loops on the device, settings in the profile.
+Starts when the owner says go.
+
+| Item | Status |
+|---|---|
+| Contracts: WebSocket and REST stubs, device protocol additions, `robot-description/0.2`, `hardware-profile/0.2`, `program-0.1` | 📋 P7-T1 |
+| Motion in the backend: trapezoid/quintic moves, Cartesian linear moves, programs (**simulator only**, owner), tool jog in world/tool frame, workspace sampling and reach ([ADR-0030](adr/0030-motion-programs-in-the-backend.md)) | 📋 P7-T2, T3, T4 |
+| Robot file 0.2: wall/ceiling mounts, mimic joints; STL/OBJ converted to GLB on URDF import; capsule collision for editor-made robots ([ADR-0021](adr/0021-mesh-formats-and-collision-capsules.md), [0022](adr/0022-mimic-joints.md), [0024](adr/0024-robot-mounts.md)) | 📋 P7-T5, T6, T7 |
+| Simulation 2.0 in the main app: program tab, charts of the last move + CSV, tool jog, workspace cloud, view controls (ortho, presets, edges, PNG), drag the IK target, collision HUD with depth | 📋 P7-T8…T11 |
+| Robot builder as the editor's start view: templates, parts and modules, end effectors, mounts, styles, paint, CAD-style parts, stat bars, undo/redo, *Try in the simulator* ([ADR-0023](adr/0023-robot-builder-in-the-editor.md)) | 📋 P7-T12, T13, T14 |
+| Hardware setup v2: driver catalog with architectures and motor types, power and level-shifter checks, live wiring diagram, collapsible panels, sketches for every supported driver | 📋 P7-T15…T18 |
+| Firmware and protocol: two encoders per joint, RC servo and encoder-only channels, AS5047/AS5600, dual-PWM DC drivers, `GET_GAINS`, `TEST_MOVE` ([ADR-0025](adr/0025-dual-encoders-per-joint.md), [0026](adr/0026-rc-servo-and-encoder-only-channels.md)) | 📋 P7-T19…T22; bench tests HT-30…HT-35 |
+| Motor lab: 2–60 s window, encoder compare (backlash, drift, gear check), step IAE, hints and run overlay, test patterns, telemetry rate from baud; tuned gains saved to the profile ([ADR-0027](adr/0027-settings-saved-to-the-profile.md)) | 📋 P7-T23, T24 |
+| Calibration wizard: wiring, direction, gear ratio, travel limits, first tuning, save to the profile, "✓ calibrated"; SAFETY.md rules 11 (bench motions) and 12 (RC servos), approved by the owner ([ADR-0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | 📋 P7-T25, T26; HT-36, HT-37 |
+| Power-on pose zeroing (v7.4) | Not adopted ([ADR-0028](adr/0028-no-power-on-pose-zeroing.md), SAFETY.md rule 8) |
+
 ## Future · 🔮
 
 | Item | Status |
@@ -136,6 +157,18 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 | 15 | Meshes and URDF ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)) | Phase 6 | ✅ Accepted by delegation: GLB only; a URDF subset, no xacro |
 | 16 | Editor files and hardware setup ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) | Phase 6 | ✅ Accepted by delegation: a user data folder; a backend catalog |
 | 17 | Binary protocol v1 ([ADR-0020](adr/0020-binary-protocol-v1.md)) | Phase 6 | ✅ Accepted by delegation: COBS frames; structs for the fast messages, v0 JSON body for the rest |
+| 18 | Mesh formats and collision for meshes and builder parts ([ADR-0021](adr/0021-mesh-formats-and-collision-capsules.md)) | Phase 7 | ✅ Accepted by delegation: GLB native; STL/OBJ converted on import; DAE warned; `capsule` collision |
+| 19 | Mimic joints ([ADR-0022](adr/0022-mimic-joints.md)) | Phase 7 | ✅ Accepted by delegation: in the model and URDF, never a hardware channel |
+| 20 | Where the robot builder lives ([ADR-0023](adr/0023-robot-builder-in-the-editor.md), amends ADR-0016) | Phase 7 | ✅ Accepted by delegation: the editor's start view, framework-free in modules; *Try in the simulator* |
+| 21 | Wall and ceiling mounts ([ADR-0024](adr/0024-robot-mounts.md)) | Phase 7 | ✅ Accepted by delegation: a `mount` block, `robot-description/0.2` |
+| 22 | Two encoders per joint ([ADR-0025](adr/0025-dual-encoders-per-joint.md)) | Phase 7 | ✅ Accepted by delegation: `encoder2`, `pid_source`, `pos2`, additive |
+| 23 | RC servo and encoder-only channels ([ADR-0026](adr/0026-rc-servo-and-encoder-only-channels.md)) | Phase 7 | ✅ Accepted; **owner (2026-12-08):** servos allowed with a warning dialog before every enable, servos count as homed (SAFETY.md rule 12) |
+| 24 | Where tuned and calibrated settings are saved ([ADR-0027](adr/0027-settings-saved-to-the-profile.md)) | Phase 7 | ✅ **Owner (2026-12-08):** the hardware profile on the computer, no board flash |
+| 25 | Power-on pose zeroing ([ADR-0028](adr/0028-no-power-on-pose-zeroing.md)) | Phase 7 | ✅ Accepted by delegation: not adopted |
+| 26 | Calibration moves and automatic tuning on real motors ([ADR-0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | Phase 7 | ✅ **Owner (2026-12-08):** allowed with limits: bench confirmation and E-stop in reach, ≤ 15°, ≤ 25 % speed, tuning stops on overshoot, > 10× asks (SAFETY.md rule 11) |
+| 27 | Programs on real hardware ([ADR-0030](adr/0030-motion-programs-in-the-backend.md)) | Phase 7 | ✅ **Owner (2026-12-08):** simulator only; on hardware, one target at a time |
+| 28 | Lab test patterns on real motors: bench motions under rule 11, or simulator only like programs? | Phase 7 (P7-T23) | Open: the plan's default is rule 11 (ADR-0029); the owner may say simulator only |
 
-Decisions "accepted by delegation" were taken by window 1 under the owner's
-instruction of 2026-12-08; the owner may overrule any of them.
+Decisions "accepted by delegation" were taken by window 1 (Phases 5–6) or
+the coordinator (Phase 7) under the owner's instruction of 2026-12-08; the
+owner may overrule any of them.
