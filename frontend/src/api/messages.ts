@@ -180,6 +180,7 @@ export type ErrorCode =
   | 'HW_FAULT'
   | 'HW_TIMEOUT'
   | 'HW_NOT_READY'
+  /** Kept for compatibility: nothing answers it since Phase 4 (`tcp` works). */
   | 'NOT_AVAILABLE'
   | 'INTERNAL_ERROR';
 
@@ -252,11 +253,11 @@ export interface HwPortsList extends WsRequestBase {
 export interface HwConnect extends WsRequestBase {
   type: 'hw.connect';
   transport: 'serial' | 'tcp' | 'fake';
-  /** `serial`: the port to open, from `hw.ports`. */
-  port?: string;
+  /** `serial`: the port to open, from `hw.ports` (a string). `tcp`: the TCP port, 1-65535 (default 5757). */
+  port?: string | number;
   /** `serial`: default 921600. */
   baud?: number;
-  /** `tcp` (Phase 4). */
+  /** `tcp` (required): the device's name or IP address (IPv4 or IPv6), no `http://`, port or path. */
   host?: string;
   /** `fake`: simulated channels, 1-7 (default 2). */
   channels?: number;

@@ -1,0 +1,13 @@
+DCLabRobot changelog
+
+0.2.0
+  - MCP2515 SPI CAN modules:  CanBus can = CanBus::mcp2515(csPin, bitrate, crystalHz);
+    (uses the autowp-mcp2515 library; shares the SPI bus with AS5047 encoders)
+  - New example 05_MCP2515_ODrive
+  - Website config: "can": {"type": "mcp2515", "cs": 5, "xtal": 8, "bitrate": 250000}
+  - Larger serial send buffer, so telemetry does not delay CAN reading
+  - MKS ODrive Mini notes corrected: one motor per board (axis0); park the unused axis1 on a free CAN ID
+
+0.1.0
+  - First version: ESP32 built-in CAN (TWAI) + ODrive CANSimple, AB / AS5047 / AS5600 encoders,
+    website configuration stored in flash, telemetry, watchdog, STOP

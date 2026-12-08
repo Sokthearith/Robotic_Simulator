@@ -1,6 +1,6 @@
 #include "SimMotor.h"
 
-#include <cmath>
+#include "../compat.h"
 
 namespace robosim {
 
@@ -15,7 +15,7 @@ void SimMotor::disable() {
 }
 
 void SimMotor::setOutput(float u) {
-  if (!enabled_ || std::isnan(u)) {
+  if (!enabled_ || isnan(u)) {
     u_ = 0.0f;
     return;
   }
@@ -34,14 +34,14 @@ float SimMotor::current() const {
   if (!enabled_) {
     return 0.0f;
   }
-  return 0.3f + 0.2f * std::fabs(vel_) / max_output_;
+  return 0.3f + 0.2f * fabs(vel_) / max_output_;
 }
 
 void SimMotor::step(float dt) {
   if (!(dt > 0.0f)) {
     return;
   }
-  if (!std::isnan(runaway_)) {
+  if (!isnan(runaway_)) {
     vel_ = runaway_;
   } else if (enabled_ && !blocked_) {
     vel_ = u_;

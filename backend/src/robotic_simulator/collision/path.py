@@ -5,9 +5,16 @@ Checking only the target of a hardware move misses a move that swings the arm
 in joint space from the current command to the target and returns the first
 sample where ``collision.check`` finds a contact (SAFETY.md rule 7).
 
-The line is a model of the motion, not a guarantee: the device runs each
-joint on its own speed and acceleration profile, so joints with short moves
-arrive first and the real path bends away from the line between samples.
+The line is a model of the motion, not a guarantee. The session synchronizes
+hardware moves (``session.robot_session.synchronized_speeds``): every joint
+gets the ``vel_max`` that makes it arrive together with the slowest one, so
+the cruise follows the line. The device still ramps each joint at its own
+configured acceleration, so the real path bends off the line while speeding
+up and slowing down. In FakeDevice's motion model that bend (joint space) is
+at most about 0.4° (two_link_arm) and 1.5° (articulated) at the 25 %
+first-motion speed, under the 2° sampling step; it grows about with the
+square of the speed, to about 5° and 16° at full speed
+(``test_sync_moves.py``). This check doesn't add a margin for that.
 
 **Sampling.** At most ``REVOLUTE_STEP`` (2°) per revolute or continuous joint
 and ``PRISMATIC_STEP`` (2 mm) per prismatic joint between two samples; the

@@ -11,12 +11,30 @@ Run it in-process over a loopback link::
     # ... talk protocol v0 over `host` ...
     await device.close()
 
+or in-process as a network device, listening on TCP like a Wi-Fi board
+(ADR-0010; ``127.0.0.1``, port 0 = any free port)::
+
+    server, device = await start_fake_tcp_device(channels=2)
+    # ... TcpTransport.open("127.0.0.1", server.port) ...
+    await device.close()
+
 or as a serial port on a pseudo-terminal (Linux, macOS), for UI work and the
 end-to-end test. The first line on stdout is the port to open::
 
     python -m robotic_simulator.hardware.devices.fake --pty
 
-On that command line, stdin takes the test hooks, one command per line, and
+or as a network device. The first line on stdout is the address to connect
+to, ``127.0.0.1:5757`` here (``--tcp 0`` picks a free port; the host
+defaults to ``127.0.0.1``)::
+
+    python -m robotic_simulator.hardware.devices.fake --tcp 5757
+
+Over TCP it serves one client at a time: a second one gets the line
+``# busy`` and is closed. A client that goes away is a silent host, nothing
+more: the watchdog stops the enabled channels and latches ``WATCHDOG``, and
+the next client is accepted.
+
+On either command line, stdin takes the test hooks, one command per line, and
 each gets one reply line on stdout (``ok …`` or ``error: …``)::
 
     fault FOLLOWING_ERROR 0     (or ENCODER, LIMIT, OVERCURRENT, …; "all" for every channel)
@@ -99,11 +117,15 @@ from robotic_simulator.hardware.protocol.json0 import (
     encode,
 )
 from robotic_simulator.hardware.transports import (
+    DEFAULT_TCP_PORT,
     LoopbackTransport,
+    TcpServerTransport,
     Transport,
     TransportClosed,
+    TransportError,
     loopback_pair,
     open_pty,
+    serve_tcp,
 )
 
 LAG_S = 0.02
@@ -833,24 +855,63 @@ async def start_fake_device(**options: Any) -> tuple[LoopbackTransport, FakeDevi
     return host, device
 
 
+async def start_fake_tcp_device(
+    host: str = "127.0.0.1", port: int = 0, **options: Any
+) -> tuple[TcpServerTransport, FakeDevice]:
+    """An in-process FakeDevice listening on TCP. Returns ``(server, device)``.
+
+    Connect to ``server.host``:``server.port`` (port 0 picks a free one).
+    ``options`` go to ``FakeDevice``. Stop it with ``await device.close()``.
+    """
+    server = await serve_tcp(host, port)
+    try:
+        device = FakeDevice(server, **options)
+    except BaseException:
+        await server.close()
+        raise
+    device.start()
+    return server, device
+
+
 # ----------------------------------------------------------------------
 # Command line
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m robotic_simulator.hardware.devices.fake",
-        description="Run a FakeDevice (protocol v0) on a pseudo-terminal serial port.",
+        description="Run a FakeDevice (protocol v0) on a pseudo-terminal serial port, or on TCP.",
     )
-    parser.add_argument(
+    where = parser.add_mutually_exclusive_group(required=True)
+    where.add_argument(
         "--pty",
         action="store_true",
-        required=True,
         help="serve on a new pseudo-terminal; its path is the first line on stdout",
+    )
+    where.add_argument(
+        "--tcp",
+        metavar="[HOST:]PORT",
+        type=_tcp_address,
+        help=(
+            "listen on TCP like a Wi-Fi board, one client at a time; HOST defaults to "
+            f"127.0.0.1, PORT 0 picks a free one (a board uses {DEFAULT_TCP_PORT}). "
+            "The address is the first line on stdout"
+        ),
     )
     parser.add_argument("--channels", type=int, default=2, help="number of channels (default 2)")
     parser.add_argument(
         "--watchdog-ms", type=int, default=250, help="watchdog timeout (default 250)"
     )
     return parser.parse_args(argv)
+
+
+def _tcp_address(text: str) -> tuple[str, int]:
+    """``[HOST:]PORT`` → ``(host, port)``; an IPv6 host goes in brackets: ``[::1]:5757``."""
+    host, sep, port = text.rpartition(":")
+    if not sep:
+        host = "127.0.0.1"
+    host = host.removeprefix("[").removesuffix("]") or "127.0.0.1"
+    if not port.isdigit() or not 0 <= int(port) <= 65535:
+        raise argparse.ArgumentTypeError(f"expected [HOST:]PORT with PORT 0-65535, got {text!r}")
+    return host, int(port)
 
 
 COMMANDS_HELP = (
@@ -920,12 +981,22 @@ async def _command_loop(device: FakeDevice) -> None:
             print(reply, flush=True)
 
 
-async def _serve_pty(args: argparse.Namespace) -> None:
-    end = await open_pty()
-    device = FakeDevice(end, channels=args.channels, watchdog_ms=args.watchdog_ms)
-    print(end.port, flush=True)
+async def _serve(args: argparse.Namespace) -> None:
+    end: Transport
+    if args.tcp is not None:
+        end = await serve_tcp(*args.tcp)
+        where, hint = end.address, "Connect to that address (one client at a time)"
+    else:
+        end = await open_pty()
+        where, hint = end.port, "Open that port"
+    try:
+        device = FakeDevice(end, channels=args.channels, watchdog_ms=args.watchdog_ms)
+    except BaseException:
+        await end.close()
+        raise
+    print(where, flush=True)
     print(
-        f"FakeDevice ({args.channels} channels) on {end.port}. Open that port; Ctrl-C to stop.\n"
+        f"FakeDevice ({args.channels} channels) on {where}. {hint}; Ctrl-C to stop.\n"
         f"Test hooks on stdin, {COMMANDS_HELP}",
         file=sys.stderr,
         flush=True,
@@ -935,14 +1006,18 @@ async def _serve_pty(args: argparse.Namespace) -> None:
         await device.run()
     finally:
         commands.cancel()
+        await end.close()
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
     try:
-        asyncio.run(_serve_pty(args))
+        asyncio.run(_serve(args))
     except KeyboardInterrupt:
         return 130
+    except TransportError as exc:
+        print(f"error: {exc}", file=sys.stderr, flush=True)
+        return 1
     return 0
 
 

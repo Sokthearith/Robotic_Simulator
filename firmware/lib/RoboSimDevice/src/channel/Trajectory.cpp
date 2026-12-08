@@ -58,8 +58,8 @@ void Trajectory::step(float dt, float vel_limit, float acc) {
       // The continuous sqrt(2a|d|) is a·dt/2 faster and falls behind its own
       // curve near the end, which ends a move with a jump in speed.
       const float h = 0.5f * acc * dt;
-      const float v = std::sqrt(h * h + 2.0f * acc * std::fabs(d)) - h;
-      want = std::copysign(v < vmax ? v : vmax, d);
+      const float v = sqrt(h * h + 2.0f * acc * fabs(d)) - h;
+      want = copysign(v < vmax ? v : vmax, d);
     } else if (mode_ == TrajectoryMode::Velocity) {
       want = clamp(target_vel_, -vel_limit, vel_limit);
     }
@@ -67,7 +67,7 @@ void Trajectory::step(float dt, float vel_limit, float acc) {
     sp_vel_ += clamp(want - sp_vel_, -dv, dv);
   }
   const float step = sp_vel_ * dt;
-  if (mode_ == TrajectoryMode::Position && std::fabs(d) <= std::fabs(step) + 1e-9f &&
+  if (mode_ == TrajectoryMode::Position && fabs(d) <= fabs(step) + 1e-9f &&
       d * step >= 0.0f) {
     sp_ = target_;  // arrived
     sp_vel_ = 0.0f;
@@ -82,11 +82,11 @@ void Trajectory::step(float dt, float vel_limit, float acc) {
 }
 
 float Trajectory::moveTime(float distance, float vel, float acc) {
-  const float d = std::fabs(distance);
+  const float d = fabs(distance);
   if (d * acc >= vel * vel) {  // reaches full speed: trapezoid
     return d / vel + vel / acc;
   }
-  return 2.0f * std::sqrt(d / acc);  // triangle
+  return 2.0f * sqrt(d / acc);  // triangle
 }
 
 }  // namespace robosim

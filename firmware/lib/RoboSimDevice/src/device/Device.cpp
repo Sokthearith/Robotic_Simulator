@@ -1,8 +1,13 @@
 #include "device/Device.h"
 
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+
+#if ROBOSIM_TEXTS_IN_FLASH
+#include <avr/pgmspace.h>
+#endif
 
 namespace robosim {
 
@@ -28,6 +33,47 @@ constexpr const char* kEstop = "ESTOP";
 
 constexpr size_t kMsgSize = 96;
 
+// The NACK and FAULT texts below (about 1 KB) are written TEXT("..."). On AVR
+// every string literal is copied into RAM at start-up, so there
+// (ROBOSIM_TEXTS_IN_FLASH, config.h) they stay in flash and are copied into a
+// kMsgSize stack buffer only when a message is sent. Elsewhere TEXT() is the
+// literal itself and text() hands it back: the same bytes on the wire.
+#undef TEXT  // (Windows headers have one)
+#if ROBOSIM_TEXTS_IN_FLASH
+#define TEXT(literal) PSTR(literal)
+#else
+#define TEXT(literal) (literal)
+#endif
+
+/// A TEXT() ready to send: in `buffer` (kMsgSize bytes) if it was in flash.
+const char* text(char* buffer, const char* t) {
+#if ROBOSIM_TEXTS_IN_FLASH
+  strncpy_P(buffer, t, kMsgSize - 1);
+  buffer[kMsgSize - 1] = '\0';
+  return buffer;
+#else
+  (void)buffer;
+  return t;
+#endif
+}
+
+/// snprintf() of a TEXT() format into `buffer` (kMsgSize bytes). The
+/// arguments themselves (%s) are in RAM.
+#if !ROBOSIM_TEXTS_IN_FLASH
+__attribute__((format(printf, 2, 3)))
+#endif
+const char* formatText(char* buffer, const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+#if ROBOSIM_TEXTS_IN_FLASH
+  vsnprintf_P(buffer, kMsgSize, format, args);
+#else
+  vsnprintf(buffer, kMsgSize, format, args);
+#endif
+  va_end(args);
+  return buffer;
+}
+
 StopMode toChannelMode(protocol::StopMode mode) {
   switch (mode) {
     case protocol::StopMode::Hold:
@@ -40,29 +86,30 @@ StopMode toChannelMode(protocol::StopMode mode) {
   return StopMode::Decel;
 }
 
-/// The FAULT `msg` for a fault a channel latched (FakeDevice's texts where it has one).
+/// The FAULT `msg` for a fault a channel latched (FakeDevice's texts where it
+/// has one), as a TEXT(): pass it through text() before sending it.
 const char* faultText(Fault code) {
   switch (code) {
     case Fault::Limit:
-      return "position outside the configured limits";
+      return TEXT("position outside the configured limits");
     case Fault::FollowingError:
-      return "the motor isn't following its target (stall or collision?)";
+      return TEXT("the motor isn't following its target (stall or collision?)");
     case Fault::Encoder:
-      return "encoder lost, implausible jump, or magnet missing";
+      return TEXT("encoder lost, implausible jump, or magnet missing");
     case Fault::Overcurrent:
-      return "driver overcurrent";
+      return TEXT("driver overcurrent");
     case Fault::Overtemp:
-      return "driver overtemperature";
+      return TEXT("driver overtemperature");
     case Fault::Undervoltage:
-      return "driver undervoltage";
+      return TEXT("driver undervoltage");
     case Fault::Watchdog:
-      return "link silent too long";
+      return TEXT("link silent too long");
     case Fault::Estop:
-      return "E-stop input active";
+      return TEXT("E-stop input active");
     case Fault::None:
       break;
   }
-  return "";
+  return TEXT("");
 }
 
 /// A motion message that a STOP for `stopped` channels discards (§5).
@@ -274,14 +321,14 @@ void RoboSimDevice::onDropped(const DroppedLine& d) {
   char msg[kMsgSize];
   switch (d.reason) {
     case DropReason::Version:
-      sendNack(d.s, kUnsupportedVersion, "this device speaks protocol 0");
+      sendNack(d.s, kUnsupportedVersion, text(msg, TEXT("this device speaks protocol 0")));
       break;
     case DropReason::UnknownType:
-      snprintf(msg, sizeof(msg), "unknown message type %s", d.has_t ? d.t : "(not a string)");
+      formatText(msg, TEXT("unknown message type %s"), d.has_t ? d.t : "(not a string)");
       sendNack(d.s, kUnknownType, msg);
       break;
     case DropReason::Invalid:
-      snprintf(msg, sizeof(msg), "wrong or missing fields for %s", d.has_t ? d.t : "this type");
+      formatText(msg, TEXT("wrong or missing fields for %s"), d.has_t ? d.t : "this type");
       sendNack(d.s, kInvalid, msg);
       break;
     default:
@@ -348,7 +395,8 @@ void RoboSimDevice::handle(const HostMessage& m) {
 
 void RoboSimDevice::onHello(const HostMessage& m) {
   if (!m.hello.lists_protocol_0) {
-    sendNack(m.s, kUnsupportedVersion, "this device speaks protocol 0");
+    char msg[kMsgSize];
+    sendNack(m.s, kUnsupportedVersion, text(msg, TEXT("this device speaks protocol 0")));
     return;
   }
   setTelemetry(0, nullptr, 0);  // a new session starts clean (§5)
@@ -428,25 +476,22 @@ void RoboSimDevice::onConfigureJoint(const HostMessage& m) {
   {
     BoardLock lock(*board_);
     Channel& c = *slot.channel;
+    const unsigned ch = cj.ch;
     if (c.enabled()) {
-      snprintf(msg, sizeof(msg), "disable channel %u before configuring it", cj.ch);
-      refused = msg;
+      refused = formatText(msg, TEXT("disable channel %u before configuring it"), ch);
     } else if (!typeSupported(cj.motor(), slot.info.motor)) {
-      snprintf(msg, sizeof(msg), "channel %u doesn't support this motor type", cj.ch);
-      refused = msg;
+      refused = formatText(msg, TEXT("channel %u doesn't support this motor type"), ch);
     } else if (!typeSupported(cj.encoder(), slot.info.encoder)) {
-      snprintf(msg, sizeof(msg), "channel %u doesn't support this encoder type", cj.ch);
-      refused = msg;
+      refused = formatText(msg, TEXT("channel %u doesn't support this encoder type"), ch);
     } else if (!limits.valid() || (cj.has_pid && !gains.valid())) {
-      refused = "limits or gains out of range";
+      refused = text(msg, TEXT("limits or gains out of range"));
     } else if (slot.info.settings != nullptr &&
                !slot.info.settings->configure(cj.motor(), cj.encoder())) {
-      snprintf(msg, sizeof(msg), "channel %u's drivers refused these settings", cj.ch);
-      refused = msg;
+      refused = formatText(msg, TEXT("channel %u's drivers refused these settings"), ch);
     } else {
       const Result r = cj.has_pid ? c.configure(limits, gains, stop_mode)
                                   : c.configure(limits, stop_mode);
-      if (r != Result::Ok) refused = "invalid configuration";
+      if (r != Result::Ok) refused = text(msg, TEXT("invalid configuration"));
     }
   }
   if (refused != nullptr) {
@@ -460,7 +505,8 @@ void RoboSimDevice::onEnable(const HostMessage& m) {
   const OptionalChannel& target = m.enable;
   if (!validChannel(m.s, target)) return;
   if (estop_) {
-    sendNack(m.s, kEstop, "the E-stop input is active");
+    char msg[kMsgSize];
+    sendNack(m.s, kEstop, text(msg, TEXT("the E-stop input is active")));
     return;
   }
   const size_t first = target.present ? target.ch : 0;
@@ -480,8 +526,8 @@ void RoboSimDevice::onEnable(const HostMessage& m) {
   }
   if (fault != Fault::None) {
     char msg[kMsgSize];
-    snprintf(msg, sizeof(msg), "channel %u has a %s fault: CLEAR_FAULT first",
-             static_cast<unsigned>(faulted), faultCode(fault));
+    formatText(msg, TEXT("channel %u has a %s fault: CLEAR_FAULT first"),
+               static_cast<unsigned>(faulted), faultCode(fault));
     sendNack(m.s, faultCode(fault), msg);
     return;
   }
@@ -516,7 +562,7 @@ void RoboSimDevice::onSetPosition(const HostMessage& m) {
     r = c.setPosition(sp.pos, sp.has_vel_max ? sp.vel_max : static_cast<double>(INFINITY));
     fault = c.fault();
   }
-  if (reply) sendResult(m.s, r, sp.ch, fault, "the target is outside the channel's limits");
+  if (reply) sendResult(m.s, r, sp.ch, fault, TEXT("the target is outside the channel's limits"));
 }
 
 void RoboSimDevice::onSetVelocity(const HostMessage& m) {
@@ -534,7 +580,7 @@ void RoboSimDevice::onSetVelocity(const HostMessage& m) {
     r = c.setVelocity(sv.vel);
     fault = c.fault();
   }
-  if (reply) sendResult(m.s, r, sv.ch, fault, "the speed is over the channel's limit");
+  if (reply) sendResult(m.s, r, sv.ch, fault, TEXT("the speed is over the channel's limit"));
 }
 
 void RoboSimDevice::onGetFeedback(const HostMessage& m) {
@@ -567,14 +613,15 @@ void RoboSimDevice::onSetTelemetry(const HostMessage& m) {
   const protocol::SetTelemetryMessage& st = m.set_telemetry;
   char msg[kMsgSize];
   if (st.rate_hz > max_telemetry_hz_) {
-    snprintf(msg, sizeof(msg), "%lu Hz is over this device's %lu Hz",
-             static_cast<unsigned long>(st.rate_hz), static_cast<unsigned long>(max_telemetry_hz_));
+    formatText(msg, TEXT("%lu Hz is over this device's %lu Hz"),
+               static_cast<unsigned long>(st.rate_hz),
+               static_cast<unsigned long>(max_telemetry_hz_));
     sendNack(m.s, kConfig, msg);
     return;
   }
   if (st.field_count > kMaxTelemetryFields) {
-    snprintf(msg, sizeof(msg), "at most %u telemetry fields",
-             static_cast<unsigned>(kMaxTelemetryFields));
+    formatText(msg, TEXT("at most %u telemetry fields"),
+               static_cast<unsigned>(kMaxTelemetryFields));
     sendNack(m.s, kConfig, msg);
     return;
   }
@@ -595,10 +642,11 @@ void RoboSimDevice::onStop(const HostMessage& m) {
   // Queued motion for the stopped channels was sent before the STOP: carrying
   // it out would restart the motion. Drop it, answer NACK STOPPED (§5).
   size_t kept = 0;
+  char msg[kMsgSize];
   for (size_t i = 0; i < queue_count_; ++i) {
     HostMessage& q = queue_[(queue_head_ + i) % kQueueDepth];
     if (isMotionFor(q, !st.ch.present, st.ch.ch)) {
-      if (wantsReply(q)) sendNack(q.s, kStopped, "discarded by STOP");
+      if (wantsReply(q)) sendNack(q.s, kStopped, text(msg, TEXT("discarded by STOP")));
       continue;
     }
     if (kept != i) queue_[(queue_head_ + kept) % kQueueDepth] = q;
@@ -611,7 +659,8 @@ void RoboSimDevice::onClearFault(const HostMessage& m) {
   const OptionalChannel& target = m.clear_fault;
   if (!validChannel(m.s, target)) return;
   if (estop_) {
-    sendNack(m.s, kEstop, "release the E-stop before clearing the fault");
+    char msg[kMsgSize];
+    sendNack(m.s, kEstop, text(msg, TEXT("release the E-stop before clearing the fault")));
     return;
   }
   {
@@ -631,7 +680,7 @@ void RoboSimDevice::onSetZero(const HostMessage& m) {
     BoardLock lock(*board_);
     r = channels_[sz.ch].channel->setZero(static_cast<float>(sz.pos));
   }
-  sendResult(m.s, r, sz.ch, Fault::None, "");
+  sendResult(m.s, r, sz.ch, Fault::None, TEXT(""));
 }
 
 // ---- Periodic work ------------------------------------------------------------------
@@ -641,7 +690,8 @@ void RoboSimDevice::checkEstop() {
   if (active && !estop_) {
     estop_ = true;
     // Disable all, latch until released + CLEAR_FAULT (§6).
-    raiseDeviceFault(Fault::Estop, -1, false, faultText(Fault::Estop));
+    char msg[kMsgSize];
+    raiseDeviceFault(Fault::Estop, -1, false, text(msg, faultText(Fault::Estop)));
   } else if (!active) {
     estop_ = false;
   }
@@ -666,7 +716,7 @@ void RoboSimDevice::checkWatchdog() {
   ++stats_.watchdog;
   setTelemetry(0, nullptr, 0);
   char msg[kMsgSize];
-  snprintf(msg, sizeof(msg), "no message for %lu ms", static_cast<unsigned long>(watchdog_ms_));
+  formatText(msg, TEXT("no message for %lu ms"), static_cast<unsigned long>(watchdog_ms_));
   raiseDeviceFault(Fault::Watchdog, -1, true, msg);
 }
 
@@ -743,8 +793,9 @@ size_t RoboSimDevice::takeNewFaults(Fault* codes, uint8_t* chans) {
 }
 
 void RoboSimDevice::sendFaults(const Fault* codes, const uint8_t* chans, size_t n) {
+  char msg[kMsgSize];
   for (size_t i = 0; i < n; ++i) {
-    sendFault(true, chans[i], faultCode(codes[i]), faultText(codes[i]));
+    sendFault(true, chans[i], faultCode(codes[i]), text(msg, faultText(codes[i])));
   }
 }
 
@@ -771,7 +822,9 @@ void RoboSimDevice::raiseDeviceFault(Fault code, int ch, bool enabled_only, cons
 bool RoboSimDevice::injectFault(Fault code, int ch, const char* msg) {
   if (!begun_ || code == Fault::None || code == Fault::Estop) return false;
   if (ch >= 0 && static_cast<size_t>(ch) >= count_) return false;
-  raiseDeviceFault(code, ch, false, msg != nullptr ? msg : "injected by a test");
+  char buffer[kMsgSize];
+  raiseDeviceFault(code, ch, false,
+                   msg != nullptr ? msg : text(buffer, TEXT("injected by a test")));
   return true;
 }
 
@@ -780,8 +833,8 @@ bool RoboSimDevice::injectFault(Fault code, int ch, const char* msg) {
 bool RoboSimDevice::validChannel(uint16_t re, uint8_t ch) {
   if (ch < count_) return true;
   char msg[kMsgSize];
-  snprintf(msg, sizeof(msg), "no channel %u: this device has %u", ch,
-           static_cast<unsigned>(count_));
+  formatText(msg, TEXT("no channel %u: this device has %u"), static_cast<unsigned>(ch),
+             static_cast<unsigned>(count_));
   sendNack(re, kConfig, msg);
   return false;
 }
@@ -799,23 +852,21 @@ void RoboSimDevice::sendResult(uint16_t re, Result r, size_t ch, Fault fault,
       sendAck(re);
       return;
     case Result::NotEnabled:
-      snprintf(msg, sizeof(msg), "channel %u isn't enabled", c);
-      sendNack(re, kNotEnabled, msg);
+      sendNack(re, kNotEnabled, formatText(msg, TEXT("channel %u isn't enabled"), c));
       return;
     case Result::Limit:
-      sendNack(re, "LIMIT", limit_msg);
+      sendNack(re, "LIMIT", text(msg, limit_msg));
       return;
     case Result::Config:
-      sendNack(re, kConfig, "invalid configuration");
+      sendNack(re, kConfig, text(msg, TEXT("invalid configuration")));
       return;
     case Result::Invalid:
-      sendNack(re, kInvalid, "not a finite number");
+      sendNack(re, kInvalid, text(msg, TEXT("not a finite number")));
       return;
     case Result::Faulted: {
       const char* code = faultCode(fault);
       if (code == nullptr) code = kConfig;  // can't happen: Faulted means a fault is latched
-      snprintf(msg, sizeof(msg), "channel %u has a %s fault", c, code);
-      sendNack(re, code, msg);
+      sendNack(re, code, formatText(msg, TEXT("channel %u has a %s fault"), c, code));
       return;
     }
   }

@@ -185,8 +185,8 @@ def test_connect_a_fake_device(app: Any, client: TestClient) -> None:
 def test_connect_errors() -> None:
     app = create_app(web_dir=None)
     with TestClient(app) as client, client.websocket_connect("/ws") as ws:
-        tcp = ask(ws, type="hw.connect", transport="tcp", host="robot.local")
-        assert (tcp["type"], tcp["code"]) == ("error", "NOT_AVAILABLE")
+        tcp = ask(ws, type="hw.connect", transport="tcp")  # no host (tcp works since Phase 4)
+        assert (tcp["type"], tcp["code"]) == ("error", "BAD_MESSAGE")
         no_port = ask(ws, type="hw.connect", transport="serial")
         assert (no_port["type"], no_port["code"]) == ("error", "BAD_MESSAGE")
         missing = ask(ws, type="hw.connect", transport="serial", port="/dev/does-not-exist")

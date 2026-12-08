@@ -3,8 +3,9 @@
 // CONFIGURE_JOINT (DEVICE_PROTOCOL.md §3). No robot geometry lives here.
 #pragma once
 
-#include <cmath>
-#include <cstdint>
+#include <stdint.h>
+
+#include "../compat.h"
 
 namespace robosim {
 
@@ -47,6 +48,8 @@ enum class Result : uint8_t {
 /// SET_VELOCITY speed is compared with them before it is narrowed to float, so
 /// `vel 6.0000001` against a 6 rad/s limit is refused, as FakeDevice refuses
 /// it (DEVICE_PROTOCOL.md §6). The control loop works on float copies.
+/// On AVR a double is a 32-bit float (compat.h): there this compare is a float
+/// compare, and a value within a float's rounding of a limit isn't told apart.
 struct Limits {
   double min = -2.0 * 3.14159265358979323846;  ///< rad (or m)
   double max = 2.0 * 3.14159265358979323846;   ///< rad (or m)
@@ -61,10 +64,9 @@ struct Limits {
     const float fmax = static_cast<float>(max);
     const float fvel = static_cast<float>(vel);
     const float facc = static_cast<float>(acc);
-    return std::isfinite(min) && std::isfinite(max) && std::isfinite(vel) &&
-           std::isfinite(acc) && min < max && vel > 0.0 && acc > 0.0 && std::isfinite(fmin) &&
-           std::isfinite(fmax) && std::isfinite(fvel) && std::isfinite(facc) && fmin < fmax &&
-           fvel > 0.0f && facc > 0.0f;
+    return isfinite(min) && isfinite(max) && isfinite(vel) && isfinite(acc) && min < max &&
+           vel > 0.0 && acc > 0.0 && isfinite(fmin) && isfinite(fmax) && isfinite(fvel) &&
+           isfinite(facc) && fmin < fmax && fvel > 0.0f && facc > 0.0f;
   }
 };
 
@@ -84,8 +86,8 @@ struct PidGains {
   float i_max = INFINITY;
 
   bool valid() const {
-    return std::isfinite(kp) && std::isfinite(ki) && std::isfinite(kd) && kp >= 0.0f &&
-           ki >= 0.0f && kd >= 0.0f && !std::isnan(i_max) && i_max >= 0.0f;
+    return isfinite(kp) && isfinite(ki) && isfinite(kd) && kp >= 0.0f && ki >= 0.0f &&
+           kd >= 0.0f && !isnan(i_max) && i_max >= 0.0f;
   }
 };
 

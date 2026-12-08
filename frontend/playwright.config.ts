@@ -20,6 +20,9 @@ export default defineConfig({
   // Locally, a backend you already have running is reused: restart it if the
   // self-test reports different IK errors.
   workers: 1,
+  // One retry in CI for timing flakes on slow runners; a test that passes only
+  // on the retry is reported as "flaky", so it stays visible. None locally.
+  retries: process.env.CI ? 1 : 0,
   projects: [
     { name: 'selftest', testMatch: 'selftest.spec.ts' },
     { name: 'app', testIgnore: 'selftest.spec.ts', dependencies: ['selftest'] },

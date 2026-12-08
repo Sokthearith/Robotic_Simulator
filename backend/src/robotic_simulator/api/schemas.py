@@ -13,9 +13,11 @@ default.
 
 from __future__ import annotations
 
+import ipaddress
+import re
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 API_VERSION = 1
 SUPPORTED_API_VERSIONS = (API_VERSION,)
@@ -36,7 +38,7 @@ ErrorCode = Literal[
     "HW_FAULT",
     "HW_TIMEOUT",
     "HW_NOT_READY",
-    "NOT_AVAILABLE",
+    "NOT_AVAILABLE",  # kept for compatibility: nothing answers it since Phase 4 (tcp works)
     "INTERNAL_ERROR",
 ]
 
@@ -116,17 +118,51 @@ class HwPortsList(_Request):
     type: Literal["hw.ports.list"] = "hw.ports.list"
 
 
+_HOST_LABEL = re.compile(r"(?!-)[A-Za-z0-9-]{1,63}(?<!-)")
+
+
+def _check_host(host: str) -> str:
+    """A host name (``robot.local``), an IPv4 or an IPv6 address; no scheme, port or path."""
+    if len(host) > 253:
+        raise ValueError("host is at most 253 characters")
+    try:
+        ipaddress.ip_address(host)
+        return host
+    except ValueError:
+        pass
+    labels = host.removesuffix(".").split(".")
+    if not all(_HOST_LABEL.fullmatch(label) for label in labels):
+        raise ValueError(
+            "host must be a device name or an IP address, like robot.local or "
+            "192.168.1.40, without http://, a port or a path (the port has its own field)"
+        )
+    return host
+
+
 class HwConnect(_Request):
     type: Literal["hw.connect"] = "hw.connect"
     transport: Literal["serial", "tcp", "fake"]
-    port: str | None = None
-    """``serial``: the port to open, from ``hw.ports``."""
+    port: str | int | None = None
+    """``serial``: the port to open, from ``hw.ports``. ``tcp``: the TCP port, 1–65535
+    (default 5757)."""
     baud: Annotated[int, Field(gt=0)] | None = None
     """``serial``: default 921600."""
-    host: str | None = None
-    """``tcp`` (Phase 4)."""
+    host: Annotated[str, AfterValidator(_check_host)] | None = None
+    """``tcp`` (required): the device's name or IP address (IPv4 or IPv6)."""
     channels: Annotated[int, Field(ge=1, le=7)] | None = None
     """``fake``: how many simulated channels (default 2)."""
+
+    @model_validator(mode="after")
+    def _transport_fields(self) -> HwConnect:
+        if self.transport == "tcp":
+            if self.host is None:
+                raise ValueError("a tcp connection needs a host")
+            port = self.port
+            if isinstance(port, str) or (port is not None and not 1 <= port <= 65535):
+                raise ValueError("a tcp port is a number from 1 to 65535")
+        elif self.transport == "serial" and isinstance(self.port, int):
+            raise ValueError("a serial port is a name, like /dev/ttyUSB0 or COM3")
+        return self
 
 
 class HwDisconnect(_Request):

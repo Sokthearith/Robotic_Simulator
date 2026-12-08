@@ -533,9 +533,15 @@ class DeviceConformance:
                 assert isinstance(reply, m.Nack) and reply.code == "STOPPED", reply
             else:
                 assert isinstance(reply, m.Ack), reply
-        await asyncio.sleep(0.2)
+
+        # ch1 heads for its last move (1.19). Wait for it rather than sleeping a fixed
+        # time: a slow CI runner may take longer than 0.2 s to get past 0.5.
+        async def ch1_moved() -> bool:
+            return (await raw.request(m.GetFeedback, ch=1)).pos > 0.5
+
+        await until(ch1_moved, 2.0)
+        # Checked after ch1 has moved, so ch0 had as long to drift: it must not have.
         assert (await raw.request(m.GetFeedback, ch=0)).pos == pytest.approx(0.0, abs=1e-6)
-        assert (await raw.request(m.GetFeedback, ch=1)).pos > 0.5  # the last move, to 1.19
 
     # ----------------------------------------------------------------------
     # Motion
