@@ -55,3 +55,9 @@ class TestFirmwareNativeConformance(DeviceConformance):
     @pytest.fixture
     def identity(self) -> dict[str, str]:
         return {"device": "robosim-native", "board": "native-pty", "uid": "NATIVE0001"}
+
+    @pytest.fixture
+    def encodings(self) -> list[str]:
+        """The firmware speaks binary protocol v1 (ROBOSIM_BIN1, on by default; P6-T13):
+        every check runs in ``[json0]`` and in ``[bin1]``."""
+        return ["json0", "bin1"]

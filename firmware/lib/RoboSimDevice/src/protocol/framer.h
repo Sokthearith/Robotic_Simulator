@@ -30,6 +30,12 @@ class LineFramer {
 
   void reset();
 
+  /// The line buffer itself (kMaxLine + 1 bytes), for the decoder's bin1
+  /// frames: a link uses one encoding at a time, so they share it (RAM on
+  /// small boards). Call reset() before going back to lines.
+  uint8_t* storage() { return reinterpret_cast<uint8_t*>(buffer_); }
+  static constexpr size_t kStorageSize = kMaxLine + 1;
+
  private:
   char buffer_[kMaxLine + 1];
   size_t length_ = 0;

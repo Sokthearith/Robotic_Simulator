@@ -8,12 +8,20 @@
 // dropped, for the same reason. firmware/test/test_protocol checks this on
 // thousands of lines exported from Python by tools/make_protocol_vectors.py.
 //
+// It also speaks binary protocol v1 (bin1, ADR-0020, DEVICE_PROTOCOL.md §8)
+// after setEncoding(Encoding::Bin1): COBS frames ending in 0x00, decoded to the
+// same messages, dropped for the same reasons as Bin1Decoder("host") in
+// Python (bin1.py). firmware/test/test_protocol_bin1 checks it on the frames
+// tools/make_protocol_vectors.py exports. A bin1 frame is decoded into the
+// line buffer, so bin1 adds only a few bytes of state.
+//
 // No heap: everything lives in the decoder object (about 2 KB).
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
 
+#include "protocol/bin1.h"
 #include "protocol/framer.h"
 #include "protocol/json_scan.h"
 #include "protocol/messages.h"
@@ -31,8 +39,12 @@ enum class DropReason : uint8_t {
   Version,      // "v" is not the integer 0: answer NACK UNSUPPORTED_VERSION
   UnknownType,  // "t" isn't a host -> device message: answer NACK UNKNOWN_TYPE
   Invalid,      // right type, wrong fields: answer NACK INVALID
+  // bin1 only (§8 "Receiving"); bin1 also uses Crc, Version, UnknownType, Invalid.
+  Cobs,    // not valid COBS (a code byte that runs past the end)
+  Length,  // shorter than header + CRC, over 512 bytes, no 0x00 within 515, or the
+           // wrong size for a fast type
 };
-constexpr size_t kDropReasonCount = 8;
+constexpr size_t kDropReasonCount = 10;
 
 // "framing", "too_long", ... as in the Python codec.
 const char* dropReasonName(DropReason reason);
@@ -45,7 +57,8 @@ struct DroppedLine {
   // 0..65535), so a device can still NACK with "re" (§6).
   bool has_s;
   uint16_t s;
-  // The line's "t" when it is a string, UTF-8, cut at 23 bytes.
+  // The line's "t" when it is a string, UTF-8, cut at 23 bytes. In bin1: the
+  // name of the frame's type id, when it has one.
   bool has_t;
   char t[kMaxDroppedType + 1];
 };
@@ -72,8 +85,18 @@ class Json0Decoder {
   // Feed one received byte. Returns the event for a completed line, if any.
   DecodeEvent feed(uint8_t byte);
 
-  // Decode one whole line, without its '\n'. feed() calls this.
+  // Decode one whole line, without its '\n'. feed() calls this in v0.
   DecodeEvent decodeLine(const char* line, size_t length);
+
+  // The encoding feed() reads: Json0 (v0 lines, the default) or Bin1. A
+  // change starts from an empty buffer: a partial line or frame is gone.
+  // Without ROBOSIM_BIN1, Bin1 is ignored.
+  void setEncoding(Encoding encoding);
+  Encoding encoding() const { return encoding_; }
+
+  // Decode one bin1 frame after COBS (header, payload, CRC). feed() calls it
+  // in bin1. A JSON payload gets a NUL written after it, over the checked CRC.
+  DecodeEvent decodeFrame(uint8_t* frame, size_t length);
 
   // The last Message event. A copy is safe to keep (no pointers inside).
   const HostMessage& message() const { return message_; }
@@ -90,6 +113,10 @@ class Json0Decoder {
  private:
   DecodeEvent drop(DropReason reason);
   bool readFields(const char* p, size_t object, size_t end);
+  DecodeEvent feedBin1(uint8_t byte);
+  void resetBin1();
+  bool readFastFields(const uint8_t* payload, size_t length, bool* bad_length);
+  DecodeEvent readJsonBody(char* payload, size_t length);
 
   LineFramer framer_;
   json::Validator validator_;
@@ -98,6 +125,18 @@ class Json0Decoder {
   const char* debug_ = nullptr;
   size_t debug_length_ = 0;
   DecoderStats stats_;
+  Encoding encoding_ = Encoding::Json0;
+  // bin1 receive state: the block so far, decoded into framer_.storage().
+  uint16_t block_length_ = 0;  // COBS bytes of this block (0x00 not counted), or kDiscarding
+  uint16_t frame_length_ = 0;  // bytes decoded from it (kept up to kMaxFrame)
+  uint8_t run_left_ = 0;       // data bytes left in the current COBS piece
+  bool zero_due_ = false;      // the piece's code was below 0xFF: a 0x00 if more follows
+};
+
+// A Json0Decoder that starts in bin1: for tests and tools.
+class Bin1Decoder : public Json0Decoder {
+ public:
+  Bin1Decoder() { setEncoding(Encoding::Bin1); }
 };
 
 // ---- CONFIGURE_JOINT driver settings -------------------------------------------

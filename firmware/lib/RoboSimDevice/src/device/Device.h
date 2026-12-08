@@ -1,4 +1,9 @@
-// RoboSimDevice: the device side of protocol v0 (DEVICE_PROTOCOL.md §3-6).
+// RoboSimDevice: the device side of protocol v0 (DEVICE_PROTOCOL.md §3-6),
+// in either encoding: v0's JSON lines, or binary protocol v1 (bin1, §8,
+// ADR-0020) after the host's SET_ENCODING, when built with ROBOSIM_BIN1 (the
+// default). Every session starts in v0; the device goes back to v0 when its
+// watchdog fires (FAULT WATCHDOG in bin1, then a lone '\n') and when a new TCP
+// client connects (ITransport::clients()).
 // It ties the codec (protocol/) to the channels (channel/): it answers every
 // host message, runs the watchdog, reports faults, latches the E-stop and
 // streams telemetry. Behaviour matches FakeDevice
@@ -147,6 +152,8 @@ class RoboSimDevice {
   bool watchdogArmed() const { return watchdog_armed_; }
   uint32_t telemetryRate() const { return telemetry_hz_; }
   uint32_t watchdogMs() const { return watchdog_ms_; }
+  /// The encoding of the link: json0 until SET_ENCODING bin1 is ACKed.
+  protocol::Encoding encoding() const { return decoder_.encoding(); }
   uint64_t uptimeUs() const;
   const DeviceStats& stats() const { return stats_; }
   const protocol::DecoderStats& decoderStats() const { return decoder_.stats(); }
@@ -180,6 +187,15 @@ class RoboSimDevice {
   void onClearFault(const protocol::HostMessage& m);
   void onSetZero(const protocol::HostMessage& m);
   void onSetGains(const protocol::HostMessage& m);
+  void onSetEncoding(const protocol::HostMessage& m);
+
+  // Encoding (ADR-0020)
+  void useEncoding(protocol::Encoding encoding);
+  /// Back to v0: after the watchdog (`newline`: a lone '\n' first, so a
+  /// host's v0 decoder starts clean) or for a new TCP client (no newline).
+  void backToV0(bool newline);
+  /// A new TCP client: a new session, in v0.
+  void checkNewClient();
 
   // Periodic work
   void checkEstop();
@@ -231,6 +247,8 @@ class RoboSimDevice {
 
   uint64_t t0_ = 0;   // begin()
   uint64_t now_ = 0;  // this poll()
+
+  uint8_t clients_ = 0;  // ITransport::clients() as last seen (its low byte: enough to see it change)
 
   bool watchdog_armed_ = false;
   uint64_t last_rx_ = 0;

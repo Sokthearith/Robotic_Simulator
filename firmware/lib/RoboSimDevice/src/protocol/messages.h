@@ -1,4 +1,6 @@
 // Device protocol v0 messages (docs/DEVICE_PROTOCOL.md §3) as plain C++ structs.
+// The same messages travel in either encoding: v0's JSON lines (json0) or
+// binary protocol v1 (bin1, §8, protocol/bin1.h).
 //
 // Host -> device messages are what Json0Decoder produces: self-contained
 // values (no pointers into the receive buffer), so a device can queue them.
@@ -47,8 +49,9 @@ enum class HostType : uint8_t {
   ClearFault,
   SetZero,
   SetGains,
+  SetEncoding,  // ADR-0020: switch the link to bin1 (or back to json0)
 };
-constexpr size_t kHostTypeCount = 15;
+constexpr size_t kHostTypeCount = 16;
 
 // The wire name, e.g. "SET_POSITION".
 const char* hostTypeName(HostType type);
@@ -171,6 +174,17 @@ struct SetGainsMessage {
   GainEntry gains[kMaxGains];
 };
 
+// SET_ENCODING {encoding} (ADR-0020). The decoder accepts what Python accepts:
+// any non-empty string. It keeps kMaxEncodingName bytes; a longer name (`cut`)
+// can't be one this device speaks, so the device answers NACK CONFIG.
+constexpr size_t kMaxEncodingName = 15;
+
+struct SetEncodingMessage {
+  char encoding[kMaxEncodingName + 1];  // UTF-8, cut at kMaxEncodingName bytes, NUL-terminated
+  uint8_t encoding_len;                 // bytes in `encoding`
+  bool cut;                             // the name was longer than kMaxEncodingName bytes
+};
+
 struct HostMessage {
   HostType type;
   uint16_t s;
@@ -187,6 +201,7 @@ struct HostMessage {
     OptionalChannel clear_fault;   // CLEAR_FAULT
     SetZeroMessage set_zero;
     SetGainsMessage set_gains;
+    SetEncodingMessage set_encoding;
   };
   // GET_CAPABILITIES, GET_STATUS and HEARTBEAT have no fields.
 };
