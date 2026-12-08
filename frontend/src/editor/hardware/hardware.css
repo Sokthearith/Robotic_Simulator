@@ -1,0 +1,375 @@
+/* The hardware setup (P6-T10). Colours come only from the theme tokens in styles.css. */
+
+.hws {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  /* The editor page doesn't scroll (styles.css: body overflow hidden), so this view does. */
+  max-height: calc(100dvh - 12rem);
+  overflow-y: auto;
+  padding-right: 0.25rem;
+  scrollbar-width: thin;
+}
+
+.hws-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.hws-intro {
+  max-width: 72ch;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.hws-status,
+.hws-result {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.hws-status[data-tone='ok'],
+.hws-result[data-tone='ok'] {
+  color: var(--live-strong);
+}
+.hws-status[data-tone='warn'],
+.hws-result[data-tone='warn'] {
+  color: var(--warn);
+}
+.hws-status[data-tone='error'],
+.hws-result[data-tone='error'] {
+  color: var(--danger);
+}
+
+.hws-icon {
+  flex: none;
+}
+
+.hws-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- connected devices -------------------------------------------------- */
+.hws-live {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  border-radius: 0.75rem;
+  border: 1px dashed var(--border);
+  padding: 0.625rem 0.875rem;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.hws-live[data-on='true'] {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--live) 55%, var(--border));
+  background: color-mix(in srgb, var(--live) 8%, transparent);
+  color: var(--text);
+}
+.hws-live[data-on='true'] .hws-icon {
+  color: var(--live-strong);
+}
+.hws-live-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.hws-live-line .hws-icon {
+  margin-top: 2px;
+}
+
+/* ---- layout ------------------------------------------------------------- */
+.hws-top {
+  display: grid;
+  gap: 0.75rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+}
+
+.hws-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.hws-h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.hws-h5 {
+  margin-top: 0.875rem;
+  margin-bottom: 0.5rem;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.hws-boards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.hws-boards > .hws-card {
+  align-self: stretch;
+}
+
+.hws-joints {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+}
+
+/* ---- cards -------------------------------------------------------------- */
+.hws-card {
+  min-width: 0;
+  margin: 0;
+  border-radius: 0.875rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 0.875rem 1rem 1rem;
+  transition:
+    border-color 0.15s ease-out,
+    box-shadow 0.15s ease-out;
+}
+.hws-card.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.hws-card.is-unwired {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+
+.hws-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.625rem;
+}
+
+.hws-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 14px;
+  font-weight: 700;
+}
+.hws-card-title .hws-icon {
+  color: var(--primary);
+}
+
+.hws-badge {
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--text);
+}
+.hws-badge-quiet {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.hws-grid {
+  display: grid;
+  gap: 0.625rem 0.875rem;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+}
+.hws-wide {
+  grid-column: 1 / -1;
+}
+
+/* ---- fields ------------------------------------------------------------- */
+.hws-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.hws-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.hws-input {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 0.5rem 0.625rem;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+}
+.hws-input:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+.hws-input[aria-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+select.hws-input {
+  cursor: pointer;
+}
+
+.hws-fixed {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  border-radius: 0.5rem;
+  border: 1px dashed var(--border);
+  padding: 0 0.625rem;
+  color: var(--text-muted);
+}
+
+.hws-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.hws-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  font-size: 12px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--text);
+}
+.hws-callout .hws-icon {
+  margin-top: 1px;
+  color: var(--warn);
+}
+
+/* ---- problems ----------------------------------------------------------- */
+.hws-problems {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hws-problems:empty {
+  display: none;
+}
+.hws-card-problems {
+  margin-bottom: 0.625rem;
+}
+
+.hws-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.hws-problem .hws-icon {
+  margin-top: 1px;
+}
+.hws-problem[data-level='error'] {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.hws-problem[data-level='error'] .hws-icon {
+  color: var(--danger);
+}
+.hws-problem[data-level='warning'] {
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+.hws-problem[data-level='warning'] .hws-icon {
+  color: var(--warn);
+}
+.hws-problem[data-level='info'] {
+  background: var(--surface-2);
+}
+.hws-problem[data-level='info'] .hws-icon {
+  color: var(--text-muted);
+}
+
+/* ---- buttons ------------------------------------------------------------ */
+.hws-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 0.75rem 0 0.25rem;
+}
+
+.hws-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.hws-button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 0 1rem;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease-out,
+    border-color 0.15s ease-out;
+}
+.hws-button:hover {
+  border-color: var(--primary);
+}
+.hws-button[aria-disabled='true'] {
+  cursor: not-allowed;
+  color: var(--text-muted);
+}
+.hws-button-primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.hws-button-primary:hover {
+  background: color-mix(in srgb, var(--primary) 88%, var(--text));
+}
+.hws-button-quiet {
+  border-style: dashed;
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hws-card,
+  .hws-button {
+    transition: none;
+  }
+}

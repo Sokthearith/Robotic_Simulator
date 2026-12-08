@@ -204,32 +204,146 @@ export interface UrdfImportResult {
 /** One pin of a board in the hardware catalog. */
 export interface BoardPinJson {
   pin: number;
+  /** As the board calls it: `"GPIO 5"`, `"pin 2"`. */
   name: string;
-  /** What it can do: `"pwm"`, `"adc"`, `"input_only"`, `"spi_sck"`, ... */
+  /** What it can do or is: `"spi_sck"`, `"twai_tx"`, `"input_only"`, `"strapping"`, `"reserved"`, ... */
   roles: string[];
-  /** Why to avoid it, when it is a strapping or flash pin. */
+  /** Why it can't be used (flash chip, USB serial): picking it is an error. */
+  reserved?: string;
+  /** Why to avoid it, when it is a strapping, flash or input-only pin. */
   warning?: string;
 }
 
-/** The boards, drivers and encoders the hardware setup offers (P6-T9). */
-export interface HardwareCatalogJson {
-  boards: { id: string; title: string; pins: BoardPinJson[] }[];
-  drivers: { id: string; title: string; pins: string[] }[];
-  encoders: { id: string; title: string; pins: string[] }[];
+/** A pin a CAN back end, driver or encoder needs (`cs`, `step`, `enc_a`, ...). */
+export interface PinRoleJson {
+  role: string;
+  /** For people: `"MCP2515 CS"`, `"STEP"`. */
+  title: string;
+  direction: 'in' | 'out';
+  required: boolean;
+  /** The one GPIO the simple Arduino API uses for it, or null when any pin will do. */
+  fixed: number | null;
 }
 
-/** A pin assignment problem: a pin used twice, or one that can't do the job. */
+/** A number a driver or encoder needs (`node_id`, `steps_per_rev`, `cpr`). */
+export interface CatalogSettingJson {
+  name: string;
+  title: string;
+  min: number;
+  max: number;
+  required: boolean;
+}
+
+/** A board of the hardware catalog (`hardware/catalog/boards.yaml`). */
+export interface CatalogBoardJson {
+  id: string;
+  title: string;
+  family: string;
+  /** The simple Arduino API on it: tested in CI, untested, or not at all (its own firmware build). */
+  simple_api: 'tested' | 'untested' | 'no';
+  /** The hardware setup can write its sketch. */
+  sketch: boolean;
+  arduino_board: string;
+  links: string[];
+  can_backends: string[];
+  /** False: its pins aren't in the catalog, so they aren't checked (`pins` is empty). */
+  pin_checks: boolean;
+  /** Default pins per bus: `{spi: {sck, miso, mosi}, twai: {tx, rx}, mcp2515: {cs}}`. */
+  defaults: Record<string, Record<string, number>>;
+  doc: string | null;
+  notes: string;
+  pins: BoardPinJson[];
+}
+
+/** How the computer reaches the board (`usb`, `wifi`). */
+export interface CatalogLinkJson {
+  id: string;
+  title: string;
+  notes: string;
+}
+
+/** A way for the board to drive a CAN bus (`twai`, `mcp2515`). */
+export interface CatalogCanBackendJson {
+  id: string;
+  title: string;
+  pins: string[];
+  /** The crystals a module may have (MCP2515); empty when there is none. */
+  crystals_hz: number[];
+  warning: string | null;
+  notes: string;
+  pin_roles: PinRoleJson[];
+}
+
+/** A CAN transceiver chip, for its warnings. */
+export interface CatalogTransceiverJson {
+  id: string;
+  title: string;
+  /** The CAN back end it goes with. */
+  backend: string;
+  warning: string | null;
+}
+
+/** A motor driver (`odrive_can`, `step_dir`, `pwm_hbridge`). */
+export interface CatalogDriverJson {
+  id: string;
+  title: string;
+  /** Its line in the sketch, for people. */
+  sketch: string;
+  needs_can: boolean;
+  /** The `motor.type` + `encoder.type` pairs it reports. */
+  variants: { motor: string; encoder: string }[];
+  pins: string[];
+  settings: CatalogSettingJson[];
+  notes: string;
+  pin_roles: PinRoleJson[];
+}
+
+/** An encoder (`odrive`, `step_count`, `quadrature`). */
+export interface CatalogEncoderJson {
+  id: string;
+  title: string;
+  sketch: string | null;
+  pins: string[];
+  settings: CatalogSettingJson[];
+  pin_roles: PinRoleJson[];
+}
+
+/** The boards, links, CAN back ends, drivers and encoders the hardware setup offers (P6-T9). */
+export interface HardwareCatalogJson {
+  boards: CatalogBoardJson[];
+  links: CatalogLinkJson[];
+  can_backends: CatalogCanBackendJson[];
+  /** CAN bit rates, bit/s. */
+  bitrates: number[];
+  transceivers: CatalogTransceiverJson[];
+  drivers: CatalogDriverJson[];
+  encoders: CatalogEncoderJson[];
+}
+
+/** A problem of a hardware profile: a pin used twice, one that can't do the job, a missing setting. */
 export interface PinProblem {
-  /** Where in the profile: `board.channels[0].step`. */
+  /** `error` stops saving and the sketch; `warning` and `info` don't. */
+  level: 'error' | 'warning' | 'info';
+  /** Where in the profile: `devices[0].board.can.pins.cs`, `mapping.shoulder.gear_ratio`; `""`: the whole profile. */
   path: string;
   pin: number | null;
   message: string;
 }
 
-/** A generated Arduino sketch (ADR-0015), ready to save. */
+/** A generated Arduino sketch (ADR-0015), ready to save, and the profile's warnings. */
 export interface SketchJson {
   filename: string;
   text: string;
+  problems: PinProblem[];
+}
+
+/** The reply to saving a hardware profile (`PUT /api/editor/profiles/{name}`). */
+export interface SavedProfileJson {
+  name: string;
+  /** Where it was written, on the computer running the backend. */
+  file: string;
+  /** Warnings and notes only (a profile with an error isn't saved). */
+  problems: PinProblem[];
 }
 
 // ---------------------------------------------------------------------------
