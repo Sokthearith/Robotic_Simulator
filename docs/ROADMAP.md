@@ -84,10 +84,10 @@ Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no fil
 
 | Item | Status |
 |---|---|
-| Contracts: the control and analysis WebSocket messages, `SET_GAINS` and the `DRIVER` fault in protocol v0, stubs for both phases | ✅ P5-T1 (the requests answer `NOT_AVAILABLE` until P5-T6) |
-| Telemetry graphs (uPlot), PID panel with live gains ([ADR-0011](adr/0011-live-gain-tuning.md)) | 📋 |
-| Step response (overshoot, settling time), tracking error ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)) | 📋 |
-| Filters (low-pass, Kalman), recordings and CSV export, system identification ([ADR-0012](adr/0012-telemetry-recording-and-analysis.md)) | 📋 |
+| Contracts: the control and analysis WebSocket messages, `SET_GAINS` and the `DRIVER` fault in protocol v0, stubs for both phases | ✅ P5-T1 (every request has its handler since P5-T6) |
+| Telemetry graphs (uPlot), PID panel with live gains ([ADR-0011](adr/0011-live-gain-tuning.md)) | 🟡 `hw.gains`, `hw.telemetry_rate` and the 100 Hz browser cap in the backend (P5-T6); the panel is P5-T8 |
+| Step response (overshoot, settling time), tracking error ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)) | 🟡 the math (P5-T2) and `hw.step` (P5-T6) ✅; the UI is P5-T8 |
+| Filters (low-pass, Kalman), recordings and CSV export, system identification ([ADR-0012](adr/0012-telemetry-recording-and-analysis.md)) | 🟡 the math (P5-T2, P5-T3), the recorder and CSV (P5-T5) and the requests (P5-T6) ✅; the UI is P5-T8 |
 | FakeDevice with simulated motor dynamics and PID | 📋 |
 | ODrive (MKS ODrive Mini) over CAN from the ESP32, TWAI and MCP2515, with a simulated ODrive ([ADR-0014](adr/0014-odrive-can-channel.md)) | 📋 |
 | A simple Arduino API on top of the library ([ADR-0015](adr/0015-simple-arduino-api.md)) | 📋 |

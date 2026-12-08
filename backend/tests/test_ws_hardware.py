@@ -399,7 +399,8 @@ def test_stop_reaches_the_device_within_20_ms_under_200_hz_telemetry() -> None:
         t0 = time.monotonic()
         frames = [m for m in drain_for(ws, 0.5) if m["type"] == "hw.telemetry"]
         rate = len(frames) / (time.monotonic() - t0)
-        assert rate > 150, rate
+        # The device link carries 200 Hz; the browser gets at most 100 (P5-T6).
+        assert rate > 80, rate
         latencies = []
         for _ in range(10):
             start = len(device.received)
