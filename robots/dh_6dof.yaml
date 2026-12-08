@@ -1,0 +1,159 @@
+# A 6-DOF arm written as a Denavit-Hartenberg (D-H) table.
+#
+# This is the owner's v6 "6-DOF arm" preset (legacy/v6, frontend/js/kinematics.js),
+# row for row: the same theta, d, a, alpha and joint limits. Each joint gives
+# a `dh:` row instead of `origin` + `axis` (ROBOT_DESCRIPTION.md §4a, ADR-0017).
+#
+# How to read a D-H row (standard convention): from the previous frame,
+#   turn theta about z, move d along z, move a along the new x, turn alpha about the new x.
+# The joint value adds to theta (a turning joint). Every joint turns about its own z.
+#
+# Where a link's shapes go: a link's frame sits on its joint's axis, with z
+# along that axis and x along the row's `a`. So "along z" below means "along
+# the joint axis".
+#
+# At q = 0 the upper arm points straight up and the forearm points forward
+# (+X), like an "L". Conventions: Z up, metres and radians unless a unit is written.
+schema: robot-description/0.1
+name: dh_6dof
+title: "6-DOF Arm (D-H table)"
+description: "The v6 6-DOF preset, described by its D-H table. Tool-down IK."
+base_link: base
+
+materials:
+  base:  {color: "#334155", roughness: 0.6}
+  arm:   {color: "#0ea5e9", roughness: 0.35, metalness: 0.3}
+  joint: {color: "#1e293b", roughness: 0.45, metalness: 0.5}
+  tool:  {color: "#e2e8f0", roughness: 0.2, metalness: 0.9}
+
+links:
+  # Fixed pedestal on the floor, up to 100 mm.
+  - name: base
+    visuals:
+      - {name: foot, shape: cylinder, radius: 0.10, length: 0.02, origin: {xyz: [0, 0, 0.01]}, material: base}
+      - {name: pedestal, shape: cylinder, radius: 0.06, length: 0.08, origin: {xyz: [0, 0, 0.06]}, material: base}
+
+  # Turntable (joint 1). Its frame is 150 mm up, on the shoulder's height.
+  - name: turret
+    visuals:
+      - {name: turntable, shape: cylinder, radius: 0.065, length: 0.03, origin: {xyz: [0, 0, -0.035]}, material: joint}
+      - {name: shoulder housing, shape: cylinder, radius: 0.045, length: 0.12, origin: {rpy: ["90deg", 0, 0]}, material: joint}
+
+  # Upper arm (joint 2): a 250 mm plate from the shoulder axis along x.
+  - name: upper_arm
+    visuals:
+      - {name: upper arm plate, shape: hull, r1: 0.045, r2: 0.04, length: "250mm", thickness: 0.05, material: arm}
+
+  # Elbow (joint 3). The forearm leaves the elbow along this frame's -y.
+  - name: elbow
+    visuals:
+      - {name: elbow hub, shape: cylinder, radius: 0.04, length: 0.06, material: joint}
+      - {name: forearm housing, shape: cylinder, radius: 0.035, length: 0.10, origin: {xyz: [0, -0.06, 0], rpy: ["90deg", 0, 0]}, material: arm}
+
+  # Forearm (joint 4 rolls it). Its frame is at the wrist centre, z along the forearm.
+  - name: forearm
+    visuals:
+      - {name: forearm tube, shape: cylinder, radius: 0.028, length: 0.09, origin: {xyz: [0, 0, -0.075]}, material: arm}
+
+  # Wrist (joint 5). The tool leaves the wrist along this frame's -y.
+  - name: wrist
+    visuals:
+      - {name: wrist hub, shape: cylinder, radius: 0.026, length: 0.05, material: joint}
+
+  # Tool (joint 6 rolls it). Its frame is at the tool tip (the TCP), z pointing out.
+  - name: tool
+    visuals:
+      - {name: tool flange, shape: cylinder, radius: 0.025, length: 0.01, origin: {xyz: [0, 0, -0.045]}, material: tool}
+      - {name: tool nose, shape: cylinder, radius_top: 0.006, radius_bottom: 0.018, length: 0.035, origin: {xyz: [0, 0, -0.0225]}, material: tool}
+
+# limits.velocity and limits.acceleration are what a motor controller may use
+# (docs/SAFETY.md rule 2); the simulation moves at the velocity limit.
+joints:
+  - name: base_yaw
+    type: revolute
+    parent: base
+    child: turret
+    dh: {theta: 0, d: "150mm", a: 0, alpha: "90deg"}       # up 150 mm, then tip z sideways
+    limits: {lower: "-170deg", upper: "170deg", velocity: "120deg/s", acceleration: "360deg/s^2"}
+    display: {label: "J1 Base Yaw", unit: deg}
+
+  - name: shoulder_pitch
+    type: revolute
+    parent: turret
+    child: upper_arm
+    dh: {theta: "90deg", d: 0, a: "250mm", alpha: 0}       # theta 90deg: upright at q = 0
+    limits: {lower: "-60deg", upper: "110deg", velocity: "120deg/s", acceleration: "360deg/s^2"}
+    display: {label: "J2 Shoulder Pitch", unit: deg}
+
+  - name: elbow_pitch
+    type: revolute
+    parent: upper_arm
+    child: elbow
+    dh: {theta: 0, d: 0, a: 0, alpha: "90deg"}             # turn z to point along the forearm
+    limits: {lower: "-140deg", upper: "30deg", velocity: "120deg/s", acceleration: "360deg/s^2"}
+    display: {label: "J3 Elbow Pitch", unit: deg}
+
+  - name: forearm_roll
+    type: revolute
+    parent: elbow
+    child: forearm
+    dh: {theta: 0, d: "220mm", a: 0, alpha: "-90deg"}      # 220 mm forearm, then back across
+    limits: {lower: "-170deg", upper: "170deg", velocity: "180deg/s", acceleration: "720deg/s^2"}
+    display: {label: "J4 Forearm Roll", unit: deg}
+
+  - name: wrist_pitch
+    type: revolute
+    parent: forearm
+    child: wrist
+    dh: {theta: 0, d: 0, a: 0, alpha: "90deg"}             # turn z to point along the tool
+    limits: {lower: "-110deg", upper: "110deg", velocity: "180deg/s", acceleration: "720deg/s^2"}
+    display: {label: "J5 Wrist Pitch", unit: deg}
+
+  - name: tool_roll
+    type: revolute
+    parent: wrist
+    child: tool
+    dh: {theta: 0, d: "80mm", a: 0, alpha: 0}              # 80 mm to the tool tip
+    limits: {lower: "-180deg", upper: "180deg", velocity: "180deg/s", acceleration: "720deg/s^2"}
+    display: {label: "J6 Tool Roll", unit: deg}
+
+# The last row has no a or alpha, so the tool tip is the tool link's origin.
+# Its +z points out of the tool, which is what `tool_down` turns downwards.
+end_effectors:
+  - name: tool_tip
+    parent: tool
+
+ik:
+  solver: dls
+  orientation: tool_down             # keep the tool pointing at the floor
+  options: {max_iterations: 80, damping: 0.02}
+  workspace:
+    keepout_cylinders:               # never aim the tool into the pedestal
+      - {center: [0, 0], radius: 0.12, z_max: 0.16}
+    floor_clearance: 0.02
+
+collision:
+  floor: true
+  sweep:                             # a small grid for the browser self-test (375 poses)
+    base_yaw: [0]                    # every yaw looks the same to the arm
+    shoulder_pitch: {steps: 5}
+    elbow_pitch: {steps: 5}
+    forearm_roll: ["-90deg", 0, "90deg"]
+    wrist_pitch: {steps: 5}
+    tool_roll: [0]
+
+display:
+  target_range: {x: [-0.5, 0.5], y: [-0.5, 0.5], z: [0.02, 0.6]}
+  default_target: [0.30, 0, 0.15]
+  paths:                             # in front of the robot, tool pointing down
+    lissajous: {center: [0.30, 0, 0.16], amplitude: [0.06, 0.15, 0.06], frequency: [1, 2, 3]}
+    circle: {center: [0.30, 0, 0.12], radius: 0.10}
+    box: {a: [0.25, -0.15], b: [0.25, 0.15], z_high: 0.20, z_low: 0.06}   # pick and place
+
+home:                                # tool down, in front of the robot
+  base_yaw: 0
+  shoulder_pitch: "-10deg"
+  elbow_pitch: "-10deg"
+  forearm_roll: 0
+  wrist_pitch: "-70deg"
+  tool_roll: 0
