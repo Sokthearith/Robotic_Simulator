@@ -79,6 +79,20 @@ A trajectory limited by the channel's ``limits.vel`` and ``limits.acc``, and
 the motor following it with a first-order lag (``LAG_S``). Telemetry comes at
 the requested rate.
 
+**With ``plant=True``** (``--plant``; Phase 5, P5-T4), each channel is instead
+a simulated DC motor driven by a PID loop (``sim_plant.py``): inertia,
+damping, friction, output saturation and encoder quantisation, stepped at
+1 kHz. ``out`` is the real controller output, ``cur`` follows it. The device
+then lists ``pid_tuning`` in ``features`` and ``gains:
+["kp","ki","kd","i_max"]`` for every channel, and takes ``SET_GAINS``
+(ADR-0011): enabled or not, names from that list, values finite and ≥ 0
+(``NACK INVALID`` otherwise); the target and the fault state don't change,
+and the integrator is kept, clamped to the new ``i_max``. ``CONFIGURE_JOINT``'s
+``pid`` sets the gains (without it, ``sim_plant.DEFAULT_GAINS``: under 5 %
+overshoot on a step), and its ``encoder.cpr`` the quantisation. Without
+``plant``, ``SET_GAINS`` is ``NACK UNKNOWN_TYPE``, as on a board that
+doesn't have the feature.
+
 Behaviour (DEVICE_PROTOCOL.md §3-6):
 
 - Up to 7 channels: ``STATUS`` and ``TELEMETRY`` must fit one line.
@@ -139,6 +153,13 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from robotic_simulator import __version__
+from robotic_simulator.hardware.devices.sim_plant import (
+    DEFAULT_GAINS,
+    GAIN_NAMES,
+    MotorParams,
+    MotorSim,
+    PidController,
+)
 from robotic_simulator.hardware.protocol import messages as m
 from robotic_simulator.hardware.protocol.capabilities import split_capabilities
 from robotic_simulator.hardware.protocol.json0 import (
@@ -177,6 +198,8 @@ CONTROL_MODES = ("position", "velocity")
 TELEMETRY_FIELDS: tuple[m.TelemetryField, ...] = ("pos", "vel", "cur", "err", "out")
 FEATURES = ("set_zero",)
 """A default FakeDevice advertises these features, and every channel lists all of the above."""
+PID_TUNING = "pid_tuning"
+"""The feature a FakeDevice with ``plant=True`` adds: it takes ``SET_GAINS``."""
 
 CONFIG = "CONFIG"
 NOT_ENABLED = "NOT_ENABLED"
@@ -266,6 +289,8 @@ class SimChannel:
     target: float = 0.0
     target_vel: float = 0.0
     vel_cap: float = math.inf
+    sim: MotorSim | None = None
+    """With ``plant=True``: the motor and its PID, instead of the first-order lag."""
 
     @property
     def can_move(self) -> bool:
@@ -277,9 +302,12 @@ class SimChannel:
 
     @property
     def cur(self) -> float:
-        """A toy motor current (A): holding current plus terms for acceleration and speed."""
+        """A toy motor current (A): holding current plus terms for acceleration and speed.
+        With a plant: in proportion to the controller output."""
         if not self.enabled:
             return 0.0
+        if self.sim is not None:
+            return self.sim.current
         return (
             0.3 + 0.5 * abs(self.sp_acc) / self.limits.acc + 0.2 * abs(self.vel) / self.limits.vel
         )
@@ -289,6 +317,8 @@ class SimChannel:
         """Controller output, -1 .. 1."""
         if not self.enabled:
             return 0.0
+        if self.sim is not None:
+            return self.sim.output
         return max(-1.0, min(1.0, self.sp_vel / self.limits.vel + 5.0 * self.err))
 
     def value(self, name: m.TelemetryField) -> float:
@@ -318,6 +348,9 @@ class SimChannel:
         """Advance ``dt`` seconds. Returns a fault code if this step detects one."""
         if not self.enabled:
             self.vel = self.sp_vel = self.sp_acc = 0.0
+            if self.sim is not None:  # the controller is off: the motor coasts to a stop
+                self.sim.step(dt, None, stalled=self.stalled)
+                self.pos, self.vel = self.sim.position, self.sim.velocity
             self.sp = self.pos
             return None
         acc = self.limits.acc
@@ -342,9 +375,13 @@ class SimChannel:
         if self.mode == "decel" and self.sp_vel == 0.0:
             self.mode, self.target = "hold", self.sp
         self.sp_acc = (self.sp_vel - before) / dt
-        new = self.pos if self.stalled else self.pos + self.err * (1 - math.exp(-dt / LAG_S))
-        self.vel = (new - self.pos) / dt
-        self.pos = new
+        if self.sim is not None:
+            self.sim.step(dt, self.sp, stalled=self.stalled)
+            self.pos, self.vel = self.sim.position, self.sim.velocity
+        else:
+            new = self.pos if self.stalled else self.pos + self.err * (1 - math.exp(-dt / LAG_S))
+            self.vel = (new - self.pos) / dt
+            self.pos = new
         lim = self.limits
         if (self.pos > lim.max and self.sp_vel > 0) or (self.pos < lim.min and self.sp_vel < 0):
             return "LIMIT"
@@ -378,6 +415,7 @@ class FakeDevice:
         channel_support: Mapping[int, Mapping[str, Sequence[str]]] | None = None,
         limits: m.JointLimits = DEFAULT_LIMITS,
         following_error_limit: float = 0.5,
+        plant: bool | MotorParams = False,
         device: str = "fake-device",
         board: str = "fake",
         fw: str = __version__,
@@ -386,13 +424,21 @@ class FakeDevice:
         """``features``, ``max_telemetry_hz``, and ``motor``, ``encoder``,
         ``control`` and ``telemetry`` for every channel, are what ``CAPABILITIES``
         advertises, and what the device then accepts. ``channel_support`` gives
-        single channels their own lists: ``{1: {"control": ["velocity"]}}``."""
+        single channels their own lists: ``{1: {"control": ["velocity"]}}``.
+        ``plant``: simulate each channel as a DC motor under PID (``True``, or
+        the motor's ``MotorParams``), with ``pid_tuning`` and ``SET_GAINS``."""
         if not 1 <= channels <= 255:
             raise ValueError("channels must be 1 .. 255")
         if max_telemetry_hz <= 0:
             raise ValueError("max_telemetry_hz must be greater than 0")
         self.transport = transport
         self.channels = [SimChannel(i, limits) for i in range(channels)]
+        self.plant = MotorParams() if plant is True else plant or None
+        """The simulated motor of every channel, or None for the first-order lag."""
+        if self.plant is not None:
+            for c in self.channels:
+                c.sim = MotorSim(self.plant, PidController(**DEFAULT_GAINS))
+            features = (*features, PID_TUNING)
         self.watchdog_ms = watchdog_ms
         self.max_telemetry_hz = max_telemetry_hz
         self.features = _names("features", features)
@@ -424,6 +470,7 @@ class FakeDevice:
                     control=list(sup.control),
                     telemetry=list(sup.telemetry),
                     max_rate_hz=1000,
+                    gains=list(GAIN_NAMES) if c.sim is not None else None,
                 )
                 for c, sup in zip(self.channels, self.support, strict=True)
             ],
@@ -774,6 +821,17 @@ class FakeDevice:
             msg.motor,
             msg.encoder,
         )
+        if c.sim is not None and self.plant is not None:
+            cpr = msg.encoder.get("cpr")
+            c.sim.params = (
+                MotorParams(**{**vars(self.plant), "counts_per_rev": cpr})
+                if isinstance(cpr, int) and not isinstance(cpr, bool) and cpr > 0
+                else self.plant
+            )
+            gains = dict(DEFAULT_GAINS)
+            if msg.pid is not None:
+                gains.update(msg.pid.model_dump(exclude_none=True))
+            c.sim.pid = PidController(**gains)
         return self._ack(msg)
 
     def _on_enable(self, msg: m.Enable) -> list[m.Message]:
@@ -897,7 +955,27 @@ class FakeDevice:
         c.pos += shift
         c.sp += shift
         c.target += shift
+        if c.sim is not None:
+            c.sim.zero(c.pos)
         c.homed = True
+        return self._ack(msg)
+
+    def _on_set_gains(self, msg: m.SetGains) -> list[m.Message]:
+        """ADR-0011: new gains, enabled or not; nothing else changes."""
+        if PID_TUNING not in self.features:
+            raise _Refused(UNKNOWN_TYPE, "this device can't change gains (no pid_tuning)")
+        c = self._channel(msg.ch)
+        if c.sim is None:
+            raise _Refused(INVALID, f"channel {c.ch} has no gains to change")
+        unknown = sorted(set(msg.gains) - set(GAIN_NAMES))
+        if unknown:
+            raise _Refused(
+                INVALID,
+                f"unknown gain(s) {', '.join(unknown)}: channel {c.ch} takes "
+                f"{', '.join(GAIN_NAMES)}",
+            )
+        self._advance()  # the old gains up to now, the new ones from here
+        c.sim.pid.set_gains(msg.gains)
         return self._ack(msg)
 
     # ------------------------------------------------------------------
@@ -1010,6 +1088,14 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--watchdog-ms", type=int, default=250, help="watchdog timeout (default 250)"
     )
+    parser.add_argument(
+        "--plant",
+        action="store_true",
+        help=(
+            "simulate each channel as a DC motor under PID (pid_tuning, SET_GAINS) "
+            "instead of a first-order lag"
+        ),
+    )
     small = parser.add_argument_group(
         "a smaller device",
         "What CAPABILITIES advertises, and the device then accepts. LIST is "
@@ -1067,6 +1153,8 @@ def device_options(args: argparse.Namespace) -> dict[str, Any]:
         "max_telemetry_hz": args.max_telemetry_hz,
         "features": args.features,
     }
+    if args.plant:
+        options["plant"] = True
     per_channel: dict[int, dict[str, tuple[str, ...]]] = {}
     for key in SUPPORT_KEYS:
         for ch, names in getattr(args, key):
