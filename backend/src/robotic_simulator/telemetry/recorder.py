@@ -211,8 +211,13 @@ class TelemetryRecorder:
             first = active.first_t.get(frame.device)
             if first is None:
                 active.first_t[frame.device] = frame.t
-            elif frame.t - first >= active.limit - _EPS:
-                self._finish(notify=True)  # this frame is past the end
+            elif (
+                frame.t - first >= active.limit - _EPS  # this frame is past the end
+                or frame.t < first  # the device clock went back (a reboot)
+                or ring.count - active.marks[frame.device] >= ring.capacity  # it would
+                # overwrite the recording's first frame (a device faster than its rate)
+            ):
+                self._finish(notify=True)
         ring.add(frame.t, frame.channels)
 
     def buffered(self, device: str) -> int:
@@ -257,7 +262,14 @@ class TelemetryRecorder:
             return None
         return self._finish(notify=False)
 
-    def last(self, channels: Sequence[ChannelMapping], seconds: float) -> Recording:
+    def last(
+        self,
+        channels: Sequence[ChannelMapping],
+        seconds: float,
+        *,
+        gains: dict[str, dict[str, float]] | None = None,
+        robot: str | None = None,
+    ) -> Recording:
         limit = _length(seconds)
         channels = tuple(channels)
         windows: dict[str, np.ndarray] = {}
@@ -274,7 +286,14 @@ class TelemetryRecorder:
                 first = span if first is None else max(first, span)
             windows[device] = index
         started_at = self._clock() - (first or 0.0)
-        recording = self._cut(self._new_id(), channels, windows, started_at, {}, None)
+        recording = self._cut(
+            self._new_id(),
+            channels,
+            windows,
+            started_at,
+            {k: dict(v) for k, v in (gains or {}).items()},
+            robot,
+        )
         self._keep(recording)
         return recording
 

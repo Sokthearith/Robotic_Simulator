@@ -91,6 +91,34 @@ def test_seconds_stops_a_recording_by_itself_and_tells_on_stop() -> None:
     assert trace.t[-1] - trace.t[0] < 10
 
 
+def test_a_device_clock_going_back_stops_a_recording() -> None:
+    """A reboot mid-recording: the recording ends at the last frame before it."""
+    recorder = make(rate=100)
+    stopped: list[Recording] = []
+    recorder.on_stop = stopped.append
+    feed(recorder, 50_000, 50_100, rate=100)
+    rid = recorder.start([SHOULDER], seconds=10)
+    feed(recorder, 50_100, 50_150, rate=100)
+    feed(recorder, 0, 200, rate=100)  # t is back at 0
+    assert recorder.recording_id is None and [r.id for r in stopped] == [rid]
+    trace = recorder.get(rid).trace("shoulder")  # type: ignore[union-attr]
+    assert len(trace.t) == 50 and trace.t[0] == 501.0 and trace.t[-1] == 501.49
+
+
+def test_a_device_faster_than_its_rate_stops_before_frames_are_lost() -> None:
+    """The ring holds 61 s at the configured rate; frames twice as fast fill it in
+    30.5 s. The recording stops then, with every frame since its start."""
+    recorder = make(rate=100)
+    rid = recorder.start([SHOULDER], seconds=60)
+    feed(recorder, 0, 200 * 40, rate=200)
+    recording = recorder.get(rid)
+    assert recording is not None
+    trace = recording.trace("shoulder")
+    assert trace.t[0] == 0.0 and np.all(np.diff(trace.t) > 0)
+    assert len(trace.t) == recorder._rings["dev1"].capacity  # noqa: SLF001
+    assert trace.t[-1] - trace.t[0] < 60
+
+
 def test_a_recording_is_at_most_60_s() -> None:
     recorder = make(rate=100)
     rid = recorder.start([SHOULDER], seconds=600)
@@ -133,6 +161,9 @@ def test_last_cuts_the_newest_seconds_from_the_buffer_and_keeps_it() -> None:
     assert recorder.get(recording.id) is recording
     with pytest.raises(ValueError, match="positive"):
         recorder.last([SHOULDER], 0)
+    stepped = recorder.last([SHOULDER], 1.0, gains={"shoulder": {"kp": 3.0}}, robot="scara")
+    assert stepped.robot == "scara" and stepped.trace("shoulder").gains == {"kp": 3.0}
+    assert "# robot: scara" in write_csv(stepped)
 
 
 # -- the ring buffer --------------------------------------------------------------
@@ -328,3 +359,30 @@ def test_read_csv_refuses_other_files_and_reads_one_without_a_header() -> None:
     (trace,) = recording.joints
     assert (trace.joint, trace.channel, list(trace.fields)) == ("j1", 2, ["pos"])
     np.testing.assert_array_equal(trace.fields["pos"], [1.5, 1.75])
+
+
+def test_csv_round_trips_awkward_names() -> None:
+    """Commas, quotes and line breaks in a joint name; spaces around a robot name."""
+    recorder = TelemetryRecorder(clock=lambda: 0.0)
+    recorder.configure("dev1", fields=("pos", "err"), rate_hz=RATE)
+    odd = [ChannelMapping('a, "b"', "dev1", 0), ChannelMapping("line\nbreak", "dev1", 1)]
+    feed(recorder, 0, 3)
+    recording = recorder.last(odd, 1.0, robot=" my robot ")
+    back = read_csv(write_csv(recording))
+    assert back.robot == " my robot "
+    assert [tr.joint for tr in back.joints] == ['a, "b"', "line\nbreak"]
+    for tr in back.joints:
+        assert len(tr.t) == 3
+
+
+def test_an_infinite_target_is_an_empty_cell_without_a_warning() -> None:
+    import warnings
+
+    recorder = TelemetryRecorder(clock=lambda: 0.0)
+    recorder.configure("dev1", fields=("pos", "err"), rate_hz=RATE)
+    recorder.add(TelemetryFrame("dev1", 0.0, ({"pos": math.inf, "err": -math.inf},)))
+    recording = recorder.last([SHOULDER], 1.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        text = write_csv(recording)
+    assert text.rstrip("\n").endswith(",")  # the target cell is empty

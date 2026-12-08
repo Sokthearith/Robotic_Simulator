@@ -89,7 +89,10 @@ def write_csv(recording: Recording) -> str:
     for k, trace in enumerate(recording.joints):
         n = len(trace.t)
         pos, err = trace.fields.get("pos"), trace.fields.get("err")
-        target = pos + err if pos is not None and err is not None else None
+        target = None
+        if pos is not None and err is not None:
+            with np.errstate(invalid="ignore"):  # inf + -inf: no target, an empty cell
+                target = pos + err
         rows = zip(
             _cells(trace.t, n),
             [trace.joint] * n,
@@ -117,11 +120,15 @@ def read_csv(text: str) -> Recording:
     with at least one value, the rest is unknown. ``target`` is derived, so it
     is not read back. ``ValueError`` for a file that isn't this format.
     """
-    lines = text.splitlines()
+    # The header lines are single lines (their values are names or JSON); the
+    # rows are CSV, where a quoted cell may hold a line break.
     header: list[str] = []
-    while lines and lines[0].startswith("#"):
-        header.append(lines.pop(0)[1:].strip())
-    rows = list(csv.reader(lines))
+    body = text
+    while body.startswith("#"):
+        line, _, body = body.partition("\n")
+        line = line.removesuffix("\r")[1:]
+        header.append(line.removeprefix(" "))
+    rows = list(csv.reader(io.StringIO(body, newline="")))
     if not rows or tuple(rows[0]) != COLUMNS:
         raise ValueError(f"not a recording CSV: the column row must be {','.join(COLUMNS)}")
 
