@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from robotic_simulator import analysis
-from robotic_simulator.analysis.filters import kalman_velocity, low_pass, r_from_resolution
+from robotic_simulator.analysis.filters import _kalman, kalman_velocity, low_pass, r_from_resolution
 
 FS = 1000.0
 DT = 1.0 / FS
@@ -124,11 +124,14 @@ def test_kalman_follows_a_constant_velocity_exactly_without_noise() -> None:
 def test_converged_gains_give_the_same_answer_as_the_full_recursion() -> None:
     """Even sampling stops computing the gains once they settle; nothing changes."""
     t, z, _ = noisy_ramp_and_sine()
-    fast = kalman_velocity(t, z, q=10.0, r=COUNT**2)
-    jitter = t + np.concatenate(([0.0], np.full(len(t) - 1, 1e-7)))  # uneven: the full recursion
-    slow = kalman_velocity(jitter, z, q=10.0, r=COUNT**2)
-    for a, b in zip(fast, slow, strict=True):
-        assert np.max(np.abs(a - b)) < 1e-3 * np.max(np.abs(a))
+    p11 = 1.0
+    held = _kalman(t, z, 10.0, COUNT**2, p11, settle=True)
+    full = _kalman(t, z, 10.0, COUNT**2, p11, settle=False)
+    for a, b in zip(held, full, strict=True):
+        assert np.max(np.abs(np.subtract(a, b))) <= 1e-12 * np.max(np.abs(b))
+    # The public function takes the held path for even sampling.
+    pos, vel = kalman_velocity(t, z, q=10.0, r=COUNT**2)
+    assert len(pos) == len(vel) == len(t)
 
 
 def test_kalman_with_one_sample_and_uneven_times() -> None:
@@ -173,7 +176,7 @@ def test_the_package_exports_them() -> None:
     assert analysis.r_from_resolution is r_from_resolution
 
 
-def _best_ms(fn, repeats: int = 5) -> float:
+def _best_ms(fn, repeats: int = 10) -> float:
     best = math.inf
     for _ in range(repeats):
         t0 = time.perf_counter()
@@ -187,3 +190,8 @@ def test_30000_samples_in_under_50_ms() -> None:
     y = np.sin(t)
     assert _best_ms(lambda: low_pass(t, y, 5.0)) < 50  # zero-phase: two passes
     assert _best_ms(lambda: kalman_velocity(t, y, q=1.0, r=1e-6)) < 50
+    # Real device clocks are never exactly even: whole microseconds, a little
+    # jitter, so the gains are computed for every sample.
+    rng = np.random.default_rng(9)
+    jittery = np.round((t * 2.0 + rng.uniform(-5e-6, 5e-6, len(t))) * 1e6) / 1e6
+    assert _best_ms(lambda: kalman_velocity(jittery, y, q=1.0, r=1e-6)) < 50

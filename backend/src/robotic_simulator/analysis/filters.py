@@ -64,40 +64,65 @@ _GAIN_SETTLED = 1e-15
 """Relative change of both gains below which they count as converged (even sampling)."""
 
 
-def _kalman_gains(
-    dts: list[float], q: float, r: float, p11: float, *, uniform: bool
+def _kalman(
+    tt: FloatArray, z: FloatArray, q: float, r: float, p11: float, *, settle: bool
 ) -> tuple[list[float], list[float]]:
-    """The gains for each sample after the first. They depend only on the
-    sample times, ``q`` and ``r``, not on the data; with ``uniform`` sampling
-    they converge, and the converged value is repeated."""
-    n = len(dts)
-    k0s: list[float] = []
-    k1s: list[float] = []
+    """The filter itself: covariance, gains and state in one pass of plain floats.
+
+    The gains depend only on the sample times, ``q`` and ``r``, never on the
+    data. With ``settle`` (evenly spaced samples) they converge, and once they
+    stop changing the rest runs with them held: the same answer, less work.
+    """
+    n = len(z)
+    dt = np.diff(tt)
+    dts = dt.tolist()
+    # The process noise of each gap, q·[[dt³/3, dt²/2], [dt²/2, dt]], computed at once.
+    q3 = (q * dt**3 / 3.0).tolist()
+    q2 = (q * dt**2 / 2.0).tolist()
+    q1 = (q * dt).tolist()
+    zs = z.tolist()
+    pos = [0.0] * n
+    vel = [0.0] * n
+    x0, x1 = zs[0], 0.0
+    pos[0] = x0
     p00, p01 = r, 0.0
-    for dt in dts:
-        dt2 = dt * dt
-        p00 += dt * (2.0 * p01 + dt * p11) + q * dt2 * dt / 3.0
-        p01 += dt * p11 + q * dt2 / 2.0
-        p11 += q * dt
+    k0 = k1 = math.nan
+    k = 1
+    while k < n:
+        d = dts[k - 1]
+        p00 += d * (2.0 * p01 + d * p11) + q3[k - 1]  # predict the covariance
+        p01 += d * p11 + q2[k - 1]
+        p11 += q1[k - 1]
         s = p00 + r
-        k0 = p00 / s
-        k1 = p01 / s
-        p11 -= k1 * p01
-        p01 -= k0 * p01
-        p00 -= k0 * p00
+        g0 = p00 / s
+        g1 = p01 / s
+        p11 -= g1 * p01  # (I - KH) P
+        p01 -= g0 * p01
+        p00 -= g0 * p00
+        x0 += d * x1  # predict the state, then correct it
+        e = zs[k] - x0
+        x0 += g0 * e
+        x1 += g1 * e
+        pos[k] = x0
+        vel[k] = x1
+        k += 1
         if (
-            uniform
-            and k0s
-            and abs(k0 - k0s[-1]) <= _GAIN_SETTLED * abs(k0)
-            and abs(k1 - k1s[-1]) <= _GAIN_SETTLED * abs(k1)
+            settle
+            and abs(g0 - k0) <= _GAIN_SETTLED * abs(g0)
+            and abs(g1 - k1) <= _GAIN_SETTLED * abs(g1)
         ):
-            rest = n - len(k0s)
-            k0s.extend([k0] * rest)
-            k1s.extend([k1] * rest)
             break
-        k0s.append(k0)
-        k1s.append(k1)
-    return k0s, k1s
+        k0, k1 = g0, g1
+    while k < n:  # converged gains, even sampling
+        d = dts[k - 1]
+        x0 += d * x1
+        e = zs[k] - x0
+        x0 += g0 * e
+        x1 += g1 * e
+        pos[k] = x0
+        vel[k] = x1
+        k += 1
+    return pos, vel
 
 
 def kalman_velocity(
@@ -110,8 +135,9 @@ def kalman_velocity(
     (process noise ``q·[[dt³/3, dt²/2], [dt²/2, dt]]``), and every sample
     measures the position with variance ``r``. A larger ``q`` follows
     changes faster and smooths less. It starts at the first measurement, at
-    rest, with a wide velocity uncertainty. Causal (each output uses only
-    the samples up to it).
+    rest, with a velocity uncertainty sized from the whole recording (so
+    it is for recordings: each output uses the samples up to it, plus that
+    one number from the rest).
     """
     tt, z = as_signal(t, position, min_samples=1)
     q = float(q)
@@ -120,29 +146,15 @@ def kalman_velocity(
         raise ValueError(f"q (the process noise) must be above 0, got {q}")
     if not (math.isfinite(r) and r > 0.0):
         raise ValueError(f"r (the measurement noise) must be above 0, got {r}")
-    zs = z.tolist()
-    dt_arr = np.diff(tt)
-    dts = dt_arr.tolist()
     # A velocity uncertainty wide enough for anything the data can show.
-    total = float(tt[-1] - tt[0]) if len(zs) > 1 else 1.0
-    span = max(zs) - min(zs)
+    total = float(tt[-1] - tt[0]) if len(z) > 1 else 1.0
+    span = float(np.ptp(z))
     p11 = max((span / total) ** 2 * 100.0, r / total**2, 1e-12)
+    dt = np.diff(tt)
     # Evenly spaced samples: the gains converge, so they stop being computed.
-    uniform = len(dts) > 0 and float(np.ptp(dt_arr)) <= 1e-9 * float(dt_arr[0])
-    k0s, k1s = _kalman_gains(dts, q, r, p11, uniform=uniform)
-    x0, x1 = zs[0], 0.0
-    pos_out = [x0]
-    vel_out = [x1]
-    add_pos = pos_out.append
-    add_vel = vel_out.append
-    for zk, dt, k0, k1 in zip(zs[1:], dts, k0s, k1s, strict=True):
-        x0 += dt * x1  # predict
-        innovation = zk - x0
-        x0 += k0 * innovation  # update
-        x1 += k1 * innovation
-        add_pos(x0)
-        add_vel(x1)
-    return np.asarray(pos_out, dtype=np.float64), np.asarray(vel_out, dtype=np.float64)
+    uniform = len(dt) > 0 and float(np.ptp(dt)) <= 1e-9 * float(dt[0])
+    pos, vel = _kalman(tt, z, q, r, p11, settle=uniform)
+    return np.asarray(pos, dtype=np.float64), np.asarray(vel, dtype=np.float64)
 
 
 def r_from_resolution(cpr: float) -> float:

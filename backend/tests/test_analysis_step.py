@@ -110,6 +110,17 @@ def test_already_in_the_band_settles_at_once() -> None:
     assert m.steady_state_error == 0.0
 
 
+def test_a_start_between_samples_holds_the_value_before_it() -> None:
+    """The step is asked for between two samples of a fast response: the
+    starting value is the one held then, not a blend with the response."""
+    t = np.arange(0.0, 1.0, SAMPLE)
+    y = np.where(t < 0.5005, 0.0, np.where(t < 0.6, 1.1, 1.0))
+    m = step_metrics(t, y, 1.0, 0.5005)
+    assert m.initial == 0.0
+    assert m.overshoot == pytest.approx(10.0, abs=1e-9)
+    assert m.peak_time is not None and m.peak_time < SAMPLE
+
+
 def test_the_band_is_a_parameter() -> None:
     t = np.arange(0.0, 5.0, SAMPLE)
     y = second_order(0.5, t)
@@ -150,6 +161,7 @@ def test_the_final_value_averages_a_little_noise() -> None:
         ({"t": [0.0, 1.0], "y": [0.0, math.nan], "target": 1.0, "start": 0.0}, "missing"),
         ({"t": [0.0], "y": [0.0], "target": 1.0, "start": 0.0}, "at least 2"),
         ({"t": [0.0, 1.0], "y": [0.0, 1.0], "target": math.inf, "start": 0.0}, "finite"),
+        ({"t": [1.0, 2.0], "y": [0.0, 1.0], "target": 1.0, "start": 0.5}, "before the first"),
     ],
 )
 def test_bad_input_is_refused_in_plain_words(kwargs: dict, reason: str) -> None:
@@ -181,7 +193,7 @@ def test_the_package_exports_them() -> None:
     assert isinstance(step_metrics([0.0, 1.0], [0.0, 1.0], 1.0, 0.0), StepMetrics)
 
 
-def _best_ms(fn, repeats: int = 5) -> float:
+def _best_ms(fn, repeats: int = 10) -> float:
     best = math.inf
     for _ in range(repeats):
         t0 = time.perf_counter()

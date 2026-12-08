@@ -68,9 +68,10 @@ def step_metrics(
 ) -> StepMetrics:
     """How ``y`` answered a step to ``target`` that began at ``start`` (s).
 
-    ``initial`` is ``y`` at ``start`` (interpolated; the first sample if the
-    data begins later). On the response normalised so the step goes from 0
-    to 1:
+    ``initial`` is the last sample at or before ``start``: the value held
+    when the step was asked for (interpolating would mix in the response
+    when ``start`` falls between samples). On the response normalised so the
+    step goes from 0 to 1:
 
     - **rise time**: from the first time it reaches 0.1 to the first time it
       reaches 0.9; None if it never reaches 0.9.
@@ -82,7 +83,7 @@ def step_metrics(
       the last ``FINAL_FRACTION`` of the samples), in the signal's units.
 
     ``ValueError`` for a zero step, a ``band`` outside (0, 1), a ``start``
-    after the last sample or bad arrays (``as_signal``).
+    before the first sample or after the last, or bad arrays (``as_signal``).
     """
     tt, yy = as_signal(t, y)
     target = float(target)
@@ -93,7 +94,9 @@ def step_metrics(
         raise ValueError(f"the band is a fraction of the step, between 0 and 1, got {band}")
     if start >= tt[-1]:
         raise ValueError("the step starts after the last sample: nothing to measure")
-    initial = float(np.interp(start, tt, yy))
+    if start < tt[0]:
+        raise ValueError("the step starts before the first sample: its starting value is unknown")
+    initial = float(yy[int(np.searchsorted(tt, start, side="right")) - 1])
     size = target - initial
     if size == 0.0:
         raise ValueError("the target equals the starting value: there is no step to measure")
