@@ -355,13 +355,19 @@ async def silence_trips_the_watchdog(ctx: Context) -> None:
         await raw.stop_heartbeat()
         rate = min(50, ctx.caps.max_telemetry_hz)
         await raw.expect_ack(m.SetTelemetry, rate_hz=rate, fields=["pos"])
-        last_sent = raw.last_write
-        _, fault = await raw.wait(lambda r: isinstance(r, m.Fault), timeout=4 * ctx.watchdog_s)
-        elapsed = time.monotonic() - last_sent
+        sent_from, sent_by = raw.write_started, raw.last_write
+        t_fault, fault = await raw.wait(
+            lambda r: isinstance(r, m.Fault), timeout=4 * ctx.watchdog_s
+        )
         assert (fault.code, fault.ch) == ("WATCHDOG", None), fault
         # Phase 2 acceptance: within watchdog_ms + 10 % (the trip back is in this too).
         wd = ctx.watchdog_s
-        assert wd <= elapsed <= wd * 1.1, f"tripped after {elapsed * 1000:.0f} ms"
+        # Lower bound from the start of the last write, upper bound from its end, both
+        # to the moment the FAULT arrived (not when this coroutine got to look at it).
+        early, late = t_fault - sent_from, t_fault - sent_by
+        assert early >= wd and late <= wd * 1.1, (
+            f"tripped {late * 1000:.0f}-{early * 1000:.0f} ms after the last message"
+        )
         frames = len(raw.of_type("TELEMETRY"))
         await asyncio.sleep(1.6 * wd)
         assert len(raw.of_type("TELEMETRY")) == frames, "telemetry went on with the host gone"
@@ -524,12 +530,18 @@ async def silence_with_motion(ctx: Context) -> None:
         await raw.expect_ack(m.SetTelemetry, rate_hz=rate, fields=["pos"])
         await raw.expect_ack(m.Enable, ch=0)  # channel 1 stays disabled
         await raw.expect_ack(m.SetVelocity, ch=0, vel=2.0)
-        last_sent = raw.last_write
-        _, fault = await raw.wait(lambda r: isinstance(r, m.Fault), timeout=4 * ctx.watchdog_s)
-        elapsed = time.monotonic() - last_sent
+        sent_from, sent_by = raw.write_started, raw.last_write
+        t_fault, fault = await raw.wait(
+            lambda r: isinstance(r, m.Fault), timeout=4 * ctx.watchdog_s
+        )
         assert (fault.code, fault.ch) == ("WATCHDOG", None), fault
         wd = ctx.watchdog_s
-        assert wd <= elapsed <= wd * 1.1, f"tripped after {elapsed * 1000:.0f} ms"
+        # Lower bound from the start of the last write, upper bound from its end, both
+        # to the moment the FAULT arrived (not when this coroutine got to look at it).
+        early, late = t_fault - sent_from, t_fault - sent_by
+        assert early >= wd and late <= wd * 1.1, (
+            f"tripped {late * 1000:.0f}-{early * 1000:.0f} ms after the last message"
+        )
         frames = len(raw.of_type("TELEMETRY"))
         await asyncio.sleep(1.6 * wd)
         assert len(raw.of_type("TELEMETRY")) == frames, "telemetry went on with the host gone"
