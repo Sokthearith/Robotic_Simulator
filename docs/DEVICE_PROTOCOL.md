@@ -93,7 +93,7 @@ The backend's mapping converts joint values to actuator values
 | `HELLO` | `host`, `protocols: [0]` | `HELLO_ACK` |
 | `GET_CAPABILITIES` | — | `CAPABILITIES` |
 | `GET_STATUS` | — | `STATUS` |
-| `CONFIGURE_JOINT` | `ch`, `motor: {...}`, `encoder: {...}`, `limits: {min, max, vel, acc}`, `pid?: {kp, ki, kd, i_max}`, `stop_mode` | `ACK` / `NACK` |
+| `CONFIGURE_JOINT` | `ch`, `motor: {...}`, `encoder: {...}`, `limits: {min, max, vel, acc}`, `pid?: {kp, ki, kd, i_max}`, `stop_mode` | `ACK` / `NACK`. `pid` sets every gain it names (`i_max` omitted: no bound); without `pid` the channel keeps the gains it has (its defaults, or the last `pid` or `SET_GAINS`) |
 | `ENABLE` / `DISABLE` | `ch?` (all if omitted) | `ACK` / `NACK` |
 | `SET_POSITION` | `ch`, `pos`, `vel_max?`, `ack?` | `ACK`, unless `ack: false` (see §5) |
 | `SET_VELOCITY` | `ch`, `vel`, `ack?` | `ACK`, unless `ack: false` |

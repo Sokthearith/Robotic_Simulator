@@ -217,7 +217,7 @@ profiles/esp32_odrive_can.example.yaml
 ## Step 3: Live gains and simulated dynamics
 
 ### Tasks
-- [ ] **P5-T4** FakeDevice motor dynamics: `hardware/devices/sim_plant.py`
+- [x] **P5-T4** FakeDevice motor dynamics: `hardware/devices/sim_plant.py`
   with a DC-motor plant (`J θ̈ = k·u − b θ̇ − friction`, output saturation,
   encoder quantisation, optional measurement noise) driven by a PID with
   anti-windup and derivative on measurement, stepped at 1 kHz. FakeDevice

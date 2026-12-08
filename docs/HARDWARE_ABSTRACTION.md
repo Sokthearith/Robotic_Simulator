@@ -92,6 +92,7 @@ All under `backend/src/robotic_simulator/hardware/`.
 | `protocol/` | v0 framing, CRC, typed messages, encode and decode | ✅ 2 |
 | `devices/client.py` | Handshake, request/ACK/timeout/retry, heartbeat, link health, event callbacks | ✅ 2 |
 | `devices/fake.py` | **FakeDevice**: a full protocol implementation in Python with simulated motors and encoders. Used for tests, demos and UI work without hardware. | ✅ 2 |
+| `devices/sim_plant.py` | FakeDevice's DC motor under PID (`plant=True`, `--plant`): inertia, damping, friction, saturation, encoder counts, a PID with anti-windup; `pid_tuning` and `SET_GAINS` (ADR-0011) | ✅ 5 (P5-T4) |
 | `manager.py` | **DeviceManager**: the connected devices, who controls each, STOP, event fan-out (below) | ✅ 2 |
 | `mapping.py` | Joint ↔ channel conversion: positions, velocities, limits (§4) | ✅ 3 (P3-T6) |
 | `profiles/` | Hardware profile loader, `hardware-profile/0.1` (§5) | ✅ 3 (P3-T6) |
