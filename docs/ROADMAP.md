@@ -2,7 +2,7 @@
 
 **Legend:** ✅ implemented · 🟡 partial · 🚧 in progress · 📋 planned · 🔮 future
 
-_Last updated: 2026-12-07_
+_Last updated: 2026-12-08_
 
 ```mermaid
 flowchart LR
@@ -10,8 +10,8 @@ flowchart LR
     P15 --> P2["2 · Local hardware comms<br/>✅ done"]
     P2 --> P3["3 · ESP32 + custom PCB<br/>🟡 done in simulation"]
     P3 --> P4["4 · Universal hardware<br/>🚧 in progress"]
-    P4 --> P5["5 · Control & analysis<br/>📋"]
-    P5 --> P6["6 · CAD · URDF · ROS 2<br/>🔮"]
+    P4 --> P5["5 · Control & analysis<br/>+ ODrive CAN · 📋"]
+    P4 --> P6["6 · Robot editor · URDF · GLB<br/>📋 (beside 5)"]
     style P4 fill:#4F46E5,color:#fff
 ```
 
@@ -78,16 +78,35 @@ hardware work starts.
 | Protocol conformance tool (`robotic-simulator conformance`) | 📋 |
 | Path collision check (Phase 3 follow-up) | 📋 |
 
-## Phase 5: Control and analysis · 📋
+Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no file.
 
-Telemetry graphs (uPlot) · PID tuning panel · step response (overshoot,
-settling time) · tracking error · filtering (low-pass, Kalman) · data logging
-and CSV export · system identification · binary protocol v1 if needed.
+## Phase 5: Control and analysis · 📋 planned ([detailed plan](PLAN-phase-5.md))
 
-## Phase 6: Advanced robotics · 🔮
+| Item | Status |
+|---|---|
+| Telemetry graphs (uPlot), PID panel with live gains ([ADR-0011](adr/0011-live-gain-tuning.md)) | 📋 |
+| Step response (overshoot, settling time), tracking error ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)) | 📋 |
+| Filters (low-pass, Kalman), recordings and CSV export, system identification ([ADR-0012](adr/0012-telemetry-recording-and-analysis.md)) | 📋 |
+| FakeDevice with simulated motor dynamics and PID | 📋 |
+| ODrive (MKS ODrive Mini) over CAN from the ESP32, TWAI and MCP2515, with a simulated ODrive ([ADR-0014](adr/0014-odrive-can-channel.md)) | 📋 |
+| A simple Arduino API on top of the library ([ADR-0015](adr/0015-simple-arduino-api.md)) | 📋 |
+| Binary protocol v1 | 📋 decided by the v0 bandwidth measurement (P5-T9) |
 
-GLB meshes · STEP assembly import (keeping the hierarchy) · URDF import/export ·
-ROS 2 bridge · robot editor UI · more robots and boards.
+## Phase 6: Robot editor, URDF and meshes · 📋 planned ([detailed plan](PLAN-phase-6.md))
+
+| Item | Status |
+|---|---|
+| Robot editor page with D-H parameters and a kinematic diagram ([ADR-0016](adr/0016-robot-editor-ui.md), [ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md)) | 📋 |
+| GLB meshes; URDF import and export ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)) | 📋 |
+| Per-joint hardware setup from capabilities and a catalog; sketch generation ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) | 📋 |
+| More robots | 📋 |
+
+## Future · 🔮
+
+| Item | Status |
+|---|---|
+| STEP assembly import (keeping the hierarchy) | 🔮 cut from Phase 6 (owner, 2026-12-08) |
+| ROS 2 bridge | 🔮 cut from Phase 6 (owner, 2026-12-08) |
 
 ---
 
@@ -99,7 +118,18 @@ ROS 2 bridge · robot editor UI · more robots and boards.
 | 2 | Device protocol v0 framing ([ADR-0007](adr/0007-device-protocol-v0-framing.md)) | Phase 2 | ✅ Accepted: JSON lines + CRC-16 |
 | 3 | Project license: MIT or Apache-2.0 (software), and CERN-OHL for the PCB? | Before the first public release | Open |
 | 4 | Serial I/O model ([ADR-0008](adr/0008-serial-io-asyncio.md)) | Phase 2 | ✅ Accepted: asyncio |
-| 5 | A UI framework for the robot editor, or stay framework-free | Phase 6 | Open |
+| 5 | A UI framework for the robot editor, or stay framework-free ([ADR-0016](adr/0016-robot-editor-ui.md)) | Phase 6 | ✅ Accepted by delegation: framework-free, on its own page |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
 | 7 | `CAPABILITIES` larger than one protocol line ([ADR-0009](adr/0009-capabilities-across-lines.md)) | Phase 2 | ✅ Accepted: continuation with `more` |
 | 8 | Wi-Fi / TCP transport: plain TCP, one client, no authentication in v0 ([ADR-0010](adr/0010-tcp-transport.md)) | Phase 4 Step 1 | ✅ Accepted: option 1, for a trusted network |
+| 9 | Live gain tuning ([ADR-0011](adr/0011-live-gain-tuning.md)) | Phase 5 | ✅ Accepted by delegation: `SET_GAINS` |
+| 10 | Telemetry recording and analysis ([ADR-0012](adr/0012-telemetry-recording-and-analysis.md)) | Phase 5 | ✅ Accepted by delegation: in the backend, numpy only |
+| 11 | Step test ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)) | Phase 5 | ✅ Accepted by delegation: through the normal motion path |
+| 12 | ODrive over CAN ([ADR-0014](adr/0014-odrive-can-channel.md)) | Phase 5 | ✅ Accepted by delegation: an `ODriveChannel` on the ESP32 |
+| 13 | Simple Arduino API ([ADR-0015](adr/0015-simple-arduino-api.md)) | Phase 5 | ✅ Accepted by delegation: a thin builder; gear ratio and limits stay on the host |
+| 14 | D-H in the robot description ([ADR-0017](adr/0017-dh-parameters-in-the-robot-description.md)) | Phase 6 | ✅ Accepted by delegation: standard D-H rows, converted by the loader |
+| 15 | Meshes and URDF ([ADR-0018](adr/0018-glb-meshes-and-urdf.md)) | Phase 6 | ✅ Accepted by delegation: GLB only; a URDF subset, no xacro |
+| 16 | Editor files and hardware setup ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)) | Phase 6 | ✅ Accepted by delegation: a user data folder; a backend catalog |
+
+Decisions "accepted by delegation" were taken by window 1 under the owner's
+instruction of 2026-12-08; the owner may overrule any of them.
