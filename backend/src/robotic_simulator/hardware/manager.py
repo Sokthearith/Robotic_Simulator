@@ -386,10 +386,13 @@ class DeviceManager:
             dev.client.on_link = lambda state, rtt: self._on_link(dev, state, rtt)
             try:
                 dev.info = await dev.client.connect()
-                await dev.client.stop(mode="disable")  # rule 1: motors start disabled
-                # Faults latched before we connected (e.g. WATCHDOG from a lost link)
-                dev.faults.update(_faults_of(await dev.client.status()))
-                dev.telemetry = await self._start_telemetry(dev)
+                await self._start_session(dev)
+                # Binary protocol v1 only now, after the STOP: the STOP never waits
+                # behind a SET_ENCODING that may time out (DEVICE_PROTOCOL.md §8).
+                if await dev.client.negotiate_encoding():
+                    # Its ACK was lost: the client said HELLO again, a new session.
+                    dev.info = dev.client.info
+                    await self._start_session(dev)
                 self._configure_recorder(dev)
             except (DeviceError, TransportError) as exc:
                 dev.closing = True
@@ -409,6 +412,13 @@ class DeviceManager:
             log.info("connected %s: %s", dev.id, dev.transport)
             self._emit(dev.snapshot())
             return dev
+
+    async def _start_session(self, dev: ManagedDevice) -> None:
+        """A new device session, in v0: motors disabled, faults read, telemetry on."""
+        await dev.client.stop(mode="disable")  # rule 1: motors start disabled
+        # Faults latched before we connected (e.g. WATCHDOG from a lost link)
+        dev.faults.update(_faults_of(await dev.client.status()))
+        dev.telemetry = await self._start_telemetry(dev)
 
     async def disconnect(self, session: str, device_id: str) -> None:
         """``STOP`` (``disable``), then close the link. Only the controller may."""

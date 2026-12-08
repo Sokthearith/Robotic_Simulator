@@ -33,6 +33,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import Any
 
+from robotic_simulator.hardware.protocol.bin1 import peek_type
 from robotic_simulator.hardware.transports import (
     DEFAULT_BAUD,
     DEFAULT_TCP_PORT,
@@ -76,7 +77,7 @@ class MotionGuard(Transport):
         return await self.inner.read()
 
     async def write(self, data: bytes) -> None:
-        types = [message_type(line) for line in data.split(b"\n") if line.strip()]
+        types = message_types(data)
         if not self.allow_motion:
             refused = sorted({t for t in types if t in MOTION_TYPES})
             if refused:
@@ -91,6 +92,15 @@ class MotionGuard(Transport):
 
     def describe(self) -> dict[str, Any]:
         return self.inner.describe()
+
+
+def message_types(data: bytes) -> list[str]:
+    """The ``t`` of every message in one write: v0 lines, or bin1 frames (ADR-0020).
+
+    A host writes either; bin1 frames end with ``0x00``, which no v0 line contains."""
+    if b"\x00" in data:
+        return [peek_type(block) for block in data.split(b"\x00") if block]
+    return [message_type(line) for line in data.split(b"\n") if line.strip()]
 
 
 def message_type(line: bytes) -> str:
@@ -371,5 +381,6 @@ __all__ = [
     "TcpTarget",
     "Unavailable",
     "message_type",
+    "message_types",
     "parse_tcp_address",
 ]

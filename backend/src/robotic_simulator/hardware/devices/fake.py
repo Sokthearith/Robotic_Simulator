@@ -133,6 +133,16 @@ Behaviour (DEVICE_PROTOCOL.md §3-6):
   Lines with a bad CRC or bad framing get no reply: the host's timeout and
   retry handle them (§5).
 
+**Binary protocol v1** (``bin1``, ADR-0020; DEVICE_PROTOCOL.md §8). By
+default FakeDevice lists ``encodings: ["json0", "bin1"]`` in ``HELLO_ACK``
+and takes ``SET_ENCODING``: it answers ``ACK`` in the encoding in use, then
+reads and writes the new one from the next byte. ``encodings=["json0"]``
+(``--encodings json0``) makes a v0-only device, which refuses ``SET_ENCODING
+bin1`` with ``NACK CONFIG``. It goes back to v0 when its watchdog fires (after
+sending ``FAULT WATCHDOG`` in bin1, then a ``\\n`` so the host's line buffer
+starts clean) and when a new TCP client connects. ``encoding`` is the
+encoding in use.
+
 Test hooks: ``inject_fault``, ``set_estop``, ``stall`` (the motor stops
 following, so a following error builds up), ``drop_replies``,
 ``reply_delay``, and a log of every received message (``received``,
@@ -162,12 +172,12 @@ from robotic_simulator.hardware.devices.sim_plant import (
     PidController,
 )
 from robotic_simulator.hardware.protocol import messages as m
+from robotic_simulator.hardware.protocol.bin1 import ENCODINGS, SwitchingDecoder, encode_as
 from robotic_simulator.hardware.protocol.capabilities import split_capabilities
 from robotic_simulator.hardware.protocol.json0 import (
     DebugLine,
     Dropped,
     FrameTooLong,
-    Json0Decoder,
     Received,
     encode,
 )
@@ -224,6 +234,8 @@ INJECTABLE_FAULTS = (
 
 _MOTION_TYPES = frozenset({"SET_POSITION", "SET_VELOCITY", "ENABLE"})
 _DROP_NACK = {"version": UNSUPPORTED_VERSION, "invalid": INVALID, "unknown_type": UNKNOWN_TYPE}
+DEFAULT_ENCODINGS = ENCODINGS
+"""What a FakeDevice lists in ``HELLO_ACK`` by default: v0 and binary v1 (ADR-0020)."""
 """Dropped lines that are answered (when their ``s`` could be read); the rest get no reply."""
 _FAULT_ACTION: dict[str, Literal["decel", "disable"]] = {"LIMIT": "decel"}  # the rest: disable
 
@@ -423,6 +435,7 @@ class FakeDevice:
         limits: m.JointLimits = DEFAULT_LIMITS,
         following_error_limit: float = 0.5,
         plant: bool | MotorParams = False,
+        encodings: Sequence[str] = DEFAULT_ENCODINGS,
         device: str = "fake-device",
         board: str = "fake",
         fw: str = __version__,
@@ -433,7 +446,9 @@ class FakeDevice:
         advertises, and what the device then accepts. ``channel_support`` gives
         single channels their own lists: ``{1: {"control": ["velocity"]}}``.
         ``plant``: simulate each channel as a DC motor under PID (``True``, or
-        the motor's ``MotorParams``), with ``pid_tuning`` and ``SET_GAINS``."""
+        the motor's ``MotorParams``), with ``pid_tuning`` and ``SET_GAINS``.
+        ``encodings``: what ``HELLO_ACK`` lists, and ``SET_ENCODING`` accepts
+        (``json0`` always; ``bin1`` too by default)."""
         if not 1 <= channels <= 255:
             raise ValueError("channels must be 1 .. 255")
         if max_telemetry_hz <= 0:
@@ -464,6 +479,15 @@ class FakeDevice:
                 )
             mine = {key: _names(key, names) for key, names in own.items()}
             self.support[ch] = ChannelSupport(**{**lists, **mine})  # type: ignore[arg-type]
+        self.encodings = _names("encodings", encodings)
+        unknown_encodings = [e for e in self.encodings if e not in ENCODINGS]
+        if unknown_encodings or "json0" not in self.encodings:
+            raise ValueError(
+                f"encodings must include json0 and come from {', '.join(ENCODINGS)}; "
+                f"got {', '.join(self.encodings) or 'none'}"
+            )
+        self.encoding = "json0"
+        """The encoding in use: every session starts in v0 (ADR-0020)."""
         self.following_error_limit = following_error_limit
         self.identity = {"device": device, "board": board, "fw": fw, "uid": uid}
         self._capabilities = m.Capabilities(
@@ -515,7 +539,11 @@ class FakeDevice:
         self._drop_count = 0
         self._drop_types: frozenset[str] | None = None
 
-        self._decoder = Json0Decoder("host")
+        self._decoder = SwitchingDecoder("host")
+        self._switch_to: str | None = None
+        """Set by ``SET_ENCODING``: the encoding to use once its ACK is queued."""
+        self._clients = getattr(transport, "clients", None)
+        """TCP clients served so far: a new client starts in v0."""
         self._seq = m.SequenceCounter()
         self._inbox: deque[m.Message] = deque()
         self._inbox_ready = asyncio.Event()
@@ -630,8 +658,11 @@ class FakeDevice:
     async def _read_loop(self) -> None:
         while True:
             data = await self.transport.read()
-            for event in self._decoder.feed(data):
-                self._on_event(event)
+            clients = getattr(self.transport, "clients", None)
+            if clients != self._clients:  # a new TCP connection: a new session, in v0
+                self._clients = clients
+                self._back_to_v0(newline=False)
+            self._decoder.feed(data, after=self._on_event)
 
     async def _work_loop(self) -> None:
         while True:
@@ -702,10 +733,12 @@ class FakeDevice:
                     s=self._seq.next(), code="WATCHDOG", msg=f"no message for {self.watchdog_ms} ms"
                 )
             )
+            self._back_to_v0()  # the host is gone: the next session starts in v0 (ADR-0020)
 
     # ------------------------------------------------------------------
     # Incoming
-    def _on_event(self, event: Received | DebugLine | Dropped) -> None:
+    def _on_event(self, event: Received | DebugLine | Dropped) -> str | None:
+        """Handle one decoded event; return the encoding the next bytes are in, if it changes."""
         if isinstance(event, Received):
             msg = event.message
             self._last_rx = time.monotonic()
@@ -715,6 +748,15 @@ class FakeDevice:
             self._log_changed.set()
             if isinstance(msg, m.Stop):
                 self._handle(msg)  # ahead of everything queued
+            elif isinstance(msg, m.SetEncoding):
+                # In order, but now: the bytes after it may already be in the new encoding.
+                while self._inbox:
+                    self._handle(self._inbox.popleft())
+                self._handle(msg)  # queues the ACK in the encoding in use
+                switch, self._switch_to = self._switch_to, None
+                if switch is not None and switch != self.encoding:
+                    self.encoding = switch
+                    return switch
             else:
                 self._inbox.append(msg)
                 self._inbox_ready.set()
@@ -725,6 +767,17 @@ class FakeDevice:
                     "this device speaks protocol 0" if code == UNSUPPORTED_VERSION else event.detail
                 )
                 self._send(m.Nack(s=self._seq.next(), re=event.s, code=code, msg=text[:200]))
+        return None
+
+    def _back_to_v0(self, newline: bool = True) -> None:
+        """Read and write v0 from now on (watchdog, new connection). ``newline``: send
+        ``\\n`` first, so a host still in bin1 or mid-line sees a clean line start."""
+        if self.encoding == "json0":
+            return
+        self.encoding = "json0"
+        self._decoder.switch("json0")
+        if newline:
+            self._outbox.put_nowait(b"\n")
 
     def _handle(self, msg: m.Message) -> None:
         handler = getattr(self, f"_on_{msg.t.lower()}")
@@ -743,18 +796,30 @@ class FakeDevice:
             self.stats["replies_dropped"] += 1
             return
         if self.reply_delay > 0:
-            asyncio.get_running_loop().call_later(self.reply_delay, self._send, reply)
+            # Encoded now: a SET_ENCODING ACK goes out in the encoding it was answered in.
+            line = self._encode(reply)
+            if line is not None:
+                asyncio.get_running_loop().call_later(self.reply_delay, self._put, line)
         else:
             self._send(reply)
 
-    def _send(self, msg: m.Message) -> None:
+    def _encode(self, msg: m.Message) -> bytes | None:
         try:
-            line = encode(msg)
+            return encode_as(self.encoding, msg)
         except FrameTooLong:  # a value far bigger than the size check at start-up allowed for
             self.stats["frames_too_long"] += 1
-            return
+        except ValueError:  # bin1: a value beyond float32
+            self.stats["values_not_sendable"] += 1
+        return None
+
+    def _put(self, line: bytes) -> None:
         self._outbox.put_nowait(line)
         self.stats["sent"] += 1
+
+    def _send(self, msg: m.Message) -> None:
+        line = self._encode(msg)
+        if line is not None:
+            self._put(line)
 
     # ------------------------------------------------------------------
     # Handlers: each returns the replies to send, or raises _Refused.
@@ -771,7 +836,7 @@ class FakeDevice:
                 re=msg.s,
                 protocol=m.PROTOCOL_VERSION,
                 channels=len(self.channels),
-                encodings=["json0"],
+                encodings=list(self.encodings),
                 **self.identity,
             )
         ]
@@ -971,6 +1036,17 @@ class FakeDevice:
         c.homed = True
         return self._ack(msg)
 
+    def _on_set_encoding(self, msg: m.SetEncoding) -> list[m.Message]:
+        """ADR-0020: ACK in the encoding in use; ``_on_event`` switches after it."""
+        if msg.encoding not in self.encodings:
+            raise _Refused(
+                CONFIG,
+                f"this device doesn't speak {msg.encoding!r} "
+                f"(it speaks: {', '.join(self.encodings)})",
+            )
+        self._switch_to = msg.encoding
+        return self._ack(msg)
+
     def _on_set_gains(self, msg: m.SetGains) -> list[m.Message]:
         """ADR-0011: new gains, enabled or not; nothing else changes."""
         if PID_TUNING not in self.features:
@@ -1113,6 +1189,16 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         'comma-separated; "" is an empty list. CH=LIST is for one channel only; '
         "these options can be repeated.",
     )
+    parser.add_argument(
+        "--encodings",
+        type=_list,
+        default=DEFAULT_ENCODINGS,
+        metavar="LIST",
+        help=(
+            f"encodings listed in HELLO_ACK (default {','.join(DEFAULT_ENCODINGS)}); "
+            "json0 alone makes a v0-only device"
+        ),
+    )
     small.add_argument(
         "--max-telemetry-hz", type=int, default=500, help="highest telemetry rate (default 500)"
     )
@@ -1163,6 +1249,7 @@ def device_options(args: argparse.Namespace) -> dict[str, Any]:
         "watchdog_ms": args.watchdog_ms,
         "max_telemetry_hz": args.max_telemetry_hz,
         "features": args.features,
+        "encodings": args.encodings,
     }
     if args.plant:
         options["plant"] = True

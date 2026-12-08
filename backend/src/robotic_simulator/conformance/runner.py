@@ -40,12 +40,15 @@ async def run(
     on_result: Callable[[CheckResult], None] | None = None,
     on_device: Callable[[DeviceSummary], None] | None = None,
     sent: list[str] | None = None,
+    encoding: str = "json0",
 ) -> Report:
     """Run every check of ``level`` (``motion`` includes ``protocol``) against ``target``.
 
     ``only``: these check ids alone. ``on_device`` is called once the device has
     answered, ``on_result`` after each check.
     ``sent`` collects the type of every message written, on every link.
+    ``encoding``: ``json0`` (v0 JSON lines) or ``bin1`` (binary v1, ADR-0020): the
+    device must accept ``SET_ENCODING`` to it on every link.
     """
     if not __debug__:
         raise RuntimeError("the checks are assert statements: run Python without -O")
@@ -64,7 +67,7 @@ async def run(
         tool=f"robotic-simulator {__version__}",
         started=started,
         seconds=0.0,
-        target=target.describe(),
+        target=target.describe() | ({"encoding": encoding} if encoding != "json0" else {}),
         level=level,
         allow_motion=allow_motion,
         device=None,
@@ -77,7 +80,7 @@ async def run(
     try:
         device = await target.start()
         try:
-            info = await _probe(device, allow_motion, record)
+            info = await _probe(device, allow_motion, record, encoding)
         finally:
             if target.spawns:
                 await device.stop()
@@ -92,7 +95,7 @@ async def run(
         on_device(report.device)
 
     for c in selected:
-        result = await _run_one(c, target, fixed, info, allow_motion, record)
+        result = await _run_one(c, target, fixed, info, allow_motion, record, encoding)
         report.checks.append(result)
         if on_result is not None:
             on_result(result)
@@ -105,23 +108,40 @@ async def run(
 
 
 async def run_check(
-    check: Check, target: Target, *, allow_motion: bool = True, sent: list[str] | None = None
+    check: Check,
+    target: Target,
+    *,
+    allow_motion: bool = True,
+    sent: list[str] | None = None,
+    encoding: str = "json0",
 ) -> CheckResult:
     """One check against ``target`` (a device program), probing it first. For the tests."""
     record = [] if sent is None else sent
     device = await target.start()
     try:
-        info = await _probe(device, allow_motion, record)
+        info = await _probe(device, allow_motion, record, encoding)
     finally:
         await device.stop()
-    return await _run_one(check, target, None, info, allow_motion, record)
+    return await _run_one(check, target, None, info, allow_motion, record, encoding)
 
 
-async def _probe(device: Device, allow_motion: bool, sent: list[str]) -> DeviceInfo:
-    """HELLO and CAPABILITIES, for the report and for the checks to read."""
-    client = DeviceClient(MotionGuard(await device.open(), allow_motion, sent))
+async def _probe(
+    device: Device, allow_motion: bool, sent: list[str], encoding: str = "json0"
+) -> DeviceInfo:
+    """HELLO and CAPABILITIES, for the report and for the checks to read; in bin1,
+    the device must also accept ``SET_ENCODING bin1``."""
+    client = DeviceClient(
+        MotionGuard(await device.open(), allow_motion, sent), bin1=encoding == "bin1"
+    )
     try:
-        return await client.connect()
+        info = await client.connect()
+        await client.negotiate_encoding()
+        if client.encoding != encoding:
+            raise DeviceError(
+                f"the device doesn't switch to {encoding} "
+                f"(its HELLO_ACK lists {', '.join(info.hello.encodings)})"
+            )
+        return info
     finally:
         await client.close()
 
@@ -133,6 +153,7 @@ async def _run_one(
     info: DeviceInfo,
     allow_motion: bool,
     sent: list[str],
+    encoding: str = "json0",
 ) -> CheckResult:
     def done(result: str, message: str | None, seconds: float = 0.0) -> CheckResult:
         return CheckResult(
@@ -159,7 +180,7 @@ async def _run_one(
     ctx: Context | None = None
     try:
         device = fixed if fixed is not None else await target.start()
-        ctx = Context(target, device, info, allow_motion, sent)
+        ctx = Context(target, device, info, allow_motion, sent, encoding)
         # A board keeps its settings and positions from the last check.
         ctx.reset_channels = (
             fixed is not None

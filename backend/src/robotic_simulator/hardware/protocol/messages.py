@@ -10,6 +10,9 @@ Validation is strict: unknown fields, NaN, infinity and wrong JSON types
 number is expected, so a typo in firmware or host shows up as a dropped,
 counted line instead of a silent default.
 
+``SET_ENCODING`` (Phase 6, ADR-0020) switches a link from v0's JSON lines to
+the binary encoding ``bin1`` (``bin1.py``); every message keeps its model.
+
 ``HostMessage`` is what the host sends (the device decodes it);
 ``DeviceMessage`` is what the device sends (the host decodes it).
 """
@@ -200,6 +203,19 @@ class SetGains(Message):
     gains: dict[str, GainValue] = Field(min_length=1)
 
 
+class SetEncoding(Message):
+    """Switch the link to another encoding (§3, ADR-0020).
+
+    Sent by the host in the encoding in use (v0 at first) when ``HELLO_ACK``'s
+    ``encodings`` lists the new one. The device answers ``ACK`` in the encoding
+    in use, then both sides switch; ``NACK`` (or no answer) keeps the old one.
+    Not retried: a device that switched would not understand the repeat."""
+
+    t: Literal["SET_ENCODING"] = "SET_ENCODING"
+    encoding: str = Field(min_length=1)
+    """``"bin1"``, or ``"json0"`` to go back to JSON lines."""
+
+
 # ---- Device -> host ---------------------------------------------------------
 
 
@@ -306,6 +322,7 @@ HOST_MESSAGES: tuple[type[Message], ...] = (
     ClearFault,
     SetZero,
     SetGains,
+    SetEncoding,
 )
 DEVICE_MESSAGES: tuple[type[Message], ...] = (
     HelloAck,

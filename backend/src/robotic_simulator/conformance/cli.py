@@ -1,7 +1,7 @@
 """``robotic-simulator conformance``: run the device checks against a device.
 
     robotic-simulator conformance (--serial PORT | --tcp HOST[:PORT] | --spawn CMD | --fake)
-        [--level protocol|motion] [--allow-motion] [--json REPORT]
+        [--level protocol|motion] [--allow-motion] [--encoding json0|bin1] [--json REPORT]
 
 Exit code 0 only if the device answered and no check failed (a skipped check
 doesn't fail the run), 1 otherwise, 2 for a usage error. Level ``motion``
@@ -27,6 +27,7 @@ from robotic_simulator.conformance.targets import (
     TcpTarget,
     parse_tcp_address,
 )
+from robotic_simulator.hardware.protocol.bin1 import ENCODINGS
 from robotic_simulator.hardware.transports import DEFAULT_BAUD
 
 BENCH_CHECKLIST = """\
@@ -80,6 +81,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-motion",
         action="store_true",
         help="needed for --level motion: you have done the bench checklist of SAFETY.md §3",
+    )
+    parser.add_argument(
+        "--encoding",
+        choices=ENCODINGS,
+        default="json0",
+        help="json0 (default: v0 JSON lines) or bin1 (binary protocol v1: the device must "
+        "accept SET_ENCODING bin1 on every link)",
     )
     parser.add_argument("--json", metavar="REPORT", help="write the report to this JSON file")
     parser.add_argument(
@@ -163,7 +171,9 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
         out.write("note: --allow-motion has no effect at level protocol: nothing moves\n")
 
     described = ", ".join(f"{k}={v}" for k, v in target.describe().items())
-    out.write(f"Conformance checks, level {args.level}, against {described}\n")
+    out.write(
+        f"Conformance checks, level {args.level}, encoding {args.encoding}, against {described}\n"
+    )
     out.flush()
     try:
         report = asyncio.run(
@@ -174,6 +184,7 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
                 only=args.check,
                 on_result=lambda r: print_result(out, r),
                 on_device=lambda d: print_device(out, d),
+                encoding=args.encoding,
             )
         )
     except ValueError as exc:  # an unknown --check

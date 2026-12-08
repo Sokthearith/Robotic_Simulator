@@ -16,6 +16,12 @@ device** started with other options (4 or 7 channels, a 50 ms watchdog). The
 tool gives them a device program (``--spawn``, ``--fake``); on a board they are
 skipped, and the owner's bench tests cover them (HARDWARE_TESTS.md).
 
+**Encoding** (ADR-0020): every check runs in v0's JSON lines, or, with
+``encoding="bin1"`` (``--encoding bin1``), in binary protocol v1: each link
+says ``SET_ENCODING bin1`` after ``HELLO`` and the device must accept it. The
+checks are the same in both; the few that write bytes by hand (bad lines, an
+unknown version) write their bin1 equivalents.
+
 The checks read what the device says it is (``HELLO_ACK``, ``CAPABILITIES``):
 its channel count, watchdog, telemetry rate, motor and encoder types. A check
 that needs two channels is skipped on a one-channel board. Tolerances are
@@ -50,6 +56,7 @@ from robotic_simulator.conformance.hosts import (
 )
 from robotic_simulator.conformance.targets import Device, MotionGuard, Target
 from robotic_simulator.hardware.devices.client import DeviceClient, DeviceInfo, Nacked
+from robotic_simulator.hardware.protocol import bin1
 from robotic_simulator.hardware.protocol import messages as m
 from robotic_simulator.hardware.protocol.json0 import encode, frame
 from robotic_simulator.hardware.transports import Transport
@@ -83,8 +90,11 @@ class Context:
         info: DeviceInfo,
         allow_motion: bool,
         sent: list[str],
+        encoding: str = "json0",
     ) -> None:
         self.target = target
+        self.encoding = encoding
+        """``json0`` or ``bin1``: what every link of this check switches to after HELLO."""
         self.device = device
         self.info = info
         self.allow_motion = allow_motion
@@ -184,9 +194,14 @@ class Context:
             await self.open(device),
             on_fault=events.on_fault,
             on_telemetry=events.on_telemetry,
+            bin1=self.encoding == "bin1",
         )
         try:
             await client.connect()
+            await client.negotiate_encoding()
+            assert client.encoding == self.encoding, (
+                f"the link is in {client.encoding}, not {self.encoding}"
+            )
             with contextlib.suppress(Nacked):
                 await client.request(m.ClearFault)
             await client.stop(mode="disable")
@@ -212,6 +227,8 @@ class Context:
         try:
             reply = await host.request(m.Hello, host="conformance", protocols=[0])
             assert isinstance(reply, m.HelloAck), reply
+            if self.encoding != "json0":
+                await host.use_encoding(self.encoding)
             await host.request(m.ClearFault)
             await host.expect_ack(m.Stop, mode="disable")
             if self.settle:
@@ -324,17 +341,20 @@ def find(check_id: str) -> Check:
     "HELLO is answered within 50 ms; HELLO_ACK and CAPABILITIES are complete and agree",
 )
 async def handshake(ctx: Context) -> None:
-    client = DeviceClient(await ctx.open())
+    client = DeviceClient(await ctx.open(), bin1=ctx.encoding == "bin1")
     try:
         t0 = time.monotonic()
         info = await client.connect()
         elapsed = time.monotonic() - t0
         assert elapsed < 0.05, f"the handshake took {elapsed * 1000:.0f} ms (limit 50 ms)"
+        await client.negotiate_encoding()
+        assert client.encoding == ctx.encoding, f"the link is in {client.encoding}"
     finally:
         await client.close()
     hello, caps = info.hello, info.capabilities
     assert hello.protocol == 0, f"protocol {hello.protocol}"
     assert "json0" in hello.encodings, hello.encodings
+    assert ctx.encoding in hello.encodings, hello.encodings
     assert hello.device and hello.board and hello.fw and hello.uid, hello
     assert hello.channels >= 1, "a device needs at least one channel"
     assert [c.ch for c in caps.channels] == list(range(hello.channels)), (
@@ -381,7 +401,10 @@ async def seven_channels(ctx: Context) -> None:
 @check("version.unknown", "protocol", "A message of an unknown protocol version is refused")
 async def unknown_version(ctx: Context) -> None:
     async with ctx.raw() as raw:
-        await raw.write(frame(b'{"v":1,"s":40,"t":"GET_STATUS"}'))
+        if raw.encoding == "bin1":
+            await raw.write(bin1.raw_frame(bin1.TYPE_IDS["GET_STATUS"], 40, b"{}", ver=2))
+        else:
+            await raw.write(frame(b'{"v":1,"s":40,"t":"GET_STATUS"}'))
         _, reply = await raw.wait(lambda r: getattr(r, "re", None) == 40)
         assert isinstance(reply, m.Nack) and reply.code == "UNSUPPORTED_VERSION", reply
         await raw.expect_nack("UNSUPPORTED_VERSION", m.Hello, host="future", protocols=[1])
@@ -518,7 +541,7 @@ async def stop_first(ctx: Context) -> None:
     async with ctx.raw() as raw:
         queued = [raw.make(m.GetStatus) for _ in range(50)]
         stop = raw.make(m.Stop)
-        data = b"".join(encode(msg) for msg in [*queued, stop])
+        data = b"".join(raw.encode(msg) for msg in [*queued, stop])
         # One pty write is passed on in 2 KiB pieces: keep the burst in one piece,
         # so the device has all of it when it reads (as from a USB packet).
         assert len(data) < 2048
@@ -539,16 +562,28 @@ async def stop_first(ctx: Context) -> None:
 async def bad_lines(ctx: Context) -> None:
     async with ctx.raw() as raw:
         start = len(raw.inbox)
-        await raw.write(frame(b'{"v":0,"s":50,"t":"SET_TELEMETRY"}'))  # no rate, no fields
-        await raw.write(frame(b'{"v":0,"s":51,"t":"MAKE_COFFEE"}'))
+        if raw.encoding == "bin1":
+            ids = bin1.TYPE_IDS
+            await raw.write(bin1.raw_frame(ids["SET_TELEMETRY"], 50, b"{}"))  # no rate, no fields
+            await raw.write(bin1.raw_frame(0x7F, 51, b"{}"))  # no such type
+        else:
+            await raw.write(frame(b'{"v":0,"s":50,"t":"SET_TELEMETRY"}'))  # no rate, no fields
+            await raw.write(frame(b'{"v":0,"s":51,"t":"MAKE_COFFEE"}'))
         _, invalid = await raw.wait(lambda r: getattr(r, "re", None) == 50, start=start)
         _, unknown = await raw.wait(lambda r: getattr(r, "re", None) == 51, start=start)
         assert (invalid.code, unknown.code) == ("INVALID", "UNKNOWN_TYPE"), (invalid, unknown)
-        line = bytearray(encode(m.GetStatus(s=52)))
-        line[5] ^= 0x01  # one flipped bit: the CRC catches it
-        await raw.write(bytes(line))
-        await raw.write(frame(b'{"v":0,"t":"GET_STATUS"}'))  # no "s": nothing to answer
-        await raw.write(b"not a protocol line\n")
+        if raw.encoding == "bin1":
+            flipped = bytearray(bin1.frame_of(m.GetStatus(s=52)))
+            flipped[5] ^= 0x01  # one flipped bit: the CRC catches it
+            await raw.write(bin1.cobs.encode(bytes(flipped)) + b"\x00")
+            await raw.write(b"\x02\x01\x00")  # one byte: no header, nothing to answer
+            await raw.write(b"not a protocol frame\x00")  # not even COBS
+        else:
+            line = bytearray(encode(m.GetStatus(s=52)))
+            line[5] ^= 0x01  # one flipped bit: the CRC catches it
+            await raw.write(bytes(line))
+            await raw.write(frame(b'{"v":0,"t":"GET_STATUS"}'))  # no "s": nothing to answer
+            await raw.write(b"not a protocol line\n")
         await asyncio.sleep(0.15)
         assert raw.replies_to(52) == [], "a line with a bad CRC was answered"
         nacks = [r.re for _, r in raw.inbox[start:] if r.t == "NACK"]

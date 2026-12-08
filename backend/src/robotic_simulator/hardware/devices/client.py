@@ -1,4 +1,4 @@
-"""DeviceClient: the host side of device protocol v0.
+"""DeviceClient: the host side of the device protocol (v0, and binary v1).
 
 It sits on one ``Transport`` (serial, loopback, …) and implements the
 behaviour of docs/DEVICE_PROTOCOL.md for one board:
@@ -10,6 +10,22 @@ behaviour of docs/DEVICE_PROTOCOL.md for one board:
   part is filled in by the retry's answer. A board that speaks another
   protocol version fails the handshake with ``ProtocolMismatch`` and the
   link is closed (§5 "Version mismatch").
+- **Encoding** (ADR-0020, DEVICE_PROTOCOL.md §8): every link starts in v0's
+  JSON lines. When ``HELLO_ACK`` lists ``bin1`` and ``bin1`` isn't turned off
+  (``bin1=False``, or the environment variable ``ROBOTIC_SIMULATOR_BIN1=0``:
+  a debugging setting), ``negotiate_encoding`` sends ``SET_ENCODING bin1``.
+  It is separate from ``connect`` so the caller can make the device safe
+  first, in v0: the device manager sends its ``STOP`` (SAFETY.md rules 1
+  and 5), reads the status and starts telemetry, and only then negotiates,
+  so the ``STOP`` never waits behind a ``SET_ENCODING`` that may time out.
+  On its ``ACK`` (sent in v0) both sides switch; a ``NACK`` keeps v0.
+  With no answer the client stays on v0 too, but first waits out the
+  device's watchdog in silence (a device that switched and whose ACK was
+  lost goes back to v0 by itself) and says ``HELLO`` again: a new session,
+  which the caller sets up again (``HELLO`` turns telemetry off). A ``FAULT WATCHDOG`` received in
+  bin1 means the device went back to v0: so does the client, for the rest of
+  the link. ``encoding`` tells which is in use; at debug level the log shows
+  every message decoded, the same in either encoding.
 - **Requests** (``request``): every message gets the next sequence number
   and waits for the reply with ``re`` equal to it. With no reply within
   ``ack_timeout`` (100 ms over serial), idempotent messages are sent again,
@@ -41,6 +57,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import time
 from collections import Counter, deque
 from collections.abc import Callable
@@ -53,13 +70,14 @@ from robotic_simulator.hardware.protocol import (
     CapabilitiesCollector,
     DebugLine,
     Dropped,
-    Json0Decoder,
     Message,
     Received,
     SequenceCounter,
-    encode,
 )
+from robotic_simulator.hardware.protocol.bin1 import SwitchingDecoder, encode_as
+from robotic_simulator.hardware.protocol.json0 import Event, FrameTooLong
 from robotic_simulator.hardware.protocol.messages import (
+    Ack,
     Capabilities,
     ConfigureJoint,
     Fault,
@@ -70,6 +88,7 @@ from robotic_simulator.hardware.protocol.messages import (
     Hello,
     HelloAck,
     Nack,
+    SetEncoding,
     SetGains,
     Status,
     Stop,
@@ -84,6 +103,16 @@ LinkState = Literal["ok", "degraded", "lost"]
 M = TypeVar("M", bound=Message)
 
 HOST_NAME = "robotic_simulator"
+BIN1_ENV = "ROBOTIC_SIMULATOR_BIN1"
+"""Set to ``0`` to keep every device link in v0's JSON lines (a debugging setting)."""
+WATCHDOG_MARGIN = 1.5
+"""After an unanswered ``SET_ENCODING``, stay silent this many watchdog periods."""
+
+
+def bin1_default() -> bool:
+    """Whether a client uses ``bin1`` when the device offers it: yes, unless
+    ``ROBOTIC_SIMULATOR_BIN1`` is ``0``, ``no``, ``off`` or ``false``."""
+    return os.environ.get(BIN1_ENV, "1").strip().lower() not in ("0", "no", "off", "false")
 
 
 class DeviceError(Exception):
@@ -135,9 +164,13 @@ def _stopped_by(stop: Stop, t: str, ch: int | None) -> bool:
 
 @dataclass(frozen=True)
 class _Outgoing:
-    """A line in the write queue, with what a ``STOP`` needs to know about it."""
+    """A message in the write queue, with what a ``STOP`` needs to know about it."""
 
+    message: Message
     line: bytes
+    """``message`` encoded in ``encoding`` when it was queued (the writer encodes it
+    again if the link has switched since)."""
+    encoding: str
     t: str
     s: int
     ch: int | None
@@ -173,8 +206,11 @@ class DeviceClient:
         on_feedback: Callable[[Feedback], None] | None = None,
         on_debug: Callable[[str], None] | None = None,
         on_link: Callable[[LinkState, float | None], None] | None = None,
+        bin1: bool | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """``bin1``: switch to binary v1 when the device offers it (None: yes,
+        unless ``ROBOTIC_SIMULATOR_BIN1=0``)."""
         if ack_timeout <= 0:
             raise ValueError("ack_timeout must be positive")
         if retries < 0:
@@ -192,6 +228,7 @@ class DeviceClient:
         self.on_feedback = on_feedback
         self.on_debug = on_debug
         self.on_link = on_link
+        self.bin1 = bin1_default() if bin1 is None else bin1
         self._clock = clock
 
         self.info: DeviceInfo | None = None
@@ -206,7 +243,16 @@ class DeviceClient:
         self.rtt_ms: float | None = None
         self._link: LinkState = "lost"
         self._seq = SequenceCounter()
-        self._decoder = Json0Decoder(accept="device")
+        self._decoder = SwitchingDecoder("device")
+        self._tx_encoding = "json0"
+        self._tx_prefix = b""
+        """Written before the next message: ``0x00`` after switching to bin1 and
+        ``\\n`` after going back to v0, so the device's buffer starts clean."""
+        self._switch_on_ack: int | None = None
+        """The ``s`` of a ``SET_ENCODING`` waiting for its ACK."""
+        self._quiet = False
+        """No heartbeats or probes: waiting for the device's watchdog (a lost
+        ``SET_ENCODING`` ACK)."""
         self._pending: dict[int, _Pending] = {}
         self._outbox: deque[_Outgoing] = deque()
         self._outbox_ready = asyncio.Event()
@@ -236,9 +282,16 @@ class DeviceClient:
     def closed(self) -> bool:
         return self._closed
 
+    @property
+    def encoding(self) -> str:
+        """The encoding in use: ``json0`` (v0 JSON lines) or ``bin1`` (binary v1)."""
+        return self._tx_encoding
+
     # -- lifecycle ------------------------------------------------------------
     async def connect(self) -> DeviceInfo:
-        """Handshake. On any failure the link is closed and the error raised."""
+        """Handshake (``HELLO``, ``GET_CAPABILITIES``), in v0. On any failure the
+        link is closed and the error raised. Switching to bin1 is a separate
+        step, ``negotiate_encoding``."""
         if self._tasks:
             raise DeviceError("already connected")
         self._tasks = [
@@ -272,6 +325,50 @@ class DeviceClient:
         self._set_link("ok")
         self._tasks.append(asyncio.create_task(self._keepalive_loop(), name="device-keepalive"))
         return self.info
+
+    async def negotiate_encoding(self) -> bool:
+        """``SET_ENCODING bin1`` (ADR-0020, DEVICE_PROTOCOL.md §8), when the device
+        offers it and ``bin1`` isn't turned off. Call it after ``connect`` and after
+        making the device safe, with no request in flight. ``encoding`` tells the
+        outcome. Returns ``True`` when the ACK was lost and the client had to start
+        a new session (a new ``HELLO``, after the device's watchdog): set the device
+        up again (``STOP``, telemetry). Raises ``DeviceError`` if the link fails."""
+        if self.info is None:
+            raise DeviceError("not connected")
+        if not self.bin1 or "bin1" not in self.info.hello.encodings:
+            return False
+        if self._tx_encoding == "bin1":
+            return False
+        caps = self.info.capabilities
+        message = SetEncoding(s=self._seq.next(), encoding="bin1")
+        self._switch_on_ack = message.s
+        try:
+            await self._exchange(message)
+        except Nacked as exc:
+            log.info("the device refused binary protocol v1; staying on json0: %s", exc)
+            return False
+        except RequestTimeout:
+            # The ACK may be lost with the device already in bin1: it goes back to v0
+            # when its watchdog fires. Wait for that, then start a new v0 session.
+            wait = WATCHDOG_MARGIN * caps.watchdog_ms / 1000
+            log.warning(
+                "no answer to SET_ENCODING: staying on json0, starting a new session in %.0f ms",
+                wait * 1000,
+            )
+            self._switch_on_ack = None
+            self._quiet = True
+            try:
+                await asyncio.sleep(wait)
+            finally:
+                self._quiet = False
+            self._tx_prefix = b"\n"
+            hello = await self.request(Hello, host=self.host, protocols=[PROTOCOL_VERSION])
+            self.info = DeviceInfo(hello, caps)
+            return True
+        finally:
+            self._switch_on_ack = None
+        log.info("device link switched to binary protocol v1 (bin1)")
+        return False
 
     async def close(self) -> None:
         """Close the link. Waiting requests fail with ``ClientClosed``. Idempotent.
@@ -313,7 +410,7 @@ class DeviceClient:
     def send(self, cls: type[M], /, **fields: Any) -> M:
         """Send ``cls(**fields)`` with no wait for a reply (``HEARTBEAT``, streamed setpoints)."""
         message = cls(s=self._seq.next(), **fields)
-        self._enqueue(message, encode(message))
+        self._enqueue(message, encode_as(self._tx_encoding, message))
         return message
 
     async def stop(self, ch: int | None = None, mode: StopMode = "decel") -> None:
@@ -331,8 +428,8 @@ class DeviceClient:
         pending = _Pending(message.t, future, ch=getattr(message, "ch", None))
         if isinstance(message, GetCapabilities):
             pending.collector = CapabilitiesCollector(message.s, channels=self._device_channels)
+        line = encode_as(self._tx_encoding, message)  # raises before anything is sent
         self._pending[message.s] = pending
-        line = encode(message)
         tries = 1 + (self.retries if message.t in IDEMPOTENT_TYPES else 0)
         try:
             for attempt in range(tries):
@@ -406,7 +503,9 @@ class DeviceClient:
         """Queue ``line`` (``message`` encoded). ``STOP`` goes first and cancels queued motion."""
         if self._closed:
             raise ClientClosed("the device link is closed")
-        item = _Outgoing(line, message.t, message.s, getattr(message, "ch", None))
+        item = _Outgoing(
+            message, line, self._tx_encoding, message.t, message.s, getattr(message, "ch", None)
+        )
         if isinstance(message, Stop):
             self._cancel_motion(message)
             self._outbox.appendleft(item)
@@ -449,18 +548,39 @@ class DeviceClient:
                 self._outbox_ready.clear()
                 while self._outbox:
                     item = self._outbox.popleft()
-                    await self.transport.write(item.line)
+                    data = self._line_for(item)
+                    if data is None:
+                        continue
+                    if self._tx_prefix:
+                        data, self._tx_prefix = self._tx_prefix + data, b""
+                    await self.transport.write(data)
                     self._last_tx = self._clock()
                     self.stats["sent"] += 1
+                    if log.isEnabledFor(logging.DEBUG):
+                        log.debug("-> %s %s", self._tx_encoding, _shown(item.message))
         except TransportError as exc:
             await self._link_died(exc)
+
+    def _line_for(self, item: _Outgoing) -> bytes | None:
+        """``item`` in the encoding in use; None (and its request failed) if it can't be."""
+        if item.encoding == self._tx_encoding:
+            return item.line
+        try:
+            return encode_as(self._tx_encoding, item.message)
+        except (FrameTooLong, ValueError) as exc:
+            pending = self._pending.get(item.s)
+            if pending is not None and not pending.future.done():
+                pending.future.set_exception(
+                    DeviceError(f"{item.t} can't be sent in {self._tx_encoding}: {exc}")
+                )
+            return None
 
     async def _read_loop(self) -> None:
         try:
             while True:
                 data = await self.transport.read()
                 self._last_rx = self._clock()
-                for event in self._decoder.feed(data):
+                for event in self._decoder.feed(data, after=self._switch_after):
                     self._handle(event)
         except TransportError as exc:
             await self._link_died(exc)
@@ -470,6 +590,9 @@ class DeviceClient:
         assert period is not None
         while True:
             now = self._clock()
+            if self._quiet:
+                await asyncio.sleep(period)
+                continue
             if now - self._last_tx >= period:
                 self.send(Heartbeat)
                 self._last_tx = now  # don't send another before the writer runs
@@ -500,16 +623,40 @@ class DeviceClient:
         await self.close()
 
     # -- receiving ------------------------------------------------------------
+    def _switch_after(self, event: Event) -> str | None:
+        """The decoder asks after each event: does the link change encoding here?"""
+        if not isinstance(event, Received):
+            return None
+        message = event.message
+        if (
+            self._switch_on_ack is not None
+            and isinstance(message, Ack)
+            and message.re == self._switch_on_ack
+        ):
+            self._tx_encoding, self._tx_prefix = "bin1", b"\x00"
+            return "bin1"
+        if (
+            isinstance(message, Fault)
+            and message.code == "WATCHDOG"
+            and self._decoder.encoding == "bin1"
+        ):
+            log.warning("the device's watchdog fired: it went back to json0, and so does the link")
+            self._tx_encoding, self._tx_prefix = "json0", b"\n"
+            return "json0"
+        return None
+
     def _handle(self, event: object) -> None:
         if isinstance(event, Received):
             self.stats["received"] += 1
+            if log.isEnabledFor(logging.DEBUG):
+                log.debug("<- %s %s", self._decoder.encoding, _shown(event.message))
             self._dispatch(event.message)
         elif isinstance(event, DebugLine):
             log.debug("device: %s", event.text)
             self._call(self.on_debug, event.text)
         elif isinstance(event, Dropped):
             self.stats[f"dropped_{event.reason}"] += 1
-            log.warning("dropped a line from the device (%s): %s", event.reason, event.detail)
+            log.warning("dropped a message from the device (%s): %s", event.reason, event.detail)
             if event.reason == "version" and self._connecting:
                 self._fail_pending(
                     ProtocolMismatch(
@@ -609,3 +756,8 @@ class DeviceClient:
                 self.on_link(state, self.rtt_ms)
             except Exception:
                 log.exception("device callback failed")
+
+
+def _shown(message: Message) -> dict[str, Any]:
+    """A message as the log shows it: the same dict whatever the encoding."""
+    return message.model_dump(mode="json", exclude_none=True)
