@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from robotic_simulator.hardware.transports.serial import DEFAULT_BAUD
 from robotic_simulator.model.schema import JointQuantity, Name
@@ -85,10 +85,84 @@ class ChannelEntry(Strict):
     pid: Pid | None = None
 
 
+PinRole = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+"""A pin's job, like ``step``, ``dir``, ``cs`` or ``tx``: the catalog lists the roles."""
+Gpio = Annotated[int, Field(ge=0, le=255)]
+
+
+class CanBlock(Strict):
+    """The CAN bus the board drives (an ODrive, P5-T11), and how it is wired."""
+
+    backend: Literal["twai", "mcp2515"] = Field(
+        description="twai: the ESP32's built-in CAN with a transceiver on two pins;"
+        " mcp2515: an SPI CAN module"
+    )
+    bitrate: int = Field(gt=0, description="bit/s, e.g. 250000 or 500000")
+    crystal_hz: int | None = Field(
+        default=None, gt=0, description="The MCP2515 module's crystal, e.g. 8000000"
+    )
+    transceiver: str | None = Field(
+        default=None, max_length=64, description="The transceiver chip, e.g. SN65HVD230"
+    )
+    pins: dict[PinRole, Gpio] = Field(
+        default_factory=dict,
+        description="Pin role -> GPIO: tx and rx (twai), or cs, sck, miso, mosi, int (mcp2515)",
+    )
+
+
+class BoardChannel(Strict):
+    ch: int = Field(ge=0, description="A channel of this device (devices[].channels[].ch)")
+    pins: dict[PinRole, Gpio] = Field(
+        default_factory=dict,
+        description="Pin role -> GPIO for this channel's driver and encoder,"
+        " e.g. step, dir, en, enc_a, enc_b",
+    )
+
+
+class BoardBlock(Strict):
+    """How the board is built (ADR-0019): which board, its link and its pins.
+
+    Informational for the backend: nothing in it is ever sent to the device.
+    The hardware setup (P6-T9) checks the pins against its catalog and
+    generates the board's sketch from it. The motor, encoder, CAN node id and
+    gear ratio stay in ``channels`` and ``mapping``.
+    """
+
+    id: Name = Field(description="The board's id in the hardware catalog, e.g. esp32_devkit")
+    link: Literal["usb", "wifi"] = Field(
+        default="usb", description="How the host reaches the board"
+    )
+    can: CanBlock | None = None
+    channels: list[BoardChannel] = Field(default_factory=list)
+
+
 class Device(Strict):
     name: Name = Field(description="Used by mapping.<joint>.device")
     transport: Transport
     channels: list[ChannelEntry] = Field(min_length=1)
+    board: BoardBlock | None = Field(
+        default=None,
+        description="Optional: the board's catalog id, link, CAN back end and pins"
+        " (ADR-0019). Never sent to the device",
+    )
+
+    @model_validator(mode="after")
+    def _board_channels_exist(self) -> Device:
+        if self.board is None:
+            return self
+        known = {c.ch for c in self.channels}
+        seen: set[int] = set()
+        for entry in self.board.channels:
+            if entry.ch not in known:
+                listed = ", ".join(str(c) for c in sorted(known))
+                raise ValueError(
+                    f"board.channels: channel {entry.ch} isn't one of this device's"
+                    f" channels ({listed})"
+                )
+            if entry.ch in seen:
+                raise ValueError(f"board.channels: channel {entry.ch} is listed twice")
+            seen.add(entry.ch)
+        return self
 
 
 class MapEntry(Strict):
