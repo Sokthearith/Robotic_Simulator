@@ -14,15 +14,21 @@
  * (`state.q`) and the ghost robot the **commanded** one (`state.q_cmd`). The
  * joint sliders and the IK target move the real robot only while the motors
  * are enabled; the backend checks every target and may refuse it.
+ *
+ * Phase 7 (P7-T11): the IK target can also be dragged in 3D (`viewer/drag.ts`);
+ * a drag sends `ik.solve` at most 30 times a second. `applyIkResult` shows
+ * an `ik.result` that came from elsewhere (the jog pad's `ik.jog`), and
+ * `onInterference` hands each collision check to the collision list.
  */
 import type { IkResult, RobotModelJson, RobotSummary, StateMessage, Vec3 } from '../api/messages';
 import { WsRequestError, type WsClient } from '../api/ws';
-import { InterferenceChecker } from '../collision/interference';
+import { InterferenceChecker, type InterferenceResult } from '../collision/interference';
 import { checkerOptions, fetchRobotModel, toSi } from '../robots/description';
 import type { ModelRig } from '../robots/types';
 import type { Mode } from '../ui/panels';
 import { Ui } from '../ui/panels';
 import { buildRobot } from '../viewer/buildRobot';
+import { DRAG_IK_HZ, RateGate, TargetDrag } from '../viewer/drag';
 import { GhostRobot } from '../viewer/ghost';
 import { Viewer } from '../viewer/scene';
 import type { PathType } from './paths';
@@ -76,6 +82,14 @@ export class App {
   /** Hardware: motors just enabled, the joint sliders wait for the first hardware `q_cmd`. */
   private fkSyncPending = false;
   private poseDirty = true;
+  /** The IK target's 3D gizmo (null without WebGL). */
+  readonly drag: TargetDrag | null = null;
+  /** The gizmo is held: `ik.solve` is rate-limited. */
+  private dragging = false;
+  private readonly dragGate = new RateGate(DRAG_IK_HZ);
+  private readonly interferenceListeners = new Set<(result: InterferenceResult) => void>();
+  /** The last collision check, for a listener that joins later. */
+  lastInterference: InterferenceResult | null = null;
 
   constructor(
     readonly ws: WsClient,
@@ -84,6 +98,16 @@ export class App {
     preserveDrawingBuffer: boolean,
   ) {
     this.viewer = new Viewer(container, preserveDrawingBuffer);
+    if (this.viewer.renderer) {
+      this.drag = new TargetDrag(this.viewer, {
+        onDragging: (on) => {
+          this.dragging = on;
+          if (on) this.setAutoPath('off');
+        },
+        onMove: (p) => this.dragTarget(p),
+      });
+      this.viewer.hideInPng(this.drag.helper);
+    }
     this.ui.fillRobotOptions(robots, '');
     this.bindEvents();
     ws.on('session.robot_loaded', (m) => {
@@ -196,6 +220,7 @@ export class App {
     this.mode = mode;
     this.ui.setMode(mode);
     this.viewer.targetMarker.visible = mode === 'ik';
+    this.drag?.setAllowed(mode === 'ik');
     if (mode === 'ik') {
       this.ikDirty = true;
     } else if (mode === 'fk') {
@@ -261,6 +286,37 @@ export class App {
     this.viewer.setTargetPosition(this.target);
   }
 
+  /** The IK target was dragged in 3D (Z-up, m): solve it, rate-limited while the gizmo is held. */
+  dragTarget(p: Vec3): void {
+    this.target = [p[0], p[1], p[2]];
+    this.ui.showTarget(this.target);
+    this.ikDirty = true;
+    this.ikMove = true;
+  }
+
+  /**
+   * Show an `ik.result` the app didn't ask for (the jog pad's `ik.jog`): the
+   * target moves to where the tool went, so the next solve doesn't pull it back.
+   */
+  applyIkResult(res: IkResult): void {
+    if (this.mode === 'selftest') return;
+    this.target = [res.target[0], res.target[1], res.target[2]];
+    this.refreshTarget();
+    this.ikDirty = false;
+    this.showIk(res);
+    if (this.rig && res.q.length === this.rig.joints.length) {
+      this.fkCommand = [...res.q];
+      if (this.mode === 'fk') this.ui.setFkSliderValues(this.rig.joints, this.fkCommand);
+    }
+  }
+
+  /** Called after every collision check of the drawn robot; returns an unsubscribe. */
+  onInterference(listener: (result: InterferenceResult) => void): () => void {
+    this.interferenceListeners.add(listener);
+    if (this.lastInterference) listener(this.lastInterference);
+    return () => this.interferenceListeners.delete(listener);
+  }
+
   private onTargetSliders(): void {
     this.target = this.ui.readTargetSliders();
     this.refreshTarget();
@@ -302,6 +358,7 @@ export class App {
 
   /** One animation frame. */
   frame(): void {
+    if (this.mode === 'selftest') this.drag?.setAllowed(false);
     if (!this.rig) {
       this.viewer.render();
       return;
@@ -315,7 +372,15 @@ export class App {
         this.ikDirty = true;
       }
     }
-    if (this.mode === 'ik' && this.ikDirty && !this.ikInFlight && this.sessionRobot === this.robot) {
+    const now = performance.now();
+    if (
+      this.mode === 'ik' &&
+      this.ikDirty &&
+      !this.ikInFlight &&
+      this.sessionRobot === this.robot &&
+      (!this.dragging || this.dragGate.ready(now))
+    ) {
+      this.dragGate.mark(now);
       void this.syncIk();
     }
     if (this.poseDirty && this.mode !== 'selftest') {
@@ -323,6 +388,8 @@ export class App {
       const result = this.checker.check();
       this.checker.highlight(result);
       this.ui.showInterference(result);
+      this.lastInterference = result;
+      for (const listener of this.interferenceListeners) listener(result);
     }
     this.viewer.setTargetPosition(this.target);
     this.viewer.render();

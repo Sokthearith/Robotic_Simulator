@@ -7,11 +7,18 @@
  * the robot root built by `buildRobot.ts` and the `world` group holding the
  * world triad, target, reach marker and trail each carry the one rotation to
  * Y-up, so every position passed in here is a Z-up `Vec3` in metres.
+ *
+ * Phase 7 (P7-T8): `camera` is the perspective camera; `rig` (`camera.ts`)
+ * adds an orthographic one, and `activeCamera` is the one drawn. View
+ * presets, *Fit* and *PNG* are here; the workspace cloud (`cloud.ts`) goes
+ * in the world group through `setCloud`.
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Vec3 } from '../api/messages';
 import { ZUP_TO_YUP } from './buildRobot';
+import { CameraRig, presetDirection, type Projection, type ViewPreset } from './camera';
+import { capturePng } from './png';
 import type { GhostRobot } from './ghost';
 
 const TRAIL_N = 400;
@@ -32,9 +39,16 @@ export class Viewer {
   readonly scene = new THREE.Scene();
   /** Z-up model world (ADR-0002): target, reach marker, trail and world triad. */
   private readonly world = new THREE.Group();
+  /** The perspective camera (the editor's preview sets its aspect). */
   readonly camera: THREE.PerspectiveCamera;
+  /** Perspective and orthographic (P7-T8). */
+  readonly rig: CameraRig;
   readonly renderer: THREE.WebGLRenderer | null;
   private readonly controls: OrbitControls | null;
+  private readonly cameraListeners: ((camera: THREE.Camera) => void)[] = [];
+  /** Hidden in a PNG (e.g. the drag gizmo). */
+  private readonly pngHidden: THREE.Object3D[] = [];
+  private cloud: THREE.Object3D | null = null;
   private readonly ambientLight: THREE.AmbientLight;
   private readonly groundPlane: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
   private gridHelper: THREE.GridHelper | null = null;
@@ -52,6 +66,7 @@ export class Viewer {
   constructor(container: HTMLElement, preserveDrawingBuffer = false) {
     this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 100);
     this.camera.position.set(1.55, 1.15, 1.75);
+    this.rig = new CameraRig(this.camera);
 
     const gl = createRenderer(container, this.camera, preserveDrawingBuffer);
     this.renderer = gl?.renderer ?? null;
@@ -213,12 +228,99 @@ export class Viewer {
   render(): void {
     this.targetMarker.rotation.z += 0.01; // spin about the vertical (Z-up world)
     this.controls?.update();
-    this.renderer?.render(this.scene, this.camera);
+    this.renderer?.render(this.scene, this.rig.active);
+  }
+
+  // ---- Phase 7 (P7-T8, P7-T11): cameras, PNG, workspace cloud ----
+
+  /** The camera drawn now. */
+  get activeCamera(): THREE.PerspectiveCamera | THREE.OrthographicCamera {
+    return this.rig.active;
+  }
+
+  /** The orbit controls (null without WebGL): paused while the target is dragged. */
+  get orbit(): OrbitControls | null {
+    return this.controls;
+  }
+
+  /** The canvas (a detached element without WebGL). */
+  get domElement(): HTMLElement {
+    return this.renderer?.domElement ?? document.createElement('canvas');
+  }
+
+  get projection(): Projection {
+    return this.rig.projection;
+  }
+
+  onCameraChange(listener: (camera: THREE.Camera) => void): void {
+    this.cameraListeners.push(listener);
+  }
+
+  setProjection(projection: Projection): void {
+    this.rig.setProjection(projection, this.orbitTarget());
+    this.cameraChanged();
+  }
+
+  /** Look at the robot from a preset direction, fitted. */
+  viewFrom(preset: ViewPreset): void {
+    const { center, radius } = this.robotSphere();
+    this.rig.frame(center, presetDirection(preset), radius);
+    this.controls?.target.copy(center);
+    this.cameraChanged();
+  }
+
+  /** Fit the robot in the view, looking from where the camera is now. */
+  fit(): void {
+    const { center, radius } = this.robotSphere();
+    const d = this.rig.active.position.clone().sub(this.orbitTarget());
+    if (d.lengthSq() === 0) d.set(1, 1, 1);
+    d.normalize();
+    this.rig.frame(center, [d.x, d.y, d.z], radius);
+    this.controls?.target.copy(center);
+    this.cameraChanged();
+  }
+
+  /** The view as a PNG data URL, or null without WebGL. */
+  toPng(): string | null {
+    if (!this.renderer) return null;
+    return capturePng(this.renderer, this.scene, this.rig.active, this.pngHidden);
+  }
+
+  /** Leave `obj` out of PNG exports (helpers such as the drag gizmo). */
+  hideInPng(obj: THREE.Object3D): void {
+    this.pngHidden.push(obj);
+  }
+
+  /** Show a Z-up object (the workspace cloud) in the world group, replacing the last one; null removes it. */
+  setCloud(cloud: THREE.Object3D | null): void {
+    if (this.cloud) this.world.remove(this.cloud);
+    this.cloud = cloud;
+    if (cloud) this.world.add(cloud);
+  }
+
+  private orbitTarget(): THREE.Vector3 {
+    return this.controls?.target.clone() ?? new THREE.Vector3(0, 0.32, 0.1);
+  }
+
+  /** The robot's bounding sphere (three.js coordinates); a default one without a robot. */
+  private robotSphere(): { center: THREE.Vector3; radius: number } {
+    const box = this.robotRoot ? new THREE.Box3().setFromObject(this.robotRoot) : new THREE.Box3();
+    if (box.isEmpty()) return { center: new THREE.Vector3(0, 0.3, 0), radius: 0.5 };
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    return { center: sphere.center, radius: Math.max(sphere.radius, 0.05) };
+  }
+
+  private cameraChanged(): void {
+    const cam = this.rig.active;
+    if (this.controls) {
+      this.controls.object = cam;
+      this.controls.update();
+    }
+    for (const listener of this.cameraListeners) listener(cam);
   }
 
   private onResize(): void {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
-    this.camera.updateProjectionMatrix();
+    this.rig.setAspect(window.innerWidth / window.innerHeight);
     this.renderer?.setSize(window.innerWidth, window.innerHeight);
   }
 }
