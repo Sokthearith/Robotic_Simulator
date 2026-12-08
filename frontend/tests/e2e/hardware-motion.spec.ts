@@ -29,6 +29,17 @@ function backendPython(): string {
   return cmd && cmd.includes('/') ? path.join(path.dirname(cmd), 'python') : 'python3';
 }
 
+/**
+ * The device program for the pseudo-terminal run: FakeDevice, or
+ * `ROBOSIM_DEVICE_CMD` (e.g. the firmware's `native_device`, P4-T10), any
+ * program with FakeDevice's command line and stdin hooks.
+ */
+function deviceCommand(): [string, ...string[]] {
+  const [program, ...args] = (process.env.ROBOSIM_DEVICE_CMD ?? '').trim().split(/\s+/);
+  if (program) return [program, ...args];
+  return [backendPython(), '-m', 'robotic_simulator.hardware.devices.fake'];
+}
+
 /** A FakeDevice on a pseudo-terminal, with its stdin test hooks (as in hardware.spec.ts). */
 class PtyFake {
   private constructor(
@@ -38,7 +49,8 @@ class PtyFake {
   ) {}
 
   static async start(): Promise<PtyFake> {
-    const proc = spawn(backendPython(), ['-m', 'robotic_simulator.hardware.devices.fake', '--pty'], {
+    const [program, ...args] = deviceCommand();
+    const proc = spawn(program, [...args, '--pty'], {
       stdio: 'pipe',
     });
     const rl: Interface = createInterface({ input: proc.stdout });
@@ -211,7 +223,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       // ---- hardware mode, motors off: locked, no ghost -------------------
       const enableButton = page.locator('#btn-enable');
       await expect(enableButton).toBeVisible();
-      await expect.poll(async () => (await enableButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
+      await expect.poll(async () => (await enableButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // polled: the toolbar may still be laying out after the wizard closes
       await expect(page.locator('#sb-motors')).toHaveText('Motors off');
       await expect(page.locator('#hw-note-off')).toBeVisible();
       await expect(page.locator('#joint-sliders-container')).toHaveAttribute('inert', '');
