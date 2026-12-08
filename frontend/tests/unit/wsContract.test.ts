@@ -12,7 +12,9 @@ import { describe, expect, it } from 'vitest';
 import {
   CLIENT_MESSAGE_TYPES,
   SERVER_MESSAGE_TYPES,
+  detailLines,
   isServerMessage,
+  type CollisionDetails,
   type ClientMessage,
   type ServerMessage,
 } from '../../src/api/messages';
@@ -77,6 +79,9 @@ const server: ServerMessage[] = [
   { v: 1, type: 'error', re: 'c-24', code: 'OUT_OF_LIMITS', message: 'refused: the target is outside the joint limits, so nothing was sent', hint: 'Choose a target inside the limits', details: ['shoulder: 3 is outside [-2.61799, 2.61799] rad'] },
   { v: 1, type: 'error', re: 'c-25', code: 'COLLISION', message: 'refused: the robot would collide at the target, so nothing was sent', hint: 'Choose a target where the robot clears itself and the floor', details: ['upper_arm and floor'] },
   { v: 1, type: 'error', re: 'c-16', code: 'HW_NOT_READY', message: 'every moving joint must be mapped to a channel before enabling; unmapped: elbow', hint: 'Map them in the connect wizard (hw.map)', details: ['elbow'] },
+  { v: 1, type: 'error', re: 'c-27', code: 'COLLISION', message: 'refused: the robot would collide 42% of the way to the target, so nothing was sent', hint: 'Go around in smaller moves, or choose another target', details: { pairs: [['upper_arm', 'floor']], at: 0.42 } },
+  { v: 1, type: 'error', re: 'c-23', code: 'NOT_SUPPORTED', message: "device 'dev1' can't set a zero: set_zero isn't in its features (pid_tuning)", hint: "Give the joint's zero in the mapping instead (hw.map zero_offset)", details: ['pid_tuning'] },
+  { v: 1, type: 'error', re: 'c-14', code: 'NOT_SUPPORTED', message: "the hardware profile asks for something the device doesn't have: channel 1 of 'dev1' has no encoder type 'as5047_spi' (it supports: quadrature)", hint: 'Change the motor or encoder type in the profile to one the device lists, or use another channel', details: ["channel 1 of 'dev1' has no encoder type 'as5047_spi' (it supports: quadrature)"] },
 ];
 
 describe('WebSocket contract', () => {
@@ -93,5 +98,13 @@ describe('WebSocket contract', () => {
   it('every server example passes the envelope check after a JSON round trip', () => {
     for (const msg of json.server) expect(isServerMessage(JSON.parse(JSON.stringify(msg)))).toBe(true);
     for (const msg of json.client) expect(isServerMessage(msg)).toBe(false);
+  });
+
+  it('error details read as plain lines, a list or a structure', () => {
+    const onTheWay: CollisionDetails = { pairs: [['upper_arm', 'floor'], ['base', 'fore_link']], at: 0.123456 };
+    expect(detailLines(onTheWay)).toEqual(['upper_arm and floor', 'base and fore_link', 'at 0.1235']);
+    expect(detailLines(['elbow'])).toEqual(['elbow']);
+    expect(detailLines(undefined)).toEqual([]);
+    expect(detailLines({ channel: 1, why: 'no position control' })).toEqual(['channel: 1', 'why: no position control']);
   });
 });
