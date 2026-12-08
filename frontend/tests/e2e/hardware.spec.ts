@@ -9,7 +9,8 @@
  * an observer tab, always as `hw.stop` on the WebSocket; axe on the wizard,
  * the banner and the status bar.
  *
- * The pseudo-terminal run starts `python -m robotic_simulator.hardware.devices.fake --pty`
+ * The pseudo-terminal run starts `python -m robotic_simulator.hardware.devices.fake --pty` (or
+ * `$ROBOSIM_DEVICE_CMD --pty`, e.g. the firmware's native_device)
  * and injects the fault on its stdin. Set ROBOTIC_SIMULATOR_PYTHON if the
  * Python with the backend installed isn't next to ROBOTIC_SIMULATOR_CMD.
  * Pseudo-terminals need Linux or macOS.
@@ -28,6 +29,17 @@ function backendPython(): string {
   return cmd && cmd.includes('/') ? path.join(path.dirname(cmd), 'python') : 'python3';
 }
 
+/**
+ * The device program for the pseudo-terminal run: FakeDevice, or
+ * `ROBOSIM_DEVICE_CMD` (e.g. the firmware's `native_device`, P4-T10), any
+ * program with FakeDevice's command line and stdin hooks.
+ */
+function deviceCommand(): [string, ...string[]] {
+  const [program, ...args] = (process.env.ROBOSIM_DEVICE_CMD ?? '').trim().split(/\s+/);
+  if (program) return [program, ...args];
+  return [backendPython(), '-m', 'robotic_simulator.hardware.devices.fake'];
+}
+
 /** A FakeDevice on a pseudo-terminal, with its stdin test hooks. */
 class PtyFake {
   private constructor(
@@ -37,7 +49,8 @@ class PtyFake {
   ) {}
 
   static async start(): Promise<PtyFake> {
-    const proc = spawn(backendPython(), ['-m', 'robotic_simulator.hardware.devices.fake', '--pty'], {
+    const [program, ...args] = deviceCommand();
+    const proc = spawn(program, [...args, '--pty'], {
       stdio: 'pipe',
     });
     const rl: Interface = createInterface({ input: proc.stdout });
@@ -167,7 +180,7 @@ for (const via of ['in-process', 'pseudo-terminal'] as const) {
       const stopButton = page.locator('#btn-stop');
       await expect(stopButton).toBeVisible();
       await expect(stopButton).toBeEnabled();
-      await expect.poll(async () => (await stopButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // the dialog may redraw it
+      await expect.poll(async () => (await stopButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44); // polled: the toolbar may still be laying out after the wizard closes
       await axe(page, 'header');
       await axe(page, '#status-bar');
 

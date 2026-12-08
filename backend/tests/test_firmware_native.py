@@ -1,9 +1,13 @@
-"""The device conformance suite (device_conformance.py) against the firmware.
+"""The device conformance checks against the firmware, over a pseudo-terminal and TCP.
 
 The firmware's PC build, ``native_device`` (firmware/src/native_device/), is
-the RoboSimDevice library with simulated channels on a pseudo-terminal. It
-takes FakeDevice's command line, so the suite runs on it unchanged, and the
-backend connects to it as to any serial board.
+the RoboSimDevice library with simulated channels, on a pseudo-terminal
+(``--pty``) or listening on TCP like a Wi-Fi board (``--tcp``, P4-T4). It
+takes FakeDevice's command line, so every check of
+``robotic_simulator.conformance`` and every program test of
+``device_conformance.py`` runs on it unchanged, over both links, as
+``robotic-simulator conformance --spawn <program>`` does. The backend connects
+to it as to any serial or network board.
 
 Build it first (PlatformIO)::
 

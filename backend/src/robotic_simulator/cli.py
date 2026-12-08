@@ -1,4 +1,8 @@
-"""``robotic-simulator`` command: start the local server and open the browser."""
+"""``robotic-simulator`` command: start the local server and open the browser.
+
+``robotic-simulator conformance …`` runs the device conformance tool instead
+(``robotic_simulator.conformance.cli``).
+"""
 
 from __future__ import annotations
 
@@ -41,8 +45,15 @@ def find_free_port(host: str, start: int, tries: int = 10) -> int | None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    args_list = sys.argv[1:] if argv is None else argv
+    if args_list[:1] == ["conformance"]:  # the device conformance tool (docs/CONFORMANCE.md)
+        from robotic_simulator.conformance.cli import main as conformance
+
+        sys.exit(conformance(args_list[1:]))
     parser = argparse.ArgumentParser(
-        prog="robotic-simulator", description="Robotic Simulator local server"
+        prog="robotic-simulator",
+        description="Robotic Simulator local server",
+        epilog="robotic-simulator conformance --help: check a device against protocol v0",
     )
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument(
@@ -58,7 +69,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--robots-dir", default=None, help="folder with the robot files (default: robots/)"
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(args_list)
 
     port = find_free_port(args.host, args.port)
     if port is None:
