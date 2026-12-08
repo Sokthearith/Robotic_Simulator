@@ -581,9 +581,13 @@ export interface CollisionDetails {
   at: number;
 }
 
-/** `CONFIRM_NEEDED` (WEBSOCKET_API.md §6): each gain held back, its value now and the one asked for. */
+/**
+ * `CONFIRM_NEEDED` (WEBSOCKET_API.md §6): each gain held back, its value now
+ * and the one asked for. `current` is null when the backend doesn't know it
+ * (the device's own default, never sent by the backend).
+ */
 export interface ConfirmDetails {
-  gains: Record<string, { current: number; requested: number }>;
+  gains: Record<string, { current: number | null; requested: number }>;
 }
 
 /** Usually plain lines; some codes carry structure instead (WEBSOCKET_API.md §6). */
@@ -600,7 +604,7 @@ export interface ErrorMessage extends WsReplyBase {
 /**
  * `details` as plain lines, whatever their shape: a list stays as it is;
  * `{pairs, at}` reads `"upper_arm and floor"`, `"at 0.42"`; `{gains}` reads
- * `"kp: 2.5 → 40"`; other keys read `"key: value"`.
+ * `"kp: 2.5 → 40"` (`"kp: unknown → 40"`); other keys read `"key: value"`.
  */
 export function detailLines(details: ErrorDetails | undefined): string[] {
   if (details === undefined) return [];
@@ -613,7 +617,7 @@ export function detailLines(details: ErrorDetails | undefined): string[] {
       lines.push(`at ${Number(value.toPrecision(4))}`);
     } else if (key === 'gains' && typeof value === 'object' && value !== null && !Array.isArray(value)) {
       for (const [name, change] of Object.entries(value as ConfirmDetails['gains'])) {
-        lines.push(`${name}: ${change.current} → ${change.requested}`);
+        lines.push(`${name}: ${change.current ?? 'unknown'} → ${change.requested}`);
       }
     } else {
       lines.push(`${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
@@ -816,7 +820,7 @@ export interface RecordingJson {
   csv: string;
 }
 
-/** The reply to `hw.gains`: every gain of the channel, after the change. */
+/** The reply to `hw.gains`: every gain of the channel whose value the backend knows (it sent it), after the change. */
 export interface HwGainsApplied extends WsReplyBase {
   type: 'hw.gains';
   joint: string;

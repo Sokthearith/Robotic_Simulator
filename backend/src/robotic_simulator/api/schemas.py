@@ -641,7 +641,7 @@ class HwGainsApplied(_Reply):
     device: str
     channel: int
     gains: dict[str, float]
-    """Every gain of the channel, after the change."""
+    """Every gain of the channel whose value the backend knows (it sent it), after the change."""
 
 
 class HwRecording(_Reply):

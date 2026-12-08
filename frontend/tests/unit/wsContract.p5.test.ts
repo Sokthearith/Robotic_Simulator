@@ -66,7 +66,9 @@ describe('WebSocket contract, Phase 5', () => {
   });
 
   it('CONFIRM_NEEDED details read as one line per gain held back', () => {
-    const held: ConfirmDetails = { gains: { kp: { current: 2.5, requested: 40 }, i_max: { current: 0.1, requested: 2 } } };
-    expect(detailLines(held)).toEqual(['kp: 2.5 → 40', 'i_max: 0.1 → 2']);
+    const held: ConfirmDetails = {
+      gains: { kp: { current: 2.5, requested: 40 }, i_max: { current: 0.1, requested: 2 }, kd: { current: null, requested: 0.05 } },
+    };
+    expect(detailLines(held)).toEqual(['kp: 2.5 → 40', 'i_max: 0.1 → 2', 'kd: unknown → 0.05']);
   });
 });
