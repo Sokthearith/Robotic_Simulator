@@ -103,7 +103,7 @@ The backend's mapping converts joint values to actuator values
 | `STOP` | `ch?`, `mode: "decel" \| "hold" \| "disable"` | `ACK` (always processed first) |
 | `CLEAR_FAULT` | `ch?` | `ACK` / `NACK` |
 | `SET_ZERO` | `ch`, `pos` | `ACK`: sets the current encoder reading to `pos` |
-| `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); 📋 FakeDevice P5-T4, firmware P5-T9 |
+| `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); ✅ FakeDevice (P5-T4, `plant=True`) and the firmware library (P5-T9, a board opts in per channel with `ChannelInfo.gains`) |
 
 ### Device → host
 
