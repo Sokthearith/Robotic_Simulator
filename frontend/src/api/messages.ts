@@ -62,7 +62,16 @@ export type ShapeJson =
   | (ShapeBase & { shape: 'cylinder'; params: CylinderParams })
   | (ShapeBase & { shape: 'sphere'; params: SphereParams })
   | (ShapeBase & { shape: 'hull'; params: HullParams })
-  | (ShapeBase & { shape: 'mesh'; params: Record<string, unknown> });
+  | (ShapeBase & { shape: 'mesh'; params: MeshParams });
+
+/**
+ * A GLB mesh (Phase 6, ADR-0018): `uri` relative to the robot file (or
+ * `robots/meshes/...`), `scale` per axis. Until P6-T2 the backend refuses it.
+ */
+export interface MeshParams {
+  uri: string;
+  scale: Vec3Tuple;
+}
 
 export interface LinkJson {
   name: string;
@@ -87,6 +96,16 @@ export interface JointJson {
   label: string;
   display_unit: DisplayUnit | null;
   hardware: unknown;
+  /** The joint's Denavit-Hartenberg row, when the file gives one (Phase 6, ADR-0017; from P6-T2). */
+  dh?: DhRow | null;
+}
+
+/** Classic D-H parameters (SI: m and rad). */
+export interface DhRow {
+  theta: number;
+  d: number;
+  a: number;
+  alpha: number;
 }
 
 export interface EndEffectorJson {
@@ -151,6 +170,66 @@ export interface RobotSummary {
   description: string | null;
   joints: number | null;
   problems: string[];
+  /** Shipped with the app, or made in the robot editor (Phase 6, ADR-0019). */
+  source: 'builtin' | 'user';
+}
+
+// ---------------------------------------------------------------------------
+// Robot editor REST bodies (Phase 6, docs/PLAN-phase-6.md; ADR-0016..0019).
+// The routes live under /api/editor/ and answer 501 until their tasks land.
+
+/** A robot file as JSON: the YAML's structure, human units still as strings ("90deg"). */
+export type EditorDraft = Record<string, unknown>;
+
+/** One problem in a draft. `path` points into it: `joints[1].limits.lower`. */
+export interface EditorProblem {
+  path: string;
+  message: string;
+}
+
+/** What the editor's preview shows for a draft (frames and joints in the base frame). */
+export interface EditorPreview {
+  /** Each link's frame, a 4x4 row-major matrix (16 numbers). */
+  frames: { name: string; matrix: number[] }[];
+  joints: { name: string; origin: Vec3Tuple; axis: Vec3Tuple }[];
+  problems: EditorProblem[];
+}
+
+/** The reply to a URDF import: the robot as a draft, and what didn't carry over. */
+export interface UrdfImportResult {
+  robot: EditorDraft;
+  warnings: string[];
+}
+
+/** One pin of a board in the hardware catalog. */
+export interface BoardPinJson {
+  pin: number;
+  name: string;
+  /** What it can do: `"pwm"`, `"adc"`, `"input_only"`, `"spi_sck"`, ... */
+  roles: string[];
+  /** Why to avoid it, when it is a strapping or flash pin. */
+  warning?: string;
+}
+
+/** The boards, drivers and encoders the hardware setup offers (P6-T9). */
+export interface HardwareCatalogJson {
+  boards: { id: string; title: string; pins: BoardPinJson[] }[];
+  drivers: { id: string; title: string; pins: string[] }[];
+  encoders: { id: string; title: string; pins: string[] }[];
+}
+
+/** A pin assignment problem: a pin used twice, or one that can't do the job. */
+export interface PinProblem {
+  /** Where in the profile: `board.channels[0].step`. */
+  path: string;
+  pin: number | null;
+  message: string;
+}
+
+/** A generated Arduino sketch (ADR-0015), ready to save. */
+export interface SketchJson {
+  filename: string;
+  text: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -182,8 +261,10 @@ export type ErrorCode =
   | 'HW_NOT_READY'
   /** The device can't do it (its `CAPABILITIES`); nothing was sent to it. */
   | 'NOT_SUPPORTED'
-  /** Kept for compatibility: nothing answers it since Phase 4 (`tcp` works). */
+  /** Not available in this version yet (a request whose handler hasn't landed). */
   | 'NOT_AVAILABLE'
+  /** `hw.gains`: a gain over 10x its current value; send it again with `confirm: true`. */
+  | 'CONFIRM_NEEDED'
   | 'INTERNAL_ERROR';
 
 interface WsRequestBase {
@@ -310,6 +391,66 @@ export interface HwSetZero extends WsRequestBase {
   value?: number;
 }
 
+// ---- Control and analysis (Phase 5, docs/WEBSOCKET_API.md §5) ----
+
+/** A telemetry field, or `target` (`pos + err`, the device's setpoint). */
+export type SeriesName = 'pos' | 'vel' | 'cur' | 'err' | 'out' | 'target';
+export type FilterKind = 'low_pass' | 'kalman';
+export type ModelKind = 'fopdt' | 'dc_motor';
+
+/** Set a device's telemetry rate (≤ its `max_telemetry_hz`); answered by `hw.device`. The browser still gets ≤ 100 Hz. */
+export interface HwTelemetryRate extends WsRequestBase {
+  type: 'hw.telemetry_rate';
+  device: string;
+  hz: number;
+}
+
+/**
+ * Change a mapped joint's gains, motors on or off (ADR-0011). Names from its
+ * channel's `gains`; values ≥ 0. Over 10x the current value needs `confirm`.
+ */
+export interface HwGains extends WsRequestBase {
+  type: 'hw.gains';
+  joint: string;
+  gains: Record<string, number>;
+  confirm?: boolean;
+}
+
+/** Record every mapped joint's telemetry (ADR-0012); stops by itself after `seconds` (≤ 60, default 60). */
+export interface HwRecordStart extends WsRequestBase {
+  type: 'hw.record.start';
+  seconds?: number;
+}
+
+export interface HwRecordStop extends WsRequestBase {
+  type: 'hw.record.stop';
+}
+
+/** A step test (ADR-0013): `hw.jog` by `delta` (same checks), recorded until it settles, then measured. */
+export interface HwStep extends WsRequestBase {
+  type: 'hw.step';
+  joint: string;
+  delta: number;
+}
+
+/** `low_pass`: params `{cutoff_hz, zero_phase?}`; `kalman`: `{q, r?}`. */
+export interface AnalysisFilter extends WsRequestBase {
+  type: 'analysis.filter';
+  recording: string;
+  joint: string;
+  field: SeriesName;
+  kind: FilterKind;
+  params?: Record<string, number | boolean>;
+}
+
+/** Fit a plant model (ADR-0012): `fopdt` on velocity, `dc_motor` on position. */
+export interface AnalysisSysid extends WsRequestBase {
+  type: 'analysis.sysid';
+  recording: string;
+  joint: string;
+  model: ModelKind;
+}
+
 /** Safe stop: accepted from every tab, handled ahead of anything queued. */
 export interface HwStop extends WsRequestBase {
   type: 'hw.stop';
@@ -353,7 +494,14 @@ export type ClientMessage =
   | HwClearFault
   | HwJog
   | HwSpeed
-  | HwSetZero;
+  | HwSetZero
+  | HwTelemetryRate
+  | HwGains
+  | HwRecordStart
+  | HwRecordStop
+  | HwStep
+  | AnalysisFilter
+  | AnalysisSysid;
 
 // ---- Server -> client -----------------------------------------------------
 
@@ -433,8 +581,17 @@ export interface CollisionDetails {
   at: number;
 }
 
+/**
+ * `CONFIRM_NEEDED` (WEBSOCKET_API.md §6): each gain held back, its value now
+ * and the one asked for. `current` is null when the backend doesn't know it
+ * (the device's own default, never sent by the backend).
+ */
+export interface ConfirmDetails {
+  gains: Record<string, { current: number | null; requested: number }>;
+}
+
 /** Usually plain lines; some codes carry structure instead (WEBSOCKET_API.md §6). */
-export type ErrorDetails = string[] | CollisionDetails | Record<string, unknown>;
+export type ErrorDetails = string[] | CollisionDetails | ConfirmDetails | Record<string, unknown>;
 
 export interface ErrorMessage extends WsReplyBase {
   type: 'error';
@@ -446,8 +603,8 @@ export interface ErrorMessage extends WsReplyBase {
 
 /**
  * `details` as plain lines, whatever their shape: a list stays as it is;
- * `{pairs, at}` reads `"upper_arm and floor"`, `"at 0.42"`; other keys read
- * `"key: value"`.
+ * `{pairs, at}` reads `"upper_arm and floor"`, `"at 0.42"`; `{gains}` reads
+ * `"kp: 2.5 → 40"` (`"kp: unknown → 40"`); other keys read `"key: value"`.
  */
 export function detailLines(details: ErrorDetails | undefined): string[] {
   if (details === undefined) return [];
@@ -458,6 +615,10 @@ export function detailLines(details: ErrorDetails | undefined): string[] {
       for (const pair of value) lines.push(Array.isArray(pair) ? pair.join(' and ') : String(pair));
     } else if (key === 'at' && typeof value === 'number') {
       lines.push(`at ${Number(value.toPrecision(4))}`);
+    } else if (key === 'gains' && typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      for (const [name, change] of Object.entries(value as ConfirmDetails['gains'])) {
+        lines.push(`${name}: ${change.current ?? 'unknown'} → ${change.requested}`);
+      }
     } else {
       lines.push(`${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
     }
@@ -504,6 +665,8 @@ export interface CapabilitiesJson {
     control: string[];
     telemetry: string[];
     max_rate_hz: number;
+    /** The names `hw.gains` takes for this channel; absent: not tunable while it runs. */
+    gains?: string[];
   }[];
 }
 
@@ -524,6 +687,8 @@ export interface HwDevice extends WsReplyBase {
   faults: { channel?: number; code: string }[];
   /** The fields in each `hw.telemetry` channel; empty when telemetry is off. */
   telemetry: string[];
+  /** The device's telemetry rate (Phase 5; the reply to `hw.telemetry_rate`). */
+  telemetry_hz?: number;
   /** Why it disconnected. */
   reason?: string;
 }
@@ -601,6 +766,7 @@ export interface TelemetryChannel {
   out?: number;
 }
 
+/** One telemetry frame. At most 100 per second per device reach the browser (newest wins). */
 export interface HwTelemetry extends WsReplyBase {
   type: 'hw.telemetry';
   device: string;
@@ -608,6 +774,97 @@ export interface HwTelemetry extends WsReplyBase {
   t: number;
   /** One per channel, in channel order, with the fields `hw.device` lists. */
   channels: TelemetryChannel[];
+}
+
+// ---- Control and analysis replies (Phase 5) ----
+
+/** One signal over time, at most 2,000 points. */
+export interface SeriesJson {
+  name: string;
+  unit: string;
+  /** Seconds, recording time. */
+  t: number[];
+  y: number[];
+}
+
+/** Times in s from the step's start, values SI. Absent: didn't happen (never settled, ...). */
+export interface StepMetricsJson {
+  initial: number;
+  target: number;
+  rise_time?: number;
+  /** % of the step size. */
+  overshoot: number;
+  peak_time?: number;
+  settling_time?: number;
+  steady_state_error: number;
+  band: number;
+}
+
+export interface TrackingErrorJson {
+  rms: number;
+  max_abs: number;
+  mean_abs: number;
+  samples: number;
+}
+
+export interface RecordingJson {
+  id: string;
+  joints: string[];
+  fields: string[];
+  /** Length so far, s. */
+  seconds: number;
+  frames: number;
+  /** True while it is still recording. */
+  recording: boolean;
+  /** `/api/recordings/{id}.csv`. */
+  csv: string;
+}
+
+/** The reply to `hw.gains`: every gain of the channel whose value the backend knows (it sent it), after the change. */
+export interface HwGainsApplied extends WsReplyBase {
+  type: 'hw.gains';
+  joint: string;
+  device: string;
+  channel: number;
+  gains: Record<string, number>;
+}
+
+/** The reply to `hw.record.start` / `hw.record.stop`; also sent when a recording stops by itself. */
+export interface HwRecording extends WsReplyBase {
+  type: 'hw.recording';
+  recording: RecordingJson;
+}
+
+export interface HwStepResult extends WsReplyBase {
+  type: 'hw.step_result';
+  joint: string;
+  recording: RecordingJson;
+  metrics: StepMetricsJson;
+  tracking: TrackingErrorJson;
+  /** `target` (the commanded ramp), `pos`, and `err` when streamed. */
+  series: SeriesJson[];
+}
+
+export interface AnalysisSeries extends WsReplyBase {
+  type: 'analysis.series';
+  recording: string;
+  joint: string;
+  field: SeriesName;
+  kind: FilterKind;
+  /** The filtered signal; for `kalman` also its velocity estimate. */
+  series: SeriesJson[];
+}
+
+export interface AnalysisModel extends WsReplyBase {
+  type: 'analysis.model';
+  recording: string;
+  joint: string;
+  model: ModelKind;
+  params: Record<string, number>;
+  units: Record<string, string>;
+  r2: number;
+  /** The data and the model's response, for an overlay. */
+  series: SeriesJson[];
 }
 
 export type ServerMessage =
@@ -626,7 +883,12 @@ export type ServerMessage =
   | HwStopped
   | HwStatus
   | HwFault
-  | HwTelemetry;
+  | HwTelemetry
+  | HwGainsApplied
+  | HwRecording
+  | HwStepResult
+  | AnalysisSeries
+  | AnalysisModel;
 
 /** The reply each request type expects (others are answered by `state`). */
 export interface ReplyMap {
@@ -646,6 +908,13 @@ export interface ReplyMap {
   'hw.speed': HwMotion;
   'hw.jog': StateMessage;
   'hw.set_zero': HwZeroed;
+  'hw.telemetry_rate': HwDevice;
+  'hw.gains': HwGainsApplied;
+  'hw.record.start': HwRecording;
+  'hw.record.stop': HwRecording;
+  'hw.step': HwStepResult;
+  'analysis.filter': AnalysisSeries;
+  'analysis.sysid': AnalysisModel;
 }
 export type RequestType = keyof ReplyMap;
 
@@ -670,6 +939,13 @@ const CLIENT_TYPES: Record<ClientMessage['type'], true> = {
   'hw.jog': true,
   'hw.speed': true,
   'hw.set_zero': true,
+  'hw.telemetry_rate': true,
+  'hw.gains': true,
+  'hw.record.start': true,
+  'hw.record.stop': true,
+  'hw.step': true,
+  'analysis.filter': true,
+  'analysis.sysid': true,
 };
 const SERVER_TYPES: Record<ServerMessage['type'], true> = {
   'session.welcome': true,
@@ -688,6 +964,11 @@ const SERVER_TYPES: Record<ServerMessage['type'], true> = {
   'hw.status': true,
   'hw.fault': true,
   'hw.telemetry': true,
+  'hw.gains': true,
+  'hw.recording': true,
+  'hw.step_result': true,
+  'analysis.series': true,
+  'analysis.model': true,
 };
 export const CLIENT_MESSAGE_TYPES = Object.keys(CLIENT_TYPES) as ClientMessage['type'][];
 export const SERVER_MESSAGE_TYPES = Object.keys(SERVER_TYPES) as ServerMessage['type'][];

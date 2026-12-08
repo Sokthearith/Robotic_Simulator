@@ -99,6 +99,11 @@ FACTORIES: dict[str, Callable[[random.Random, int], Message]] = {
     ),
     "CLEAR_FAULT": lambda r, s: m.ClearFault(s=s, ch=_maybe(r, _ch(r))),
     "SET_ZERO": lambda r, s: m.SetZero(s=s, ch=_ch(r), pos=_f(r)),
+    "SET_GAINS": lambda r, s: m.SetGains(
+        s=s,
+        ch=_ch(r),
+        gains={k: abs(_f(r)) for k in r.sample(["kp", "ki", "kd", "i_max"], r.randint(1, 4))},
+    ),
     "HELLO_ACK": lambda r, s: m.HelloAck(
         s=s,
         re=_seq(r),
@@ -121,8 +126,11 @@ FACTORIES: dict[str, Callable[[random.Random, int], Message]] = {
                 control=["position", "velocity"],
                 telemetry=_fields(r),
                 max_rate_hz=1000,
+                # a one-channel reply only: with gains, two channels can pass one line
+                gains=_maybe(r, ["kp", "ki", "kd", "i_max"]) if n == 1 else None,
             )
-            for c in range(r.randint(0, 2))  # more need several lines: ADR-0009
+            for n in [r.randint(0, 2)]
+            for c in range(n)  # more need several lines: ADR-0009
         ],
         watchdog_ms=250,
         max_telemetry_hz=500,
@@ -559,3 +567,54 @@ def test_the_capabilities_example_validates() -> None:
     message = m.device_message_adapter.validate_python(json.loads(block.group(1)))
     assert isinstance(message, m.Capabilities)
     assert payload_of(message).startswith(b'{"v":0,"s":2,"re":2,"t":"CAPABILITIES"')
+
+
+# --------------------------------------------------------------------------
+# Phase 5 additions (P5-T1): SET_GAINS, CAPABILITIES gains, DRIVER
+# --------------------------------------------------------------------------
+
+
+def test_set_gains_round_trips_with_a_real_crc() -> None:
+    msg = m.SetGains(s=7, ch=0, gains={"kp": 2.5, "i_max": 0.4})
+    payload = b'{"v":0,"s":7,"t":"SET_GAINS","ch":0,"gains":{"kp":2.5,"i_max":0.4}}'
+    line = payload + b"*%04X\n" % crc16_reference(payload)
+    assert encode(msg) == line
+    assert Json0Decoder("host").feed(line) == [Received(msg)]
+
+
+@pytest.mark.parametrize(
+    "gains",
+    [{}, {"kp": -1.0}, {"kp": float("nan")}, {"kp": float("inf")}, {"kp": "1"}],
+    ids=["empty", "negative", "nan", "inf", "string"],
+)
+def test_set_gains_refuses_bad_values(gains: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        m.SetGains(s=1, ch=0, gains=gains)  # type: ignore[arg-type]
+
+
+def test_set_gains_is_retried_like_the_other_set_messages() -> None:
+    assert "SET_GAINS" in m.IDEMPOTENT_TYPES
+    assert "SET_GAINS" in HOST_TYPES
+
+
+def test_capabilities_gains_are_optional_and_left_out_when_absent() -> None:
+    plain = m.ChannelCapabilities(
+        ch=0,
+        motor=["dc"],
+        encoder=["quadrature"],
+        control=["position"],
+        telemetry=["pos"],
+        max_rate_hz=500,
+    )
+    assert plain.gains is None
+    tuned = plain.model_copy(update={"gains": ["kp", "ki", "kd", "i_max"]})
+    caps = m.Capabilities(s=3, re=2, channels=[plain, tuned], watchdog_ms=250, max_telemetry_hz=500)
+    line = encode(caps)
+    assert line.count(b'"gains"') == 1  # absent from the channel without gains
+    assert Json0Decoder("device").feed(line) == [Received(caps)]
+
+
+def test_driver_is_a_fault_code() -> None:
+    assert "DRIVER" in m.FAULT_CODES
+    fault = m.Fault(s=4, ch=0, code="DRIVER", msg="the motor driver stopped answering")
+    assert Json0Decoder("device").feed(encode(fault)) == [Received(fault)]

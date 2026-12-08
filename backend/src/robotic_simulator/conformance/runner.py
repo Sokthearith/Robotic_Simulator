@@ -203,7 +203,9 @@ def _explain(exc: BaseException, default: str = "") -> str:
 
 def _summary(info: DeviceInfo) -> DeviceSummary:
     hello = info.hello
-    caps = info.capabilities.model_dump(mode="json", exclude={"v", "s", "re", "t", "more"})
+    caps = info.capabilities.model_dump(
+        mode="json", exclude={"v", "s", "re", "t", "more"}, exclude_none=True
+    )
     return DeviceSummary(
         device=hello.device,
         board=hello.board,

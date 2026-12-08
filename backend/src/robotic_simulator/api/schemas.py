@@ -39,7 +39,8 @@ ErrorCode = Literal[
     "HW_TIMEOUT",
     "HW_NOT_READY",
     "NOT_SUPPORTED",  # the device can't do it (its CAPABILITIES); nothing was sent
-    "NOT_AVAILABLE",  # kept for compatibility: nothing answers it since Phase 4 (tcp works)
+    "NOT_AVAILABLE",  # not available yet (a request whose handler hasn't landed)
+    "CONFIRM_NEEDED",  # hw.gains: a gain over 10x its current value; resend with confirm
     "INTERNAL_ERROR",
 ]
 
@@ -238,6 +239,81 @@ class HwSetZero(_Request):
     value: float = 0.0
 
 
+# ---- Client -> server: control and analysis (Phase 5, section 5) -----------
+
+GainValue = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+SeriesName = Literal["pos", "vel", "cur", "err", "out", "target"]
+"""A telemetry field, or ``target`` (``pos + err``, the device's setpoint)."""
+
+
+class HwTelemetryRate(_Request):
+    """Set a device's telemetry rate (≤ its ``max_telemetry_hz``, else ``NOT_SUPPORTED``);
+    answered by ``hw.device`` with ``telemetry_hz``. The browser still gets at
+    most 100 ``hw.telemetry`` per second per device."""
+
+    type: Literal["hw.telemetry_rate"] = "hw.telemetry_rate"
+    device: DeviceId
+    hz: Annotated[int, Field(ge=1)]
+
+
+class HwGains(_Request):
+    """Change a mapped joint's controller gains, motors on or off (ADR-0011).
+
+    Names from its channel's ``gains`` capability. A value more than 10x the
+    current one (or non-zero where ``kp`` / ``pos_gain`` was 0) is refused with
+    ``CONFIRM_NEEDED`` unless ``confirm`` is true."""
+
+    type: Literal["hw.gains"] = "hw.gains"
+    joint: str
+    gains: Annotated[dict[str, GainValue], Field(min_length=1)]
+    confirm: bool = False
+
+
+class HwRecordStart(_Request):
+    """Start recording every mapped joint's telemetry (ADR-0012)."""
+
+    type: Literal["hw.record.start"] = "hw.record.start"
+    seconds: Annotated[float, Field(gt=0, le=60)] | None = None
+    """Stop by itself after this long; at most (and by default) 60 s."""
+
+
+class HwRecordStop(_Request):
+    type: Literal["hw.record.stop"] = "hw.record.stop"
+
+
+class HwStep(_Request):
+    """A step test (ADR-0013): ``hw.jog`` by ``delta`` (same checks), recorded
+    until the joint settles or 3 s, then measured."""
+
+    type: Literal["hw.step"] = "hw.step"
+    joint: str
+    delta: float
+
+
+class AnalysisFilter(_Request):
+    """Filter one signal of a recording.
+
+    ``kind: "low_pass"``, params ``{cutoff_hz, zero_phase?}``; ``kind: "kalman"``,
+    params ``{q, r?}`` (without ``r``, from the encoder resolution)."""
+
+    type: Literal["analysis.filter"] = "analysis.filter"
+    recording: str
+    joint: str
+    field: SeriesName
+    kind: Literal["low_pass", "kalman"]
+    params: dict[str, float | bool] = {}
+
+
+class AnalysisSysid(_Request):
+    """Fit a plant model to a recording (ADR-0012): ``fopdt`` on velocity,
+    ``dc_motor`` on position."""
+
+    type: Literal["analysis.sysid"] = "analysis.sysid"
+    recording: str
+    joint: str
+    model: Literal["fopdt", "dc_motor"]
+
+
 ClientMessage = Annotated[
     SessionHello
     | SessionLoadRobot
@@ -256,7 +332,14 @@ ClientMessage = Annotated[
     | HwClearFault
     | HwJog
     | HwSpeed
-    | HwSetZero,
+    | HwSetZero
+    | HwTelemetryRate
+    | HwGains
+    | HwRecordStart
+    | HwRecordStop
+    | HwStep
+    | AnalysisFilter
+    | AnalysisSysid,
     Field(discriminator="type"),
 ]
 
@@ -387,6 +470,8 @@ class ChannelCapabilitiesJson(_Strict):
     control: list[str]
     telemetry: list[str]
     max_rate_hz: int
+    gains: list[str] | None = None
+    """The names ``hw.gains`` takes for this channel; absent: not tunable live."""
 
 
 class CapabilitiesJson(_Strict):
@@ -420,6 +505,8 @@ class HwDevice(_Reply):
     """Latched until ``hw.clear_fault``."""
     telemetry: list[str]
     """The fields in each ``hw.telemetry`` channel; empty when telemetry is off."""
+    telemetry_hz: int | None = None
+    """The device's telemetry rate (Phase 5; the reply to ``hw.telemetry_rate``)."""
     reason: str | None = None
     """Why it disconnected."""
 
@@ -498,7 +585,115 @@ class TelemetryChannel(_Strict):
     """Controller output."""
 
 
+# ---- Server -> client: control and analysis (Phase 5) ----------------------
+
+
+class SeriesJson(_Strict):
+    """One signal over time, decimated to at most 2,000 points."""
+
+    name: str
+    unit: str
+    t: list[float]
+    """Seconds, recording time."""
+    y: list[float]
+
+
+class StepMetricsJson(_Strict):
+    """``analysis.StepMetrics``; times in s from the step's start, values SI.
+    ``None``: didn't happen (never reached 90 %, never settled…)."""
+
+    initial: float
+    target: float
+    overshoot: float
+    """% of the step size."""
+    steady_state_error: float
+    band: float
+    rise_time: float | None = None
+    peak_time: float | None = None
+    settling_time: float | None = None
+
+
+class TrackingErrorJson(_Strict):
+    rms: float
+    max_abs: float
+    mean_abs: float
+    samples: int
+
+
+class RecordingJson(_Strict):
+    id: str
+    joints: list[str]
+    fields: list[str]
+    seconds: float
+    """Length so far (s)."""
+    frames: int
+    recording: bool
+    """True while it is still recording."""
+    csv: str
+    """Where to download it: ``/api/recordings/{id}.csv``."""
+
+
+class HwGainsApplied(_Reply):
+    """The reply to ``hw.gains``: the joint's channel now uses these gains."""
+
+    type: Literal["hw.gains"] = "hw.gains"
+    joint: str
+    device: str
+    channel: int
+    gains: dict[str, float]
+    """Every gain of the channel whose value the backend knows (it sent it), after the change."""
+
+
+class HwRecording(_Reply):
+    """The reply to ``hw.record.start`` and ``hw.record.stop``; also sent when a
+    recording stops by itself."""
+
+    type: Literal["hw.recording"] = "hw.recording"
+    recording: RecordingJson
+
+
+class HwStepResult(_Reply):
+    """The reply to ``hw.step``."""
+
+    type: Literal["hw.step_result"] = "hw.step_result"
+    joint: str
+    recording: RecordingJson
+    metrics: StepMetricsJson
+    tracking: TrackingErrorJson
+    series: list[SeriesJson]
+    """``target`` (the commanded ramp, ADR-0013), ``pos``, and ``err`` when streamed."""
+
+
+class AnalysisSeries(_Reply):
+    """The reply to ``analysis.filter``."""
+
+    type: Literal["analysis.series"] = "analysis.series"
+    recording: str
+    joint: str
+    field: SeriesName
+    kind: Literal["low_pass", "kalman"]
+    series: list[SeriesJson]
+    """The filtered signal; for ``kalman`` also its velocity estimate."""
+
+
+class AnalysisModel(_Reply):
+    """The reply to ``analysis.sysid``."""
+
+    type: Literal["analysis.model"] = "analysis.model"
+    recording: str
+    joint: str
+    model: Literal["fopdt", "dc_motor"]
+    params: dict[str, float]
+    units: dict[str, str]
+    r2: float
+    series: list[SeriesJson]
+    """The data and the model's response, for an overlay."""
+
+
 class HwTelemetry(_Reply):
+    """One telemetry frame. At most 100 per second per device reach the browser
+    (the newest frame wins); recordings keep every frame (ADR-0012)."""
+
     type: Literal["hw.telemetry"] = "hw.telemetry"
     device: str
     t: float
@@ -523,7 +718,12 @@ ServerMessage = Annotated[
     | HwStopped
     | HwStatus
     | HwFault
-    | HwTelemetry,
+    | HwTelemetry
+    | HwGainsApplied
+    | HwRecording
+    | HwStepResult
+    | AnalysisSeries
+    | AnalysisModel,
     Field(discriminator="type"),
 ]
 

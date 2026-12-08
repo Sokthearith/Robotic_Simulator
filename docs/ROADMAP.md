@@ -80,10 +80,11 @@ hardware work starts.
 
 Phases 5 and 6 run **in parallel** (owner, 2026-12-08); their plans share no file.
 
-## Phase 5: Control and analysis · 📋 planned ([detailed plan](PLAN-phase-5.md))
+## Phase 5: Control and analysis · 🟡 in progress ([detailed plan](PLAN-phase-5.md))
 
 | Item | Status |
 |---|---|
+| Contracts: the control and analysis WebSocket messages, `SET_GAINS` and the `DRIVER` fault in protocol v0, stubs for both phases | ✅ P5-T1 (the requests answer `NOT_AVAILABLE` until P5-T6) |
 | Telemetry graphs (uPlot), PID panel with live gains ([ADR-0011](adr/0011-live-gain-tuning.md)) | 📋 |
 | Step response (overshoot, settling time), tracking error ([ADR-0013](adr/0013-step-test-through-the-motion-path.md)) | 📋 |
 | Filters (low-pass, Kalman), recordings and CSV export, system identification ([ADR-0012](adr/0012-telemetry-recording-and-analysis.md)) | 📋 |

@@ -9,6 +9,7 @@ import {
   Gauge,
   Moon,
   OctagonX,
+  PencilRuler,
   Plug,
   Power,
   RotateCw,
@@ -27,7 +28,9 @@ import type { RobotSummary } from './api/messages';
 import { fetchRobotList, movingJoints } from './robots/description';
 import { runSelfTest } from './selftest/selftest';
 import { ConnectWizard, ConnectWizardView } from './ui/connectWizard';
+import { mount as mountGraphs } from './ui/graphs';
 import { HardwareShellView } from './ui/hardwareShell';
+import { mount as mountTuning } from './ui/tuning';
 
 createIcons({
   icons: {
@@ -38,6 +41,7 @@ createIcons({
     Gauge,
     Moon,
     OctagonX,
+    PencilRuler,
     Plug,
     Power,
     RotateCw,
@@ -127,6 +131,9 @@ async function boot(): Promise<void> {
   };
   new ConnectWizardView(wizard);
   new HardwareShellView(hardware, wizard);
+  // Phase 5: the telemetry dock (P5-T7) and the tuning panel (P5-T8); empty until those land.
+  mountGraphs(document.getElementById('telemetry-dock')!, { ws, hardware });
+  mountTuning(document.getElementById('tuning-panel')!, { ws, hardware });
   app.start();
   if (SELFTEST) {
     void runSelfTest(app);

@@ -103,7 +103,7 @@ class DeviceConformance:
         assert {k: getattr(hello, k) for k in identity} == identity
         assert hello.fw and hello.uid
         assert (caps.watchdog_ms, caps.max_telemetry_hz, caps.features) == (250, 500, ["set_zero"])
-        assert [c.model_dump() for c in caps.channels] == [
+        assert [c.model_dump(exclude_none=True) for c in caps.channels] == [
             {
                 "ch": ch,
                 "motor": ["stepper_closed_loop"],

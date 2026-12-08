@@ -25,6 +25,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from robotic_simulator import __version__
+from robotic_simulator.api import editor, recordings
 from robotic_simulator.api.ws import create_ws_router
 from robotic_simulator.hardware.manager import DeviceManager
 from robotic_simulator.model import RobotCatalog, RobotDescriptionError
@@ -64,6 +65,7 @@ def create_app(
     app = FastAPI(title="Robotic Simulator", version=__version__, lifespan=lifespan)
     app.state.hardware = devices
     catalog = RobotCatalog(robots_dir)
+    app.state.catalog = catalog  # for the routers (Phase 6: api/editor/*)
 
     async def read_json(request: Request) -> dict[str, Any]:
         body = await request.body()
@@ -79,8 +81,11 @@ def create_app(
     def list_robots() -> JSONResponse:
         out = []
         for entry in catalog.entries():
+            # ADR-0019: shipped with the app, or made in the editor (Phase 6
+            # gives the catalog's entries a source; until then all are built in).
+            source = getattr(entry, "source", "builtin")
             if entry.model is not None:
-                out.append({**entry.model.summary(), "problems": []})
+                out.append({**entry.model.summary(), "problems": [], "source": source})
             else:
                 assert entry.error is not None
                 out.append(
@@ -90,6 +95,7 @@ def create_app(
                         "description": None,
                         "joints": None,
                         "problems": [str(p) for p in entry.error.problems],
+                        "source": source,
                     }
                 )
         return JSONResponse(out)
@@ -127,8 +133,10 @@ def create_app(
             print(f" [✓] Self-test report written to {report_path}", flush=True)
             return JSONResponse({"ok": True})
 
-    # Before the static mount at "/", which would otherwise claim /ws.
+    # Before the static mount at "/", which would otherwise claim /ws and /api/*.
     app.include_router(create_ws_router(catalog, manager=devices))
+    app.include_router(recordings.router)  # GET /api/recordings/{id}.csv (P5-T5)
+    app.include_router(editor.router)  # /api/editor/* (Phase 6)
 
     if web_dir is not None and (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
