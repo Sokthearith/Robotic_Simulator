@@ -1,0 +1,251 @@
+{
+  "$defs": {
+    "CheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The check's id, e.g. 'watchdog.silence'",
+          "title": "Id",
+          "type": "string"
+        },
+        "level": {
+          "enum": [
+            "protocol",
+            "motion"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "title": {
+          "description": "What the device must do, in plain words",
+          "title": "Title",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "pass",
+            "fail",
+            "skip"
+          ],
+          "title": "Result",
+          "type": "string"
+        },
+        "seconds": {
+          "description": "How long the check took",
+          "minimum": 0,
+          "title": "Seconds",
+          "type": "number"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why it failed or was skipped; null when it passed",
+          "title": "Message"
+        }
+      },
+      "required": [
+        "id",
+        "level",
+        "title",
+        "result",
+        "seconds"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "DeviceSummary": {
+      "additionalProperties": false,
+      "description": "What the device said in HELLO_ACK and CAPABILITIES (DEVICE_PROTOCOL.md \u00a73).",
+      "properties": {
+        "device": {
+          "title": "Device",
+          "type": "string"
+        },
+        "board": {
+          "title": "Board",
+          "type": "string"
+        },
+        "fw": {
+          "title": "Fw",
+          "type": "string"
+        },
+        "uid": {
+          "title": "Uid",
+          "type": "string"
+        },
+        "protocol": {
+          "title": "Protocol",
+          "type": "integer"
+        },
+        "channels": {
+          "minimum": 0,
+          "title": "Channels",
+          "type": "integer"
+        },
+        "encodings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Encodings",
+          "type": "array"
+        },
+        "capabilities": {
+          "additionalProperties": true,
+          "description": "The merged CAPABILITIES: channels, watchdog_ms, max_telemetry_hz, features",
+          "title": "Capabilities",
+          "type": "object"
+        }
+      },
+      "required": [
+        "device",
+        "board",
+        "fw",
+        "uid",
+        "protocol",
+        "channels",
+        "encodings",
+        "capabilities"
+      ],
+      "title": "DeviceSummary",
+      "type": "object"
+    },
+    "Summary": {
+      "additionalProperties": false,
+      "properties": {
+        "passed": {
+          "minimum": 0,
+          "title": "Passed",
+          "type": "integer"
+        },
+        "failed": {
+          "minimum": 0,
+          "title": "Failed",
+          "type": "integer"
+        },
+        "skipped": {
+          "minimum": 0,
+          "title": "Skipped",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "passed",
+        "failed",
+        "skipped"
+      ],
+      "title": "Summary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "robosim-conformance-report",
+      "default": "robosim-conformance-report",
+      "title": "Format",
+      "type": "string"
+    },
+    "version": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "Version",
+      "type": "string"
+    },
+    "tool": {
+      "description": "robotic-simulator and its version",
+      "title": "Tool",
+      "type": "string"
+    },
+    "started": {
+      "description": "When the run started, ISO 8601 with the UTC offset",
+      "title": "Started",
+      "type": "string"
+    },
+    "seconds": {
+      "minimum": 0,
+      "title": "Seconds",
+      "type": "number"
+    },
+    "target": {
+      "additionalProperties": true,
+      "description": "How the device was reached: {kind: serial|tcp|spawn|fake, \u2026}",
+      "title": "Target",
+      "type": "object"
+    },
+    "level": {
+      "enum": [
+        "protocol",
+        "motion"
+      ],
+      "title": "Level",
+      "type": "string"
+    },
+    "allow_motion": {
+      "title": "Allow Motion",
+      "type": "boolean"
+    },
+    "device": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DeviceSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "null when the device couldn't be reached or didn't answer HELLO"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Why the run couldn't start (no device), else null",
+      "title": "Error"
+    },
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/CheckResult"
+      },
+      "title": "Checks",
+      "type": "array"
+    },
+    "summary": {
+      "$ref": "#/$defs/Summary"
+    },
+    "ok": {
+      "description": "True only if the device answered and no check failed",
+      "title": "Ok",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "tool",
+    "started",
+    "seconds",
+    "target",
+    "level",
+    "allow_motion",
+    "device",
+    "checks",
+    "summary",
+    "ok"
+  ],
+  "title": "Conformance report 0.1",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sokthearith/Robotic_Simulator/docs/schema/conformance-report-0.1.json",
+  "description": "What `robotic-simulator conformance --json` writes. See docs/CONFORMANCE.md."
+}

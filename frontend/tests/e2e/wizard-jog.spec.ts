@@ -9,7 +9,8 @@
  * dialog, check the elbow, then *Enable motors*: the wizard closes with the
  * motors on. Axe on step ④, and no page errors.
  *
- * The pseudo-terminal run starts `python -m robotic_simulator.hardware.devices.fake --pty`.
+ * The pseudo-terminal run starts `python -m robotic_simulator.hardware.devices.fake --pty` (or
+ * `$ROBOSIM_DEVICE_CMD --pty`, e.g. the firmware's native_device).
  * Set ROBOTIC_SIMULATOR_PYTHON if the Python with the backend installed isn't next
  * to ROBOTIC_SIMULATOR_CMD. Pseudo-terminals need Linux or macOS.
  */
@@ -28,6 +29,17 @@ function backendPython(): string {
   return cmd && cmd.includes('/') ? path.join(path.dirname(cmd), 'python') : 'python3';
 }
 
+/**
+ * The device program for the pseudo-terminal run: FakeDevice, or
+ * `ROBOSIM_DEVICE_CMD` (e.g. the firmware's `native_device`, P4-T10), any
+ * program with FakeDevice's command line and stdin hooks.
+ */
+function deviceCommand(): [string, ...string[]] {
+  const [program, ...args] = (process.env.ROBOSIM_DEVICE_CMD ?? '').trim().split(/\s+/);
+  if (program) return [program, ...args];
+  return [backendPython(), '-m', 'robotic_simulator.hardware.devices.fake'];
+}
+
 /** A FakeDevice on a pseudo-terminal (copied from hardware.spec.ts, without the stdin hooks). */
 class PtyFake {
   private constructor(
@@ -36,7 +48,8 @@ class PtyFake {
   ) {}
 
   static async start(): Promise<PtyFake> {
-    const proc = spawn(backendPython(), ['-m', 'robotic_simulator.hardware.devices.fake', '--pty'], {
+    const [program, ...args] = deviceCommand();
+    const proc = spawn(program, [...args, '--pty'], {
       stdio: 'pipe',
     });
     const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
