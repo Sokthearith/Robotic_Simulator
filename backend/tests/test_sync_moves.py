@@ -1,7 +1,7 @@
-"""Synchronized hardware moves (Phase 4, P4-H1): every joint arrives together.
+"""Synchronized hardware moves (Phase 4, P4-H1 and P4-H3): every joint arrives together.
 
-The path check (``collision/path.py``, SAFETY.md rule 7) checks the straight
-joint-space line from ``q_cmd`` to the target. With one speed cap per joint
+The path check (``collision/path.py``, SAFETY.md rule 7) first checked the
+straight joint-space line from ``q_cmd`` to the target. With one speed cap per joint
 (``speed`` × velocity limit), a joint with a short move finished early and the
 arm left that line by up to ~50°. Now ``synchronized_speeds`` lowers every
 joint's ``vel_max`` but the slowest one's so that all of them take the same
@@ -23,6 +23,28 @@ Before (one cap per joint), on a few typical moves: up to 30° (two_link_arm)
 and 49° (articulated) at 25 %. The bend grows about with the square of the
 speed: under the path check's 2° step at the 25 % first-motion cap (rule 9),
 above it from 50 % on the articulated arm and at full speed on both.
+
+**So the check follows the predicted motion** (P4-H3): every joint on its own
+trapezoid (``collision.trajectory_samples``) with the synchronized speeds,
+sampled in time. FakeDevice's trajectory (``SimChannel.sp``) matches that
+model to a fraction of a degree, and the motor's first-order lag
+(``LAG_S`` = 20 ms) trails it by up to ~4° (two_link_arm) and ~6°
+(articulated) at full speed, but it trails *along* the predicted path: the
+motor is never more than about 0.1° off it. All joints lag the same way, so
+the lag is a delay, not a change of path. That is 5 % of the 2° sampling
+step, so the check leaves the lag out rather than add a margin. Largest
+values over 20 random moves within the limits per robot and speed (P4-H3's
+``lag.py``; the tests below check the moves of ``MOVES`` at full speed):
+
+============== ===== ============== ============== =================
+robot          speed  trajectory vs   motor off the   motor behind the
+                      model (time)    predicted path  trajectory (time)
+============== ===== ============== ============== =================
+two_link_arm    25 %   0.03°          0.04°           1.0°
+two_link_arm   100 %   0.11°          0.05°           4.2°
+articulated     25 %   0.04°          0.07°           1.6°
+articulated    100 %   0.15°          0.10°           5.7°
+============== ===== ============== ============== =================
 """
 
 from __future__ import annotations
@@ -32,12 +54,15 @@ import random
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from test_ws_hardware import ask, send, until
 from test_ws_motion import ELBOW, SHOULDER, enable, sent, to_joint, two_link
 
 from robotic_simulator.api.app import create_app
+from robotic_simulator.collision import PRISMATIC_STEP, REVOLUTE_STEP, trajectory_samples
+from robotic_simulator.collision.path import path_steps
 from robotic_simulator.hardware.devices.fake import PHYSICS_STEP_S, SimChannel
 from robotic_simulator.hardware.manager import TELEMETRY_HZ, DeviceManager
 from robotic_simulator.hardware.protocol import messages as m
@@ -66,29 +91,85 @@ def deviation(
     return worst
 
 
-def simulate(
+def run(
     delta: Sequence[float], speeds: Sequence[float], accelerations: Sequence[float]
-) -> tuple[float, float]:
-    """FakeDevice's motion model from rest: (largest distance from the line, arrival spread s)."""
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """FakeDevice's motion model from rest, every physics step until the motor arrives.
+
+    Returns the trajectory (``sp``) and the motor (``pos``), (steps, J) each,
+    the first row after one step, and the arrival spread of the trajectories, s.
+    """
     channels = []
     for d, v, a in zip(delta, speeds, accelerations, strict=True):
         c = SimChannel(0, m.JointLimits(min=-100.0, max=100.0, vel=1e9, acc=a))
         c.enabled, c.mode, c.target, c.vel_cap = True, "position", d, v
         channels.append(c)
-    points: list[list[float]] = []
+    sp: list[list[float]] = []
+    pos: list[list[float]] = []
     arrived: list[int | None] = [None] * len(delta)
     for step in range(60_000):
         for i, c in enumerate(channels):
             c.step(PHYSICS_STEP_S, math.inf)
             if arrived[i] is None and c.sp == c.target:
                 arrived[i] = step
-        points.append([c.pos for c in channels])
+        sp.append([c.sp for c in channels])
+        pos.append([c.pos for c in channels])
         if all(abs(c.pos - d) < 1e-7 for c, d in zip(channels, delta, strict=True)):
             break
     steps = [a for a, d in zip(arrived, delta, strict=True) if d != 0.0]
     assert None not in steps, "a joint never arrived"
     spread = (max(steps) - min(steps)) * PHYSICS_STEP_S  # type: ignore[type-var,operator]
-    return deviation(points, [0.0] * len(delta), delta), spread
+    return np.array(sp), np.array(pos), spread
+
+
+def simulate(
+    delta: Sequence[float], speeds: Sequence[float], accelerations: Sequence[float]
+) -> tuple[float, float]:
+    """FakeDevice's motion model from rest: (largest distance from the line, arrival spread s)."""
+    _, pos, spread = run(delta, speeds, accelerations)
+    return deviation(pos.tolist(), [0.0] * len(delta), delta), spread
+
+
+def trapezoid(distance: float, speed: float, acceleration: float | None, t: float) -> float:
+    """Distance travelled after ``t`` s by a rest-to-rest trapezoid (or triangle).
+
+    Written out on its own, to check ``trajectory_samples`` against.
+    """
+    d = abs(distance)
+    if d == 0.0:
+        return 0.0
+    if acceleration is None:
+        return min(d, speed * t)
+    peak = min(speed, math.sqrt(acceleration * d))  # a short move never reaches speed
+    ramp = peak / acceleration
+    end = d / peak + ramp
+    if t <= 0.0:
+        return 0.0
+    if t >= end:
+        return d
+    if t < ramp:
+        return acceleration * t * t / 2.0
+    if t > end - ramp:
+        return d - acceleration * (end - t) ** 2 / 2.0
+    return peak * ramp / 2.0 + peak * (t - ramp)
+
+
+def model_at(
+    delta: Sequence[float],
+    speeds: Sequence[float],
+    accelerations: Sequence[float | None],
+    times: Sequence[float],
+) -> np.ndarray:
+    """``trapezoid`` for every joint at every time, from 0: (times, J)."""
+    return np.array(
+        [
+            [
+                math.copysign(trapezoid(d, v, a, t), d)
+                for d, v, a in zip(delta, speeds, accelerations, strict=True)
+            ]
+            for t in times
+        ]
+    )
 
 
 def limits(robot: str) -> tuple[list[float], list[float]]:
@@ -169,6 +250,10 @@ MOVES = {
 }
 BOUND_25 = {"two_link_arm": DEG(0.4), "articulated": DEG(1.6)}
 """The largest bend at the 25 % first-motion cap over the random sweep (module docstring)."""
+MODEL_BOUND = {"two_link_arm": 0.15, "articulated": 0.2}
+"""Degrees: FakeDevice's trajectory against the trapezoid model, at any time (full speed)."""
+LAG_BOUND = 0.15
+"""Degrees: the motor off the predicted path (full speed; ~0.1° over the random sweep)."""
 
 
 @pytest.mark.parametrize("robot", sorted(MOVES))
@@ -189,7 +274,7 @@ def test_at_the_first_motion_speed_the_arm_stays_within_the_sampling_step(robot:
 
 
 def test_at_full_speed_the_bend_can_exceed_the_sampling_step() -> None:
-    """Documents the limit: at 100 % the accelerations bend the path by more than 2°."""
+    """Why the check follows the predicted motion: at 100 % the bend is more than 2°."""
     velocities, accelerations = limits("articulated")
     delta = [DEG(x) for x in MOVES["articulated"][0]]
     bend, spread = simulate(
@@ -197,6 +282,113 @@ def test_at_full_speed_the_bend_can_exceed_the_sampling_step() -> None:
     )
     assert DEG(2.0) < bend < DEG(16.0)
     assert spread <= 1.0 / TELEMETRY_HZ
+
+
+# ---------------------------------------------------------------------------
+# The predicted motion (P4-H3): what the path check samples
+# ---------------------------------------------------------------------------
+def random_moves(robot: str, count: int, seed: int) -> list[tuple[list[float], list[float]]]:
+    """Moves between random poses inside the limits; some joints stay put."""
+    rng = random.Random(seed)
+    joints = CATALOG.load(robot).moving_joints
+    moves = []
+    for _ in range(count):
+        a = [rng.uniform(j.limits.lower, j.limits.upper) for j in joints]  # type: ignore[arg-type]
+        b = [
+            x if rng.random() < 0.2 else rng.uniform(j.limits.lower, j.limits.upper)  # type: ignore[arg-type]
+            for j, x in zip(joints, a, strict=True)
+        ]
+        moves.append((a, b))
+    return moves
+
+
+@pytest.mark.parametrize("robot", ["two_link_arm", "articulated", "scara"])
+@pytest.mark.parametrize("speed", [0.25, 1.0])
+def test_the_predicted_samples_follow_the_synchronized_trapezoids(robot: str, speed: float) -> None:
+    model = CATALOG.load(robot)
+    joints = model.moving_joints
+    velocities = [velocity_limit(j) for j in joints]
+    accelerations = [j.limits.acceleration for j in joints]
+    caps = [speed * v for v in velocities]
+    steps = np.array([PRISMATIC_STEP if j.type == "prismatic" else REVOLUTE_STEP for j in joints])
+    for a, b in random_moves(robot, 25, seed=len(robot)):
+        delta = [y - x for x, y in zip(a, b, strict=True)]
+        speeds = synchronized_speeds(delta, caps, accelerations)
+        way = trajectory_samples(model, a, b, speeds, accelerations)
+        # The move time is the slowest joint's at its cap, as synchronized_speeds plans it.
+        slowest = max(
+            move_time(d, c, acc)
+            for d, c, acc in zip(delta, caps, accelerations, strict=True)
+            if d != 0.0
+        )
+        assert way.duration == pytest.approx(slowest, rel=1e-12)
+        # Time from 0 to 1, forward; the ends exactly.
+        assert way.at[0] == 0.0 and way.at[-1] == 1.0 and np.all(np.diff(way.at) > 0)
+        assert way.q[0].tolist() == a and way.q[-1].tolist() == b
+        # Every sample is where each joint's trapezoid is at that time.
+        expected = np.asarray(a) + model_at(delta, speeds, accelerations, way.at * way.duration)
+        assert np.abs(way.q - expected).max() < 1e-9
+        # No joint moves more than 2° (2 mm) between two samples, and the
+        # samples aren't much denser than the straight line's.
+        assert np.all(np.abs(np.diff(way.q, axis=0)) <= steps + 1e-12)
+        assert path_steps(model, a, b) <= len(way.q) - 1 <= 1.5 * path_steps(model, a, b) + 2
+
+
+def test_no_move_and_bad_arguments() -> None:
+    model = CATALOG.load("two_link_arm")
+    acc = [j.limits.acceleration for j in model.moving_joints]
+    way = trajectory_samples(model, [0.1, 0.2], [0.1, 0.2], [1.0, 1.0], acc)
+    assert way.at.tolist() == [0.0] and way.q.tolist() == [[0.1, 0.2]] and way.duration == 0.0
+    # Without acceleration the motion is the straight line, at constant speed.
+    line = trajectory_samples(model, [0.0, 0.0], [0.9, -0.3], [0.3, 0.1], [None, None])
+    assert line.duration == pytest.approx(3.0)
+    assert np.allclose(line.q, line.at[:, None] * np.array([0.9, -0.3]))
+    with pytest.raises(ValueError, match="2 moving joints"):
+        trajectory_samples(model, [0.0], [0.1], [1.0], [1.0])
+    with pytest.raises(ValueError, match="speeds"):
+        trajectory_samples(model, [0.0, 0.0], [0.1, 0.1], [1.0], acc)
+    with pytest.raises(ValueError, match="must be > 0"):
+        trajectory_samples(model, [0.0, 0.0], [0.1, 0.1], [0.0, 1.0], acc)
+    with pytest.raises(ValueError, match="must be > 0"):
+        trajectory_samples(model, [0.0, 0.0], [0.1, 0.1], [1.0, 1.0], [-1.0, 1.0])
+    with pytest.raises(ValueError, match="finite"):
+        trajectory_samples(model, [0.0, math.inf], [0.1, 0.1], [1.0, 1.0], acc)
+
+
+def off_path(points: np.ndarray, times: np.ndarray, curve: np.ndarray, dt: float) -> float:
+    """The largest distance of ``points`` (at ``times``) from the densely sampled ``curve``.
+
+    ``curve[k]`` is the model at ``k * dt``. A point lagging the model is near
+    where the model was a little earlier: the search looks 0.2 s back and
+    0.02 s ahead.
+    """
+    worst = 0.0
+    for p, t in zip(points, times, strict=True):
+        lo = max(0, int((t - 0.2) / dt))
+        hi = min(len(curve), int((t + 0.02) / dt) + 1)
+        worst = max(worst, float(np.min(np.linalg.norm(curve[lo:hi] - p, axis=1))))
+    return worst
+
+
+@pytest.mark.parametrize("robot", sorted(MOVES))
+def test_fake_device_follows_the_predicted_path_and_its_lag_is_only_a_delay(robot: str) -> None:
+    """Why the check leaves out the motor's lag (module docstring), at full speed."""
+    velocities, accelerations = limits(robot)
+    for move in MOVES[robot]:
+        delta = [DEG(x) for x in move]
+        speeds = synchronized_speeds(delta, velocities, accelerations)
+        sp, pos, _ = run(delta, speeds, accelerations)
+        times = PHYSICS_STEP_S * np.arange(1, len(sp) + 1)
+        # The device's trajectory is the model, to a fraction of a degree at every time.
+        model = model_at(delta, speeds, accelerations, times)
+        assert np.linalg.norm(sp - model, axis=1).max() < DEG(MODEL_BOUND[robot]), move
+        # The motor trails it in time (degrees), but stays on the predicted path.
+        dt = 0.0002
+        curve = model_at(delta, speeds, accelerations, np.arange(0.0, times[-1] + dt, dt))
+        lag = np.linalg.norm(pos - sp, axis=1).max()
+        assert off_path(pos[::5], times[::5], curve, dt) < DEG(LAG_BOUND), move
+        if max(abs(x) for x in move) >= 90:
+            assert lag > DEG(1.0), move  # a real delay, not a negligible one
 
 
 # ---------------------------------------------------------------------------
@@ -277,3 +469,12 @@ def test_a_two_joint_move_on_fake_device_follows_the_line(
     assert deviation(points, START, TARGET) <= bound
     arrivals = [next(i for i, (_, done) in enumerate(record) if done[ch]) for ch in (0, 1)]
     assert abs(arrivals[0] - arrivals[1]) * PHYSICS_STEP_S <= 1.0 / TELEMETRY_HZ
+    # It follows the path the session checked (P4-H3), at either speed: 0.04° off
+    # it here, though the line bound above is 2.65° at 100 %.
+    way = trajectory_samples(model, START, TARGET, qd, accelerations)
+    dt = 0.0002
+    curve = np.asarray(START) + model_at(
+        delta, qd, accelerations, np.arange(0.0, way.duration + dt, dt)
+    )
+    off = max(float(np.linalg.norm(curve - p, axis=1).min()) for p in np.asarray(points)[::5])
+    assert off < DEG(LAG_BOUND)
