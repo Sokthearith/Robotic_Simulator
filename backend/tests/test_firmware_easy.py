@@ -9,9 +9,7 @@ test hooks. Checks that need a device program or two channels are skipped,
 as on the owner's bench.
 
 PLAN-phase-5.md, Step 6 acceptance: the sketch "passes the conformance suite
-at both levels". That needs the ODrive channel driver (P5-T11): until
-``odrive/ODriveChannel.h`` is in the library the sketch can't start, so those
-tests are skipped, and one test checks that it says why instead.
+at both levels".
 
 The binary is ``$ROBOSIM_EASY_BIN``, else this module builds it with
 PlatformIO (``pio run -e native_easy -d firmware``); without PlatformIO the
@@ -26,7 +24,6 @@ import select
 import shutil
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -39,14 +36,8 @@ REPO = Path(__file__).resolve().parents[2]
 FIRMWARE = REPO / "firmware"
 DEFAULT_BINARY = FIRMWARE / ".pio" / "build" / "native_easy" / "program"
 CONFIGURED = os.environ.get("ROBOSIM_EASY_BIN")
-HAS_ODRIVE_CHANNEL = (FIRMWARE / "lib/RoboSimDevice/src/odrive/ODriveChannel.h").is_file()
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals")
-
-needs_odrive_channel = pytest.mark.skipif(
-    not HAS_ODRIVE_CHANNEL,
-    reason="TODO(P5-T12): the sketch's ODrive needs ODriveChannel (P5-T11), not merged yet",
-)
 
 
 def find_pio() -> str | None:
@@ -101,6 +92,9 @@ def serving(program: Path, link: str) -> Iterator[str]:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
 
 
 def conformance(*argv: str) -> tuple[int, str]:
@@ -113,7 +107,6 @@ def conformance(*argv: str) -> tuple[int, str]:
     return code, out.getvalue()
 
 
-@needs_odrive_channel
 @pytest.mark.parametrize("link", ["pty", "tcp"])
 @pytest.mark.parametrize("level", ["protocol", "motion"])
 def test_the_odrive_sketch_passes_both_levels(program: Path, level: str, link: str) -> None:
@@ -123,19 +116,3 @@ def test_the_odrive_sketch_passes_both_levels(program: Path, level: str, link: s
         code, out = conformance(*target, "--level", level, *motion)
     assert code == 0, out
     assert "robosim-easy" in out and "0 failed" in out
-
-
-@pytest.mark.skipif(HAS_ODRIVE_CHANNEL, reason="ODriveChannel is in: the sketch starts")
-def test_until_p5_t11_the_sketch_says_why_it_cannot_start(program: Path) -> None:
-    with serving(program, "pty") as port:
-        fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        try:
-            seen = b""
-            deadline = time.monotonic() + 5.0
-            while b"\n" not in seen and time.monotonic() < deadline:
-                if select.select([fd], [], [], 0.5)[0]:
-                    seen += os.read(fd, 4096)
-        finally:
-            os.close(fd)
-    assert seen.startswith(b"# robosim: not started: "), seen
-    assert b"ODriveChannel" in seen or b"ODrive channel driver" in seen, seen

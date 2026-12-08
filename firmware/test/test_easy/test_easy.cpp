@@ -335,10 +335,9 @@ void test_stepdir_sketch_allocates_nothing() {
 
 // ---- 01_ODriveCAN --------------------------------------------------------------------------
 
-#if ROBOSIM_EASY_ODRIVE
+/// One ODriveChannel (on a SimCanBus with a SimODrive, on the PC), and the
+/// sketch's node id is the one it drives: a profile with another is refused.
 void test_odrive_sketch_hello_lists_one_odrive_channel() {
-  // TODO(P5-T12): written against the ODriveChannel interface assumed in
-  // easy/ODriveBinding.cpp; check it once P5-T11 is merged.
   static Bench bench;
   bench.attach(sketch_odrive::robot);
   sketch_odrive::setup();
@@ -348,15 +347,27 @@ void test_odrive_sketch_hello_lists_one_odrive_channel() {
   bench.run(5, sketch_odrive::loop);
   const char* out = bench.serial.take();
   assertCrcs(out);
+  assertHas(out, "# robosim: channel 0 = joint_1 (odrive_can)");
   assertHas(out, "\"channels\":1");
   assertHas(out, "{\"ch\":0,\"motor\":[\"odrive_can\"],\"encoder\":[\"odrive\"]");
   assertHas(out, "\"gains\":[\"pos_gain\",\"vel_gain\",\"vel_integrator_gain\"]");
+
+  bench.serial.send("CONFIGURE_JOINT",
+                    configure("{\"type\":\"odrive_can\",\"node_id\":3}", "{\"type\":\"odrive\"}"));
+  bench.serial.send("CONFIGURE_JOINT",
+                    configure("{\"type\":\"odrive_can\",\"node_id\":2}", "{\"type\":\"odrive\"}"));
+  bench.run(5, sketch_odrive::loop);
+  out = bench.serial.take();
+  assertCrcs(out);
+  const char* nack = strstr(out, "\"t\":\"NACK\"");
+  TEST_ASSERT_NOT_NULL_MESSAGE(nack, out);
+  assertHas(nack, "\"code\":\"CONFIG\"");
+  TEST_ASSERT_NULL_MESSAGE(strstr(nack + 1, "\"t\":\"NACK\""), out);  // node 2 is accepted
+  assertHas(out, "\"t\":\"ACK\"");
 }
 
+/// The sketch drives its SimODrive to a target, with no heap after setup().
 void test_odrive_sketch_moves_and_allocates_nothing() {
-  // TODO(P5-T12): as above. The conformance suite at both levels needs a PC
-  // program that runs the sketch on a pty (a coordinator decision: an env or
-  // a native_device option); this is its in-process part.
   static Bench bench;
   auto& robot = sketch_odrive_heap::robot;
   bench.attach(robot);
@@ -373,34 +384,16 @@ void test_odrive_sketch_moves_and_allocates_nothing() {
     bench.run(100, sketch_odrive_heap::loop);
   }
   const float pos = robot.joint("joint_1").position();
+  const bool enabled = robot.joint("joint_1").enabled();
   g_counting = false;
+  const char* out = bench.serial.take();
+  assertCrcs(out);
+  TEST_ASSERT_NULL_MESSAGE(strstr(out, "\"t\":\"NACK\""), out);
   TEST_ASSERT_EQUAL_MESSAGE(0, g_news, "operator new");
   TEST_ASSERT_EQUAL_MESSAGE(0, g_mallocs, "malloc");
+  TEST_ASSERT_TRUE(enabled);
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.0f, pos);
 }
-#else
-void test_odrive_sketch_hello_lists_one_odrive_channel() {
-  TEST_IGNORE_MESSAGE("TODO(P5-T12): needs ODriveChannel (P5-T11)");
-}
-
-void test_odrive_sketch_moves_and_allocates_nothing() {
-  TEST_IGNORE_MESSAGE("TODO(P5-T12): needs ODriveChannel (P5-T11)");
-}
-
-/// Until P5-T11: the ODrive sketch builds, but says why it can't start.
-void test_odrive_sketch_says_why_it_cannot_start_yet() {
-  static Bench bench;
-  bench.attach(sketch_odrive::robot);
-  sketch_odrive::setup();
-  TEST_ASSERT_FALSE(sketch_odrive::robot.ok());
-  assertHas(sketch_odrive::robot.error(), "joint \"joint_1\": ODrive needs the ODrive channel");
-  bench.serial.send("HELLO", kHello);
-  bench.run(3, sketch_odrive::loop);
-  const char* out = bench.serial.take();
-  assertHas(out, "# robosim: not started: joint \"joint_1\": ODrive needs");
-  TEST_ASSERT_NULL(strstr(out, "HELLO_ACK"));  // not started: nothing answers
-}
-#endif
 
 // ---- The API's rules --------------------------------------------------------------------
 
@@ -628,9 +621,6 @@ int main() {
   RUN_TEST(test_stepdir_sketch_builds_the_channels);
   RUN_TEST(test_odrive_sketch_hello_lists_one_odrive_channel);
   RUN_TEST(test_odrive_sketch_moves_and_allocates_nothing);
-#if !ROBOSIM_EASY_ODRIVE
-  RUN_TEST(test_odrive_sketch_says_why_it_cannot_start_yet);
-#endif
   RUN_TEST(test_a_bad_joint_stops_the_robot_from_starting);
   RUN_TEST(test_add_joint_refusals);
   RUN_TEST(test_begin_first_then_add_joints);

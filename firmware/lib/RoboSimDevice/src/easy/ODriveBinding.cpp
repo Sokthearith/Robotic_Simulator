@@ -16,12 +16,10 @@
 #include "../sim/SimCanBus.h"
 #include "../sim/SimODrive.h"
 #elif ROBOSIM_EASY_ODRIVE
+#include "../boards/esp32/can/Mcp2515CanBus.h"  // the class only with autowp-mcp2515
 #include "../boards/esp32/can/TwaiCanBus.h"
-#if defined(__has_include)
-#if __has_include(<mcp2515.h>)
+#if defined(ROBOSIM_HAS_MCP2515)
 #define ROBOSIM_EASY_MCP2515 1
-#include "../boards/esp32/can/Mcp2515CanBus.h"
-#endif
 #endif
 #endif
 #if !defined(ROBOSIM_EASY_MCP2515)
@@ -34,8 +32,10 @@ namespace detail {
 
 namespace {
 
+#if !ROBOSIM_EASY_ODRIVE
 const char* const kNoODrive =
-    "ODrive needs the ODrive channel driver (P5-T11), not in this library version yet";
+    "ODrive needs the ODrive channel driver (odrive/ODriveChannel.h), not in this library";
+#endif
 
 #if ROBOSIM_EASY_PLATFORM == ROBOSIM_EASY_PLATFORM_NATIVE
 
@@ -52,19 +52,39 @@ class SimBusParts : public CanBusParts {
 static_assert(sizeof(SimBusParts) <= sizes::kCanBusBytes, "kCanBusBytes too small");
 
 #if ROBOSIM_EASY_ODRIVE
-/// A SimODrive on the bus and the ODriveChannel that drives it.
+/// A SimODrive on the bus (it attaches itself) and the ODriveChannel that
+/// drives it. As native_device's --odrive: a stiffer position loop than the
+/// ODrive's default 20 (pos_gain 40: the hold after a stop settles inside the
+/// conformance suite's windows) and a little friction; the channel holds the
+/// same gains as the drive.
 class SimODriveParts : public JointParts {
  public:
-  // ASSUMED (P5-T11): ODriveChannel(ICanBus& bus, uint8_t node_id) and
-  // ChannelInfo ODriveChannel::channelInfo() (ADR-0014's CAPABILITIES).
   SimODriveParts(SimBusParts& bus, uint8_t node)
-      : sim_(bus.sim(), node), channel_(bus.bus(), node) {
-    bus.sim().attach(&sim_);
-  }
+      : sim_(bus.sim(), node, driveConfig(), drivePlant()),
+        channel_(bus.bus(), node, channelConfig()) {}
   IChannel& channel() override { return channel_; }
   ChannelInfo info() override { return channel_.channelInfo(); }
 
  private:
+  static SimODrive::Config driveConfig() {
+    SimODrive::Config c;
+    c.pos_gain = 40.0f;
+    return c;
+  }
+  static SimODrive::Plant drivePlant() {
+    SimODrive::Plant p;
+    p.friction = 2e-4f;
+    return p;
+  }
+  static ODriveChannel::Config channelConfig() {
+    const SimODrive::Config drive = driveConfig();
+    ODriveChannel::Config c;
+    c.pos_gain = drive.pos_gain;
+    c.vel_gain = drive.vel_gain;
+    c.vel_integrator_gain = drive.vel_integrator_gain;
+    return c;
+  }
+
   SimODrive sim_;
   ODriveChannel channel_;
 };
@@ -73,8 +93,8 @@ static_assert(sizeof(SimODriveParts) <= sizes::kJointBytes, "raise ROBOSIM_EASY_
 
 #elif ROBOSIM_EASY_ODRIVE  // ESP32
 
-// ASSUMED (P5-T11): esp32::TwaiCanBus(tx_pin, rx_pin, bitrate) and
-// esp32::Mcp2515CanBus(cs_pin, bitrate, crystal_hz), both ICanBus.
+// The CAN controllers of boards/esp32/can/ (ADR-0014). Mcp2515CanBus builds
+// its MCP2515 object in begin(), so constructing it here touches no pins.
 class TwaiParts : public CanBusParts {
  public:
   explicit TwaiParts(const CanBus& d) : bus_(d.pin1, d.pin2, d.bitrate) {}

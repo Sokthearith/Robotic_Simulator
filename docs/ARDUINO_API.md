@@ -17,11 +17,11 @@ void loop() { robot.update(); }
 
 > **Status (Phase 5, [ADR-0015](adr/0015-simple-arduino-api.md)).**
 > ✅ On the PC: the API and the example sketches pass their tests
-> (`firmware/test/test_easy/`, simulated motors). 🟡 On an ESP32:
-> `StepDir`, `PwmHBridge`, `Quadrature` and Wi-Fi build in CI; nobody has
-> flashed them yet. 📋 `ODrive` over CAN: the API is ready, the ODrive channel
-> driver it uses is P5-T11 (until it lands, a sketch with an `ODrive` joint
-> builds and says so on the serial port). Boards: **ESP32** for now; other
+> (`firmware/test/test_easy/`, simulated motors and a simulated ODrive), and
+> `01_ODriveCAN` passes the device conformance suite at both levels.
+> 🟡 On an ESP32: `StepDir`, `PwmHBridge`, `Quadrature`, `ODrive` over TWAI or
+> MCP2515, and Wi-Fi build in CI; nobody has flashed them yet. Boards:
+> **ESP32** for now; other
 > boards use the full [`RoboSimDevice`](HARDWARE_ABSTRACTION.md) API (§6).
 
 ---
@@ -213,9 +213,10 @@ mapping:
 ```
 
 Keep the profile's `node_id` the same as the sketch's `ODrive(can, 2)`: the
-board drives the node id in the sketch. What the board does when the two
-differ is the ODrive channel's to define (P5-T11). The joint limits (range, speed, acceleration) come from the robot file. When
-the app connects it sends them to the board (`CONFIGURE_JOINT`), already
+board drives the node id in the sketch, and refuses a profile whose
+`node_id` differs (`CONFIGURE_JOINT` → `NACK CONFIG`, naming both). The joint
+limits (range, speed, acceleration) come from the robot file. When the app
+connects it sends them to the board (`CONFIGURE_JOINT`), already
 converted through the gear ratio; the board then refuses anything outside
 them ([SAFETY.md](SAFETY.md)).
 
@@ -320,8 +321,7 @@ are the library's, unchanged.
   (`--pty`) or TCP (`--tcp [HOST:]PORT`); it prints the port or address
   first. `backend/tests/test_firmware_easy.py` runs `robotic-simulator
   conformance` against it at both levels, over both links, as against a
-  board. It is skipped until the ODrive channel driver (P5-T11) is in the
-  library, and without PlatformIO.
+  board (CI: `firmware.yml`). Without PlatformIO it is skipped.
 
 ### Follow-ups
 

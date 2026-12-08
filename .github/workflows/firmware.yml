@@ -4,8 +4,9 @@ name: Firmware PC build
 # P3-T4, P4-T4): the device conformance checks against it and against
 # FakeDevice (robotic_simulator.conformance, run by backend/tests/
 # device_conformance.py and test_conformance_tool.py), and the browser's
-# hardware specs with native_device as the device (P4-T10). The native unit
-# tests run in ci.yml.
+# hardware specs with native_device as the device (P4-T10); and the simple
+# Arduino API's 01_ODriveCAN sketch as a PC program (native_easy, P5-T12)
+# under the same checks. The native unit tests run in ci.yml.
 
 on:
   push:
@@ -54,6 +55,13 @@ jobs:
         env:
           # Set, so a missing binary fails the run instead of skipping the tests.
           ROBOSIM_FIRMWARE_BIN: ${{ github.workspace }}/firmware/.pio/build/native_device/program
+      - name: Build the 01_ODriveCAN sketch as a PC program (pio run -e native_easy)
+        run: pio run -e native_easy -d firmware
+      - name: Conformance checks against the 01_ODriveCAN sketch, both levels (pty and TCP)
+        run: pytest backend/tests/test_firmware_easy.py -W error -rs
+        env:
+          # Set, so a missing binary fails the run instead of skipping the tests.
+          ROBOSIM_EASY_BIN: ${{ github.workspace }}/firmware/.pio/build/native_easy/program
       - name: The conformance tool on native_device, as a user runs it
         run: |
           robotic-simulator conformance --spawn firmware/.pio/build/native_device/program \

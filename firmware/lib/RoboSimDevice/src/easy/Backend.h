@@ -8,7 +8,7 @@
 // rule 1).
 //
 //   PlatformEsp32.cpp / PlatformNative.cpp   buildStepDir, buildPwmHBridge, the control task
-//   ODriveBinding.cpp                        buildCanBus, buildODrive (ODriveChannel, P5-T11)
+//   ODriveBinding.cpp                        buildCanBus, buildODrive (ODriveChannel)
 #pragma once
 
 #include <stddef.h>
