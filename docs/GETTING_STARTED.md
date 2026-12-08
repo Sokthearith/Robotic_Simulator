@@ -172,6 +172,30 @@ Still no board needed: the simulated device has motors you can drive.
 
 Demo paths (*Circle*, *Pick and place* …) stay off in hardware mode for now.
 
+### Connect a board over Wi-Fi
+
+A board with Wi-Fi firmware ([ADR-0010](adr/0010-tcp-transport.md)) can
+connect without a cable:
+
+1. Click **Hardware**, then open **Network (Wi-Fi)** in the wizard.
+2. Type the board's address, like `robot.local` or `192.168.1.40`. The port is
+   **5757** unless your board says otherwise. Press **Use this address**, then
+   **Connect**.
+3. The first time, the wizard warns that anyone on the network could connect
+   to the board. Use it only on a network you trust, and keep the E-stop
+   within reach. Press **I understand, connect**.
+4. Next time, the address is under **Recent**.
+
+A network board serves one computer at a time. If another computer is
+connected, the wizard says so: disconnect it there, or restart the board.
+
+To try it without a board, start a simulated one on the network and connect
+to the address it prints:
+
+```bash
+.venv/bin/python -m robotic_simulator.hardware.devices.fake --tcp 0
+```
+
 ### Connect real hardware · 📋 Phase 3
 
 You'll plug in an ESP32, choose **Hardware** mode, follow the 4-step connect
