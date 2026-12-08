@@ -439,8 +439,13 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
     await expect(page.locator('#tn-confirm-list li')).toHaveCount(1);
     await expect(page.locator('#tn-confirm-list')).toContainText("kd: from unknown, the board's default");
     expect(frames.sent.filter((m) => m.type === 'hw.gains').at(-1)!.gains).toEqual({ kd: 0.05 });
-    await page.locator('#tn-confirm-cancel').click();
-    await expect(page.locator('#tn-confirm')).toBeHidden();
+
+    // The device goes away while the dialog is open: it closes by itself and sends nothing (P5-H4).
+    const sentBefore = frames.sent.filter((m) => m.type === 'hw.gains').length;
+    fake.stop();
+    await expect(page.locator('#tn-confirm')).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('#tn-pid-msg')).toContainText('Not sent: Elbow is no longer mapped');
+    expect(frames.sent.filter((m) => m.type === 'hw.gains')).toHaveLength(sentBefore);
 
     // ---- 12. Basic hides it again ----------------------------------------------
     await view.click();

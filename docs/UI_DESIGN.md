@@ -293,8 +293,9 @@ words ("This version of the backend can't do that yet").
   old value to the new one ("from unknown, the board's default" when the
   backend never sent it); **Cancel** has the focus, **Send anyway** resends
   with `confirm`, and only if the joint is still on the channel the backend
-  checked (the dialog closes, sending nothing, when the joint's device or
-  channel goes away or changes). After a second change, **Restore previous
+  checked, on the same connection, and still selected (the dialog closes,
+  sending nothing and saying why, when the joint's device or channel goes away
+  or changes, or the connection to the backend drops). After a second change, **Restore previous
   gains** puts back, in one click, the values from before the last change
   (with *Before the last change: …* under it); once restored it is gone, so it
   never offers the bad values back. A gain first sent in that change had a
@@ -305,8 +306,11 @@ words ("This version of the backend can't do that yet").
   fields and *Restore* are kept per device channel, and forgotten when that
   device disconnects, the channel is unmapped, or the page reconnects to the
   backend: the backend forgets what it sent, and a real board usually
-  reboots. A new board starts with empty fields ("unchanged"), so Apply sends
-  only what you typed.
+  reboots. **Enable motors** forgets them too: each enable sends the robot
+  profile's settings again (`CONFIGURE_JOINT`), PID values included when the
+  profile has some, and the panel says so. A new board starts with empty
+  fields ("unchanged"), so Apply sends only what you typed. A late `hw.gains`
+  reply for a channel that has gone is ignored.
 - **Step test:** a step size in the joint's display unit (degrees or mm, at
   most 5, like a jog), then **Run step**. The chart shows the commanded ramp
   (amber, dashed) and the position (primary, solid); the metrics are written
