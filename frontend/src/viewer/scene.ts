@@ -25,8 +25,8 @@ const TRAIL_N = 400;
 
 /** Theme colours of the 3D viewport (docs/UI_DESIGN.md §3, `--viewport-bg`). */
 const THEME_3D = {
-  dark: { bg: 0x0b1120, fog: 0.18, ambient: 0.35, shadow: 0.35, gridMajor: 0x6366f1, gridMinor: 0x334155 },
-  light: { bg: 0xf1f5f9, fog: 0.12, ambient: 0.6, shadow: 0.18, gridMajor: 0x4f46e5, gridMinor: 0xcbd5e1 },
+  dark: { bg: 0x101214, fog: 0.18, ambient: 0.35, shadow: 0.35, gridMajor: 0x5a606b, gridMinor: 0x2a2e34 },
+  light: { bg: 0xe6e8eb, fog: 0.12, ambient: 0.6, shadow: 0.18, gridMajor: 0x8a909b, gridMinor: 0xc9cdd3 },
 } as const;
 
 /**

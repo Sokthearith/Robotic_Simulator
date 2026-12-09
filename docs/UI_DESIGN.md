@@ -1,10 +1,11 @@
-# 🎨 UI Design Guide (Studio)
+# 🎨 UI Design Guide (Workbench)
 
 > **Goal:** a beginner opens the app and moves a robot within 30 seconds,
 > without reading anything. Advanced tools appear only when someone asks for
 > them.
 >
-> Status: ✅ **Phase 8 done (2026-12-09).** One app with four places
+> Status: ✅ **Phase 8 done (2026-12-09); Workbench look (owner's pick, 2026-12-09):** graphite, one orange
+> accent, places as top-bar tabs, controls left, readings right. One app with four places
 > ([ADR-0031](adr/0031-one-app-shell.md)): the shell, tokens, hints and routes
 > are in `frontend/index.html`, `src/styles.css` (which imports `src/styles/`)
 > and `src/shell/`; each place has its code and styles in `src/shell/places/`.
@@ -15,10 +16,10 @@
 > |---|---|
 > | `styles.css` | the import list, in cascade order |
 > | `styles/tokens.css`, `base.css`, `components.css` | colours and sizes, page defaults, shared components (cards, buttons, controls) |
-> | `styles/shell.css`, `safety.css`, `places.css`, `responsive.css` | top bar, rail, stage and context panel; mode, STOP, Enable, faults, status bar; feature panels in their place; breakpoints |
+> | `styles/shell.css`, `safety.css`, `places.css`, `responsive.css` | top bar with the place tabs, context panel, stage and inspector; mode, STOP, Enable, faults, status bar; feature panels in their place; breakpoints |
 > | `shell/index.ts`, `router.ts` | switches places; hash routes |
-> | `shell/contextPanel.ts`, `motors.ts`, `tooltips.ts` | the panel and its drawer; the *Motors* block of Hardware and Lab; ⓘ tooltips |
-> | `shell/places/build.ts`, `hardware.ts` (`devices.ts`, `hardwareSetup.ts`), `lab.ts` | each place's own code, next to its `.css` |
+> | `shell/contextPanel.ts`, `motors.ts`, `tooltips.ts`, `quickJump.ts` | the panel and its drawer; the *Motors* block of Hardware and Lab; ⓘ tooltips; the `Ctrl`+`K` quick jump |
+> | `shell/places/build.ts`, `simulate.ts` (the inspector), `hardware.ts` (`devices.ts`, `hardwareSetup.ts`), `lab.ts` | each place's own code, next to its `.css` |
 
 ---
 
@@ -31,33 +32,32 @@
 | 3 | **Explain as you go** | Robotics words (IK, FK, TCP, encoder…) carry an ⓘ with one plain sentence; [GLOSSARY.md](GLOSSARY.md) has them all. |
 | 4 | **Always show the state** | Mode (Simulation or Hardware), connection and faults are always on screen: mode chip, status bar, fault banner. |
 | 5 | **Safe by design** | *Enable motors* is an explicit step; **STOP** is in the top bar on every place and on `Space` ([SAFETY.md](SAFETY.md)). |
-| 6 | **Calm** | Slate surfaces, **one** indigo accent, thin borders, no glass, no decoration. Colour marks state, never decorates. |
+| 6 | **Calm and precise** | Graphite surfaces, **one** orange accent, thin borders, square corners (3–4 px), no glass, no decoration. Colour marks state, never decorates. |
 
 ---
 
 ## 2. Layout: one app, four places
 
 ```
-┌──────┬──────────────────────────────────────────────────────────────────────────┐
-│ ▣    │ ⌂ Robot [SCARA ▾] │ (▷ Simulate | ⏚ Hardware) [Connect] … [⏻ Enable] [✎] [■ STOP] │ ⌁ ☀ ? │ top bar 56 px
-├──────┼──────────────────────────────────────────────────────┬───────────────────┤
-│Build │ [Ortho Iso Front Right Top Fit PNG Drag]   ● Simulation│ Simulate      [⇥] │
-│Simul.│                                                      │ 💡 Next step: …   │
-│Hardw.│                    3D VIEW                           │ IK / FK           │
-│Lab   │                                                      │ Tool target ⓘ     │
-│      │                                       ┌ HUD ───────┐ │ Joint state       │
-│ rail │                                       │ TCP ⓘ …    │ │ Program Jog Charts│
-│ 76px │                                       └────────────┘ │ context panel     │
-├──────┴──────────────────────────────────────────────────────┴───────────────────┤
-│ ● Simulation · No device connected                                    status 28px│
-└─────────────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────────────┐
+│ ▣ Build Simulate Hardware Lab │ Robot [SCARA ▾] (Simulate|Hardware) [Connect] … [Enable] [STOP] │ Adv ☀ ? │ top bar 48 px
+├───────────────────┬──────────────────────────────────────────────┬──────────────────────┤
+│ Simulate      [⇤] │ [Ortho Iso Front Right Top Fit PNG Drag] ● Simulation │ Joint state   │
+│ 💡 Next step: …   │                                              │ Q1 … Q6              │
+│ IK / FK           │                  3D VIEW                     │ Program Jog Charts   │
+│ Tool target ⓘ     │                                              │                      │
+│ Play a path       ├──────────────────────────────────────────────┤ inspector            │
+│ context panel     │ TCP ⓘ │ Reach │ Interference │ Solver · IK error │ (Simulate, ≥ 1280 px) │
+├───────────────────┴──────────────────────────────────────────────┴──────────────────────┤
+│ ● Simulation · No device connected                                          status 26 px │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-| Place | Route | Middle | Context panel (right) |
+| Place | Route | Middle | Context panel (left) |
 |---|---|---|---|
 | **Build** | `#/build/<tab>` (`builder`, `robot`, `diagram`, `hardware`) | the robot editor covers the view and scrolls (it has its own 3D preview); its sub-nav of four views stays at the top | none (the editor uses the width) |
-| **Simulate** (default) | `#/simulate` | 3D view, view toolbar, HUD | hardware note, then four collapsible sections: *Move the robot* (IK/FK switch, tool target or joint sliders), *Play a path* (IK only), *Joint state*, *Program, jog, charts* |
-| **Hardware** | `#/hardware`; `#/hardware/setup` | 3D view, view toolbar, HUD; the hardware setup covers the view at `#/hardware/setup` | *Devices* (a card per device, the connect wizard), *Motors* (the steps before *Enable motors*, the hardware note), *Hardware setup* |
+| **Simulate** (default) | `#/simulate` | 3D view, view toolbar strip, readout strip | hardware note, then collapsible sections: *Move the robot* (IK/FK switch, tool target or joint sliders), *Play a path* (IK only). *Joint state* and *Program, jog, charts* sit in the **inspector** right of the view from 1280 px (`shell/places/simulate.ts` moves them); narrower, they follow in this panel |
+| **Hardware** | `#/hardware`; `#/hardware/setup` | 3D view, view toolbar strip, readout strip; the hardware setup covers the view at `#/hardware/setup` | *Devices* (a card per device, the connect wizard), *Motors* (the steps before *Enable motors*, the hardware note), *Hardware setup* |
 | **Lab** | `#/lab` | 3D view, telemetry dock across the bottom | *Motors* (the next step, the hardware note), Calibration entry, tuning panel with the motor lab; the panel is wider here (26 rem, 23 rem below 1440 px) for the charts |
 
 - **Routes** are hash routes (`src/shell/router.ts`): no server change, the
@@ -81,30 +81,31 @@
 
 ## 3. Colour
 
-Slate surfaces, one indigo accent. Status colours always come **with an icon
+Graphite surfaces, one orange accent. Status colours always come **with an icon
 or a word**, never colour alone. Tokens live in `src/styles/tokens.css` (`:root`/`.dark`
 and `.light`); every module's CSS uses them, so both themes follow.
 
 | Token | Dark (default) | Light | Use |
 |---|---|---|---|
-| `--bg` | `#0B0E14` | `#EEF1F6` | Behind the view and Build |
-| `--surface` | `#121722` | `#FFFFFF` | Top bar, rail, panels, overlays |
-| `--surface-2` | `#1A2030` | `#F4F6F9` | Cards, inputs, buttons |
-| `--surface-3` | `#232B3D` | `#E8ECF2` | Hover |
-| `--border` | `#2A3245` | `#D5DBE5` | Dividers, panel edges |
-| `--border-strong` | `#67728E` | `#7C8699` | Control outlines (3:1) |
-| `--text` | `#E6EAF2` | `#0F172A` | Text |
-| `--text-muted` | `#9AA4B8` | `#4A5567` | Labels, units, hints |
-| `--primary` | `#8C93F9` | `#4F46E5` | The one accent: current place, pressed, focus ring, Simulate |
-| `--on-primary` | `#0B0E14` | `#FFFFFF` | Text on primary |
-| `--primary-soft` | primary 16 % on surface | same | Current rail item, hints, pressed toggles |
-| `--live` / `--live-strong` | `#22C55E` | `#16A34A` / `#15803D` | Hardware mode, connected, OK |
-| `--warn` | `#F59E0B` | `#B45309` | Near a limit, clamped, late data |
-| `--danger` | `#F87171` | `#DC2626` | Collision, fault (as text and marks) |
+| `--bg` | `#101214` | `#E6E8EB` | Behind the view and Build |
+| `--surface` | `#1C1F23` | `#FFFFFF` | Top bar, panels, strips on the view |
+| `--surface-2` | `#25292E` | `#F2F3F5` | Cards, inputs, buttons |
+| `--surface-3` | `#30353C` | `#E3E5E9` | Hover |
+| `--border` | `#353941` | `#CFD3D9` | Dividers, panel edges |
+| `--border-strong` | `#717986` | `#747B87` | Control outlines (3:1) |
+| `--text` | `#E8E9EB` | `#16181B` | Text |
+| `--text-muted` | `#A9AEB7` | `#4B5260` | Labels, units, hints |
+| `--primary` | `#FF7A1A` | `#A23F00` | The one accent: current place, pressed, focus ring, Simulate |
+| `--on-primary` | `#16181B` | `#FFFFFF` | Text on primary |
+| `--primary-soft` | primary 16 % on surface | same | Hints, pressed toggles |
+| `--live` / `--live-strong` | `#3CCF7E` | `#146C3B` | Hardware mode, connected, OK |
+| `--warn` | `#F2B233` | `#8F5200` | Near a limit, clamped, late data |
+| `--danger` | `#FF7B72` | `#C62828` | Collision, fault (as text and marks) |
 | `--stop` | `#DC2626` | `#DC2626` | STOP and red fills under white text (4.8:1) |
 
-Axis colours everywhere: **X red `#EF4444`, Y green `#22C55E`, Z blue
-`#3B82F6`**. The 3D background comes from the viewer's own theme.
+Axis colours in the UI: **X red, Y green, Z blue** (`--axis-x/y/z`, a lighter
+set in dark and a darker set in light, so the letters pass AA); the 3D
+gizmos keep `#EF4444`, `#22C55E`, `#3B82F6`. The 3D background comes from the viewer's own theme.
 
 **Mode colour:** `--primary` in Simulate, `--live` in Hardware: the mode
 switch, the mode chip on the view, the status-bar dot and a thin frame around
@@ -117,9 +118,9 @@ the view. All text pairs are AA (4.5:1) on `--bg`, `--surface` and
 
 | Role | Font | Size / weight |
 |---|---|---|
-| UI and body | **Plus Jakarta Sans** | 14 px / 400–600; 12–13 px in dense panels |
-| Place titles | Plus Jakarta Sans | 17 px / 700 |
-| Section titles | Plus Jakarta Sans | 12 px / 600, uppercase, 0.06 em |
+| UI and body | **IBM Plex Sans** | 14 px / 400–600; 12–13 px in dense panels |
+| Place titles | IBM Plex Sans | 17 px / 700 |
+| Section titles | IBM Plex Sans | 12 px / 600, uppercase, 0.06 em |
 | Numbers | **JetBrains Mono**, `tabular-nums` | 13 px / 500, so digits don't jump |
 
 Fonts come from npm (offline), never a CDN. Text is never smaller than 12 px.
@@ -130,15 +131,18 @@ Fonts come from npm (offline), never a CDN. Text is never smaller than 12 px.
 
 | Component | Behaviour |
 |---|---|
-| **Top bar** | Logo (the name shows from 1536 px; below it is the page's `h1` for screen readers) · robot picker · `Simulate | Hardware` · device button · *Enable motors* · *Calibrate* · **STOP** · Advanced · theme · help. Words drop before controls do (§8). |
-| **Rail** | Four links (icon + word), 56 px tall, keyboard reachable; the current place has `aria-current="page"` and the primary-soft fill. |
-| **Context panel** | 360 px (320 px below 1440). A title per place and a *Hide the panel* button; hidden, a *Show panel* button sits on the view. Below 1024 px it is a drawer over the view, closed at start, `Esc` closes it. |
-| **Overlay** | Things on the view (view toolbar, HUD, mode chip, toast): near-opaque surface, thin border, soft offset shadow. |
+| **Top bar** | 48 px. Logo (the name shows from 1536 px; below it is the page's `h1` for screen readers) · the four places as tabs · robot picker · `Simulate | Hardware` · device button · *Enable motors* · *Calibrate* · **STOP** · Advanced · theme · help. Words drop before controls do (§8). |
+| **Place tabs** | Four links in the top bar (icon + word; the icons hide below 1440 px), keyboard reachable; the current place has `aria-current="page"` and a 2 px primary underline. |
+| **Context panel** | On the left, 320 px (300 px below 1440). A title per place and a *Hide the panel* button; hidden, a *Show panel* button sits on the view. Below 1024 px it is a drawer over the view from the left, closed at start, `Esc` closes it. |
+| **Quick jump** | `Ctrl`+`K` or the search button in the top bar (its words show from 1536 px): a dialog with one searchable list of the places and their pages, the other robots, and common actions (connect a device, mode, Basic/Advanced, theme, help). Arrows and `Enter`; `Esc` closes. It navigates or presses the page's own buttons, so their rules still apply (`shell/quickJump.ts`). |
+| **Joint state** | A table, one row per joint: number, a bar with a mark where the joint sits between its limits, the value. |
+| **Inspector** | Simulate only, right of the view, 280 px (256 px below 1440), from 1280 px wide: *Joint state* and *Program, jog, charts*. Empty and gone on narrower windows. |
+| **Strips on the view** | The view toolbar is a strip along the top of the view with the mode chip at its right end; the readouts (TCP, reach, interference, solver, IK error) are a strip along the bottom, one cell per value, label over number. Toasts float above the readout strip. |
 | **Next step hint** | One sentence per place with a lightbulb, at the top of its panel (Build: in its header). Shown in Basic, hidden in Advanced. |
 | **ⓘ tooltip** | `.term` + `.term-tip` button + `role="tooltip"` text (`aria-describedby`). Shows on hover after 400 ms and at once on keyboard focus; `Esc` hides it; max 280 px. |
 | **Help** | The `?` button opens a native popover: the four places in one line each, the keys, where the glossary is. |
 | **Buttons** | `.btn` (36 px; `.btn-44` for primary actions), `.btn-primary`, `.seg` for segmented and toggle buttons (`aria-pressed` / `aria-selected`), `.tb-btn` in the top bar. A button that can't be used now is `aria-disabled`, stays focusable and says why. |
-| **Cards** | `.card`: surface-2, thin border, 10 px radius. Never nested. Messages and problems (editor) are a light tint and outline of their state's colour with an icon and words; no thick coloured edge. |
+| **Cards** | `.card`: surface-2, thin border, 4 px radius. Never nested. Messages and problems (editor) are a light tint and outline of their state's colour with an icon and words; no thick coloured edge. |
 | **Build sub-nav** | The editor's views (Builder, Robot, Diagram, Hardware) as WAI-ARIA tabs drawn as an underlined bar, 44 px, sticky at the top of the Build place; the current one has a 2 px primary line and `aria-selected`. Arrows, Home and End move between them; the route follows (`#/build/<tab>`). *Saved as … Open it in the simulator* and *Try in the simulator* switch to Simulate in the same page (`data-open-robot`, `editor/mount.ts`). |
 | **Collapsible section** | Simulate's panel: native `<details>` with a 40 px summary (icon, uppercase title, a one-line summary that stays visible when closed, a chevron). Beginners start with *Move the robot*, *Play a path* and *Joint state* open and the tools closed; each section's open state is remembered (`localStorage` `robosim.simulate.sections`). Sliders sit in one flat card with a line between rows. |
 | **Mode switch** | Switching to Hardware opens the connect wizard if no device is connected. |
@@ -153,7 +157,7 @@ Fonts come from npm (offline), never a CDN. Text is never smaller than 12 px.
 | **Status bar** | Mode, device and who controls it, link, telemetry rate, motors, faults, "✓ calibrated". |
 | **Empty states** | Say what is missing and offer the next action ("No device connected. Switch to Hardware…"). |
 
-Icons: **Lucide** from npm, 18 px (20 px in the rail). Icon-only buttons have
+Icons: **Lucide** from npm, 18 px (16 px in the place tabs). Icon-only buttons have
 an `aria-label` and a tooltip. No emoji or Unicode glyphs as UI icons (the
 docs may use emoji).
 
@@ -371,8 +375,8 @@ and unit-tested (`tests/unit/areaG.test.ts`). The bench tests on real motors
 | Width | What changes |
 |---|---|
 | ≥ 1536 px | The app name shows in the top bar. |
-| 1440 px | Everything fits: robot picker 13 rem, device button 14 rem, panel 360 px. |
-| 1280 px | The word *Advanced* still shows next to its icon (from 1280 px up). The words *Robot* and *Calibrate* hide (the controls keep their names), the picker and device button narrow to 10 rem, the panel is 320 px. Hardware mode with Enable, Calibrate and STOP fits without a horizontal scroll (checked in `shell.spec.ts`). |
+| 1440 px | Everything fits: robot picker 13 rem, device button 14 rem, panel 320 px, inspector 280 px. |
+| 1280 px | The words *Advanced*, *Robot* and *Calibrate* and the place tabs' icons hide (the controls keep their names; they show from 1440 px), the picker and device button narrow to 8.5 rem, the panel is 300 px. Hardware mode with Enable, Calibrate and STOP fits without a horizontal scroll (checked in `shell.spec.ts`). |
 | < 1024 px | The context panel becomes a drawer over the view, closed at start. |
 | < 768 px | View and joint sliders only (teaching on tablets); not built yet. |
 
@@ -387,12 +391,12 @@ off.
 - [x] AA contrast in both themes (text 4.5:1, control outlines 3:1); axe finds
   nothing on any place in dark and light (`shell.spec.ts`).
 - [x] Every control is keyboard reachable with a visible 2 px `--primary`
-  focus ring; the rail uses `aria-current`, tabs use WAI-ARIA tabs.
+  focus ring; the place tabs use `aria-current`, tabs use WAI-ARIA tabs.
 - [x] Icon-only buttons have `aria-label`; status is never colour alone.
 - [x] Tooltips show on focus and hide on `Esc`.
-- [x] Faults use `role="alert"`, toasts and the HUD `aria-live="polite"`.
+- [x] Faults use `role="alert"`, toasts and the readout strip `aria-live="polite"`.
 - [x] Targets: 32 px in dense panels, 44 px for STOP, Enable and primary
-  actions, 56 px rail items.
+  actions.
 - [x] The theme choice is remembered (`localStorage` `robosim.ui.theme`,
   `src/ui/theme.ts`, applied before the app talks to the backend); `?theme=light`
   or `?theme=dark` wins for that page load. Dark is the default;

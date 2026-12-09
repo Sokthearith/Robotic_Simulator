@@ -1,6 +1,6 @@
 /**
  * The Studio app shell (Phase 8 S1, ADR-0031): four places on hash routes
- * (`#/build`, `#/simulate` the default, `#/hardware`, `#/lab`), the rail marks
+ * (`#/build`, `#/simulate` the default, `#/hardware`, `#/lab`), the place tabs mark
  * the current one, Back and Forward work, no horizontal scroll at 1440 and
  * 1280 px, axe finds nothing in the dark and the light theme, and in hardware
  * mode STOP is visible, and `Space` stops, on every place (SAFETY.md).
@@ -35,7 +35,7 @@ async function showPlace(page: Page, place: (typeof PLACES)[number]): Promise<vo
   await expect(page.locator('html')).toHaveAttribute('data-place', place);
 }
 
-test('four places on hash routes: rail, back and forward, no horizontal scroll, axe in both themes', async ({ page }) => {
+test('four places on hash routes: tabs, back and forward, no horizontal scroll, axe in both themes', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
@@ -189,4 +189,24 @@ test('hardware mode: STOP is visible and Space stops on every place; the top bar
     await page.keyboard.press('Escape');
     await expect(page.locator('#btn-stop')).toBeHidden();
   }
+});
+
+test('quick jump: Ctrl+K opens a searchable list; Enter goes there; Esc closes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#hud-reach')).toHaveText('Reachable');
+  const dialog = page.locator('#quick-jump');
+  await page.keyboard.press('Control+k');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.type('build diagram');
+  await expect(dialog.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/#\/build\/diagram$/);
+
+  await page.locator('#btn-quick-jump').click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.type('zzzz');
+  await expect(dialog.getByRole('option')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 });

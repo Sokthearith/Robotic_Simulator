@@ -36,6 +36,13 @@ ADR-0023's "own page").
   calls are unchanged.
 - The motor lab and calibration wizard (Phase 7 area G, built in the current app) move into Lab.
 
+## Amendment (owner, 2026-12-09): the Workbench look
+The owner picked a new look from three mockups. The decision above stands
+(one app, four places, hash routes, no framework); only the shell's layout
+changed: the places are tabs in the top bar instead of a left rail, the
+context panel is on the left, and Simulate has an inspector on the right.
+[UI_DESIGN.md](../UI_DESIGN.md) describes it.
+
 ## Revisit if
 The app outgrows framework-free DOM code (ADR-0016's ~10,000-line DOM
 trigger for one place), or a place needs its own window.

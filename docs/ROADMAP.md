@@ -139,6 +139,16 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 | S2 Build and Simulate places | ✅ |
 | S3 Hardware and Lab places | ✅ |
 
+## Workbench look (2026-12-09) · ✅ done
+
+The owner picked the **Workbench** look from three mockups (2026-12-09):
+graphite, one orange accent, the places as top-bar tabs, controls on the
+left, joint state on the right (a table with range bars), toolbar and readout
+strips on the view, and a `Ctrl`+`K` quick jump to any place, robot or action
+([UI_DESIGN.md](UI_DESIGN.md); ADR-0031 amended). The feature panels (connect
+wizard, tuning, graphs, editor) follow through the shared tokens; their own
+layouts are unchanged.
+
 ## CAD look (2026-12-09) · ✅ done
 
 The owner asked for their own CAD on the robot and a better generated model

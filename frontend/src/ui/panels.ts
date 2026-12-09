@@ -182,16 +182,29 @@ export class Ui {
     fromSi(joints, q).forEach((val, idx) => {
       const unit = UNITS[displayUnit(joints[idx]!)];
       const text = fmtJoint(val, unit.symbol);
+      // One row per joint: its number, where it sits between its limits, its value.
+      const [lo, hi] = fromSi([joints[idx]!, joints[idx]!], jointRange(joints[idx]!));
       const box = document.createElement('div');
       box.className = 'joint-cell';
       box.title = joints[idx]!.label;
       const name = document.createElement('span');
       name.className = 'joint-cell-name';
       name.textContent = `Q${idx + 1}`;
+      const range = document.createElement('span');
+      range.className = 'joint-cell-range';
+      range.setAttribute('aria-hidden', 'true');
+      if (Number.isFinite(lo) && Number.isFinite(hi) && hi! > lo!) {
+        const at = Math.min(1, Math.max(0, (val - lo!) / (hi! - lo!)));
+        const mark = document.createElement('span');
+        mark.className = 'joint-cell-mark';
+        mark.style.left = `${(at * 100).toFixed(1)}%`;
+        range.append(mark);
+        box.title = `${joints[idx]!.label}: ${fmtJoint(lo!, unit.symbol)} to ${fmtJoint(hi!, unit.symbol)}`;
+      }
       const v = document.createElement('span');
       v.className = 'num joint-cell-value';
       v.textContent = text;
-      box.append(name, v);
+      box.append(name, range, v);
       grid.appendChild(box);
 
       const txt = document.getElementById(`val-q${idx + 1}`);

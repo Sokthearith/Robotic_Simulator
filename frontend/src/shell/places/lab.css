@@ -4,12 +4,12 @@
 /* A wider panel: the step test, the fit and the motor lab draw charts. */
 @media (min-width: 1024px) {
   html[data-place='lab']:not([data-panel='closed']) .workspace {
-    grid-template-columns: var(--rail-w) minmax(0, 1fr) 26rem;
+    grid-template-columns: 26rem minmax(0, 1fr) auto;
   }
 }
 @media (min-width: 1024px) and (max-width: 1439px) {
   html[data-place='lab']:not([data-panel='closed']) .workspace {
-    grid-template-columns: var(--rail-w) minmax(0, 1fr) 23rem;
+    grid-template-columns: 23rem minmax(0, 1fr) auto;
   }
 }
 

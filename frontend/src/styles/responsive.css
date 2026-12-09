@@ -3,11 +3,6 @@
    the word Advanced from 1280 px. */
 
 @media (min-width: 1536px) {
-  .tb-brand {
-    width: auto;
-    padding-left: 1.25rem;
-    padding-right: 0.5rem;
-  }
   .tb-brand .tb-name {
     position: static;
     width: auto;
@@ -16,7 +11,7 @@
     clip-path: none;
   }
 }
-@media (min-width: 1280px) {
+@media (min-width: 1440px) {
   .tb-xwide {
     display: inline;
   }
@@ -25,20 +20,37 @@
 /* Below 1440 px: the robot and Calibrate words go (the controls keep their names),
    the picker and the device button get narrower. */
 @media (max-width: 1439px) {
-  .tb-wide {
+  .tb-wide,
+  .place-tab .icon {
+    display: none;
+  }
+  .place-tab {
+    padding-inline: 0.5rem;
+  }
+  /* The logo is decoration and the mode words say what the icons do: both go before a control does. */
+  .tb-logo,
+  .mode-switch .seg .icon {
     display: none;
   }
   .tb-narrow-only {
     display: inline;
   }
   .tb-select {
-    max-width: 10rem;
+    max-width: 8.5rem;
   }
+  /* The device button never gives way to its neighbours: it opens the wizard and Disconnect. */
   .tb-device {
-    max-width: 10rem;
+    flex: none;
+    max-width: 7rem;
+  }
+  .tb-label {
+    display: none;
+  }
+  .enable-button {
+    padding-inline: 0.625rem;
   }
   .topbar {
-    gap: 0.5rem;
+    gap: 0.375rem;
   }
 }
 
@@ -47,22 +59,22 @@
   .workspace,
   html[data-panel='closed'] .workspace,
   html[data-place='build'] .workspace {
-    grid-template-columns: var(--rail-w) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
   .context {
     position: absolute;
     top: 0;
-    right: 0;
+    left: 0;
     bottom: 0;
     z-index: 35;
-    width: min(var(--panel-w), calc(100vw - var(--rail-w)));
+    width: min(var(--panel-w), 100vw);
     box-shadow: var(--overlay-shadow);
     transition:
       transform 0.2s ease-out,
       visibility 0s linear 0s;
   }
   html[data-panel='closed'] .context {
-    transform: translateX(100%);
+    transform: translateX(-100%);
     transition:
       transform 0.2s ease-out,
       visibility 0s linear 0.2s;

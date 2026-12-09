@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Robotic Simulator</title>
   </head>
-  <!-- The Studio app shell (Phase 8, ADR-0031, docs/UI_DESIGN.md): a top bar, a rail with four places
-       (Build, Simulate, Hardware, Lab; hash routes, src/shell/), the 3D view in the middle, a context panel
-       on the right that changes with the place, and a status bar. Element ids are kept from the two old
+  <!-- The app shell (ADR-0031, Workbench look, docs/UI_DESIGN.md): a top bar with the four places as tabs
+       (Build, Simulate, Hardware, Lab; hash routes, src/shell/), a context panel on the left that changes
+       with the place, the 3D view in the middle, an inspector on the right in Simulate, and a status bar. Element ids are kept from the two old
        pages: the feature modules and the Playwright specs find their parts by id. -->
   <body class="select-none">
     <div class="app-shell">
@@ -16,6 +16,22 @@
           <span class="tb-logo" aria-hidden="true"><i data-lucide="bot" class="icon"></i></span>
           <h1 class="tb-name">Robotic Simulator</h1>
         </div>
+
+        <!-- The four places (hash routes, src/shell/): tabs in the top bar. -->
+        <nav class="tb-places" aria-label="Places">
+          <a id="link-editor" class="place-tab" href="#/build" data-place-link="build">
+            <i data-lucide="blocks" class="icon" aria-hidden="true"></i><span>Build</span>
+          </a>
+          <a id="nav-simulate" class="place-tab" href="#/simulate" data-place-link="simulate">
+            <i data-lucide="play" class="icon" aria-hidden="true"></i><span>Simulate</span>
+          </a>
+          <a id="nav-hardware" class="place-tab" href="#/hardware" data-place-link="hardware">
+            <i data-lucide="cpu" class="icon" aria-hidden="true"></i><span>Hardware</span>
+          </a>
+          <a id="nav-lab" class="place-tab" href="#/lab" data-place-link="lab">
+            <i data-lucide="flask-conical" class="icon" aria-hidden="true"></i><span>Lab</span>
+          </a>
+        </nav>
 
         <div class="tb-group tb-robot">
           <label for="select-robot-type" class="tb-label">
@@ -62,6 +78,9 @@
         </div>
 
         <div class="tb-group tb-tools">
+          <button id="btn-quick-jump" type="button" class="tb-btn tb-jump" aria-haspopup="dialog" aria-keyshortcuts="Control+K" aria-label="Jump to a place, a robot or an action" title="Jump to… (Ctrl+K)">
+            <i data-lucide="search" class="icon" aria-hidden="true"></i><span class="tb-jump-word">Jump to…</span><kbd class="tb-jump-word">Ctrl K</kbd>
+          </button>
           <!-- Basic / Advanced (UI_DESIGN.md §1): Advanced adds the Lab tools and hides the beginner hints. -->
           <button id="btn-view" type="button" class="tb-btn tb-toggle" aria-pressed="false" aria-label="Advanced">
             <i data-lucide="chart-spline" class="icon" aria-hidden="true"></i><span class="tb-xwide">Advanced</span>
@@ -81,89 +100,6 @@
       <div id="fault-banner" class="fault-banner" role="alert" hidden></div>
 
       <div class="workspace">
-        <nav class="rail" aria-label="Places">
-          <a id="link-editor" class="rail-link" href="#/build" data-place-link="build">
-            <i data-lucide="blocks" class="icon" aria-hidden="true"></i><span>Build</span>
-          </a>
-          <a id="nav-simulate" class="rail-link" href="#/simulate" data-place-link="simulate">
-            <i data-lucide="play" class="icon" aria-hidden="true"></i><span>Simulate</span>
-          </a>
-          <a id="nav-hardware" class="rail-link" href="#/hardware" data-place-link="hardware">
-            <i data-lucide="cpu" class="icon" aria-hidden="true"></i><span>Hardware</span>
-          </a>
-          <a id="nav-lab" class="rail-link" href="#/lab" data-place-link="lab">
-            <i data-lucide="flask-conical" class="icon" aria-hidden="true"></i><span>Lab</span>
-          </a>
-        </nav>
-
-        <main id="stage" class="stage" aria-label="3D view">
-          <div id="canvas-container"></div>
-
-          <!-- Mode, always next to the robot it applies to. -->
-          <div class="stage-mode">
-            <span class="mode-badge"><span class="mode-dot" aria-hidden="true"></span> <span id="mode-badge">Simulation</span></span>
-          </div>
-
-          <!-- The view toolbar (P7-T8, ui/sim/viewToolbar.ts): ortho/persp, Iso/Front/Right/Top, edges, PNG. -->
-          <div id="view-toolbar" class="overlay stage-toolbar" role="toolbar" aria-label="View" hidden></div>
-
-          <button id="btn-panel-show" type="button" class="overlay stage-panel-show" aria-controls="context-panel" aria-expanded="false" hidden>
-            <i data-lucide="panel-right-open" class="icon" aria-hidden="true"></i> <span>Show panel</span>
-          </button>
-
-          <!-- HUD: where the tool is, reach, interference, solver time (Simulate and Hardware). -->
-          <div class="contents" data-places="simulate hardware">
-            <div class="overlay stage-hud">
-              <div aria-live="polite" class="space-y-1.5">
-                <div class="hud-row"><span class="text-muted"><span class="term">TCP <button type="button" class="term-tip" aria-label="What is the TCP?" aria-describedby="tip-tcp"><i data-lucide="info" aria-hidden="true"></i></button><span role="tooltip" id="tip-tcp" class="tip">Tool centre point: the tip of the tool, the point the robot moves. Its position is in metres in the world frame (Z up).</span></span> (world)</span><span id="hud-tcp" class="num">--</span></div>
-                <div class="hud-row"><span class="text-muted">Target reach</span><span id="hud-reach" class="num">--</span></div>
-                <div class="hud-row"><span class="text-muted">Interference</span><span id="hud-coll" class="num">--</span></div>
-                <div id="hud-coll-detail" class="text-xs leading-snug whitespace-pre-line text-danger"></div>
-                <!-- Each touching pair with its depth (P7-T11, ui/sim/collisionHud.ts). -->
-                <div id="collision-hud" hidden></div>
-              </div>
-              <div class="hud-row hud-sub">
-                <span class="text-muted">Solver <span id="hud-latency" class="num">-- ms</span></span>
-                <span class="text-muted">IK error <span id="hud-error" class="num text-live">0.00 mm</span></span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Lab: the telemetry dock (P5-T7) at the bottom of the view. -->
-          <div class="contents" data-places="lab">
-            <section id="telemetry-dock" class="telemetry-dock" aria-label="Telemetry graphs" hidden></section>
-          </div>
-
-          <!-- Build: the robot editor (Phase 6, ADR-0016), mounted on the first visit (src/editor/mount.ts). -->
-          <section id="place-build" class="build-place" aria-labelledby="build-title" data-places="build" hidden>
-            <div class="build-head">
-              <div>
-                <h2 id="build-title" class="place-title">Robot editor</h2>
-                <p class="text-muted">Build a robot from parts or D-H rows, see it in 3D and as a diagram, set up its hardware.</p>
-              </div>
-              <p class="hint"><i data-lucide="lightbulb" class="icon" aria-hidden="true"></i><span><strong>Next step:</strong> pick a template, change a joint or the tool, then press <em>Try in the simulator</em>.</span></p>
-            </div>
-            <div id="build-body" class="build-body"><p class="text-muted">Loading the editor…</p></div>
-          </section>
-
-          <!-- Hardware › setup (#/hardware/setup, S3): the hardware setup covers the view. One mount
-               (#editor-hardware), shared with Build's Hardware tab (src/shell/places/hardwareSetup.ts). -->
-          <section id="place-hw-setup" class="build-place hw-setup-place" aria-labelledby="hw-setup-place-title" hidden>
-            <div class="build-head">
-              <div>
-                <a id="hw-setup-back" href="#/hardware" class="hw-back"><i data-lucide="arrow-left" class="icon" aria-hidden="true"></i> Back to the robot view</a>
-                <h2 id="hw-setup-place-title" class="place-title">Hardware setup</h2>
-                <p class="text-muted">Which board, motor driver, encoder and pins each joint uses, the wiring, and the board’s sketch.</p>
-              </div>
-              <p class="hint"><i data-lucide="lightbulb" class="icon" aria-hidden="true"></i><span><strong>Next step:</strong> pick the robot, set up its board, then each joint. Problems show next to their field. Save the profile, then download the sketch.</span></p>
-            </div>
-            <div id="hw-setup-body" class="build-body"><p class="text-muted">Loading the hardware setup…</p></div>
-          </section>
-
-          <div id="toast" class="toast overlay stage-toast" role="status" aria-live="polite" hidden></div>
-          <pre id="selftest-output" class="overlay num stage-selftest hidden"></pre>
-        </main>
-
         <aside id="context-panel" class="context scroll-thin" aria-label="Place panel">
           <!-- ===== Simulate ===== -->
           <section class="ctx-place" data-places="simulate" aria-labelledby="ctx-title-simulate">
@@ -390,6 +326,79 @@
             <section id="tuning-panel" class="tuning-panel ctx-section lab-advanced" aria-label="Tuning" hidden></section>
           </section>
         </aside>
+
+        <main id="stage" class="stage" aria-label="3D view">
+          <div id="canvas-container"></div>
+
+          <!-- Mode, always next to the robot it applies to. -->
+          <div class="stage-mode">
+            <span class="mode-badge"><span class="mode-dot" aria-hidden="true"></span> <span id="mode-badge">Simulation</span></span>
+          </div>
+
+          <!-- The view toolbar (P7-T8, ui/sim/viewToolbar.ts): ortho/persp, Iso/Front/Right/Top, edges, PNG. -->
+          <div id="view-toolbar" class="overlay stage-toolbar" role="toolbar" aria-label="View" hidden></div>
+
+          <button id="btn-panel-show" type="button" class="overlay stage-panel-show" aria-controls="context-panel" aria-expanded="false" hidden>
+            <i data-lucide="panel-right-open" class="icon" aria-hidden="true"></i> <span>Show panel</span>
+          </button>
+
+          <!-- HUD: where the tool is, reach, interference, solver time (Simulate and Hardware). -->
+          <div class="contents" data-places="simulate hardware">
+            <div class="overlay stage-hud">
+              <div aria-live="polite" class="space-y-1.5">
+                <div class="hud-row"><span class="text-muted"><span class="term">TCP <button type="button" class="term-tip" aria-label="What is the TCP?" aria-describedby="tip-tcp"><i data-lucide="info" aria-hidden="true"></i></button><span role="tooltip" id="tip-tcp" class="tip">Tool centre point: the tip of the tool, the point the robot moves. Its position is in metres in the world frame (Z up).</span></span> (world)</span><span id="hud-tcp" class="num">--</span></div>
+                <div class="hud-row"><span class="text-muted">Target reach</span><span id="hud-reach" class="num">--</span></div>
+                <div class="hud-row"><span class="text-muted">Interference</span><span id="hud-coll" class="num">--</span></div>
+                <div id="hud-coll-detail" class="text-xs leading-snug whitespace-pre-line text-danger"></div>
+                <!-- Each touching pair with its depth (P7-T11, ui/sim/collisionHud.ts). -->
+                <div id="collision-hud" hidden></div>
+              </div>
+              <div class="hud-row hud-sub">
+                <span class="text-muted">Solver <span id="hud-latency" class="num">-- ms</span></span>
+                <span class="text-muted">IK error <span id="hud-error" class="num text-live">0.00 mm</span></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lab: the telemetry dock (P5-T7) at the bottom of the view. -->
+          <div class="contents" data-places="lab">
+            <section id="telemetry-dock" class="telemetry-dock" aria-label="Telemetry graphs" hidden></section>
+          </div>
+
+          <!-- Build: the robot editor (Phase 6, ADR-0016), mounted on the first visit (src/editor/mount.ts). -->
+          <section id="place-build" class="build-place" aria-labelledby="build-title" data-places="build" hidden>
+            <div class="build-head">
+              <div>
+                <h2 id="build-title" class="place-title">Robot editor</h2>
+                <p class="text-muted">Build a robot from parts or D-H rows, see it in 3D and as a diagram, set up its hardware.</p>
+              </div>
+              <p class="hint"><i data-lucide="lightbulb" class="icon" aria-hidden="true"></i><span><strong>Next step:</strong> pick a template, change a joint or the tool, then press <em>Try in the simulator</em>.</span></p>
+            </div>
+            <div id="build-body" class="build-body"><p class="text-muted">Loading the editor…</p></div>
+          </section>
+
+          <!-- Hardware › setup (#/hardware/setup, S3): the hardware setup covers the view. One mount
+               (#editor-hardware), shared with Build's Hardware tab (src/shell/places/hardwareSetup.ts). -->
+          <section id="place-hw-setup" class="build-place hw-setup-place" aria-labelledby="hw-setup-place-title" hidden>
+            <div class="build-head">
+              <div>
+                <a id="hw-setup-back" href="#/hardware" class="hw-back"><i data-lucide="arrow-left" class="icon" aria-hidden="true"></i> Back to the robot view</a>
+                <h2 id="hw-setup-place-title" class="place-title">Hardware setup</h2>
+                <p class="text-muted">Which board, motor driver, encoder and pins each joint uses, the wiring, and the board’s sketch.</p>
+              </div>
+              <p class="hint"><i data-lucide="lightbulb" class="icon" aria-hidden="true"></i><span><strong>Next step:</strong> pick the robot, set up its board, then each joint. Problems show next to their field. Save the profile, then download the sketch.</span></p>
+            </div>
+            <div id="hw-setup-body" class="build-body"><p class="text-muted">Loading the hardware setup…</p></div>
+          </section>
+
+          <div id="toast" class="toast overlay stage-toast" role="status" aria-live="polite" hidden></div>
+          <pre id="selftest-output" class="overlay num stage-selftest hidden"></pre>
+        </main>
+
+        <!-- Simulate, 1280 px and wider: Joint state and the tools sit here, right of the view
+             (src/shell/places/simulate.ts moves them in; narrower, they stay in the panel). -->
+        <aside id="inspector" class="inspector scroll-thin" aria-label="Joint state and tools" data-places="simulate"></aside>
+
       </div>
 
       <!-- Status bar (UI_DESIGN.md §2): mode, device, link, telemetry rate, faults. -->
@@ -400,6 +409,13 @@
     <section id="calibrate-panel" class="calibrate-panel" aria-label="Calibration wizard" hidden></section>
 
     <!-- Help (the ? in the top bar): a native popover, closed with Esc or a click outside. -->
+    <!-- Quick jump (src/shell/quickJump.ts): Ctrl+K, one searchable list of places, robots and actions. -->
+    <dialog id="quick-jump" class="quick-jump" aria-label="Jump to">
+      <input id="quick-jump-input" type="text" role="combobox" aria-expanded="true" aria-controls="quick-jump-list" aria-autocomplete="list" aria-label="Jump to a place, a robot or an action" placeholder="Jump to a place, a robot or an action" autocomplete="off" spellcheck="false">
+      <ul id="quick-jump-list" class="qj-list scroll-thin" role="listbox" aria-label="Results"></ul>
+      <p class="qj-foot"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> go <kbd>Esc</kbd> close</p>
+    </dialog>
+
     <div id="help-popover" class="help-popover" popover aria-labelledby="help-title">
       <h2 id="help-title" class="place-title">Help</h2>
       <dl class="help-places">
@@ -410,6 +426,7 @@
       </dl>
       <h3 class="section-title mt-3 mb-1">Keys</h3>
       <dl class="help-keys">
+        <dt><kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>jump to a place, a robot or an action</dd>
         <dt><kbd>Space</kbd></dt><dd>STOP every motor (while a device is connected)</dd>
         <dt><kbd>F</kbd></dt><dd>frame the robot in the view</dd>
         <dt><kbd>P</kbd></dt><dd>pause or resume the telemetry graphs</dd>

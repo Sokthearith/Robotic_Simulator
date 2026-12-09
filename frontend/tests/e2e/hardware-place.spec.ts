@@ -109,7 +109,7 @@ test('Hardware place: devices, the steps before Enable, the reason on every plac
     // The body's and the buttons' colour transitions (150-200 ms): axe would read them half-way.
     const settled = () =>
       page.evaluate(() => [getComputedStyle(document.body).color, getComputedStyle(document.getElementById('hw-setup-link')!).backgroundColor]);
-    await expect.poll(settled).toEqual(['rgb(15, 23, 42)', 'rgb(244, 246, 249)']);
+    await expect.poll(settled).toEqual(['rgb(22, 24, 27)', 'rgb(242, 243, 245)']);
     await axe(page, '#context-panel', 'light, Hardware');
     await place(page, 'Lab');
     await axe(page, '#context-panel', 'light, Lab');

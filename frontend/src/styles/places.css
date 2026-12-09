@@ -11,8 +11,8 @@
   box-shadow: none;
 }
 .stage .tg-dock {
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
   box-shadow: var(--overlay-shadow);
 }

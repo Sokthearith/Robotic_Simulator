@@ -30,6 +30,8 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  /* A toggle flips at once: fading text and fill at different rates passes through unreadable pairs. */
+  transition: none;
 }
 .sim-btn:hover:not(:disabled) {
   background: var(--surface-3);
@@ -45,6 +47,7 @@
   color: var(--on-primary);
 }
 .sim-btn[aria-pressed='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 88%, var(--text));
   color: var(--on-primary);
 }
 .sim-btn-primary {

@@ -4,7 +4,7 @@
  * 7's start view, first: `builder.spec.ts`), each showing its view,
  * the tabs work with the mouse, the keyboard and the route (`#/build/<tab>`),
  * the place scrolls (the app's body doesn't), axe finds no violation, and the
- * rail links to it. The views themselves are P6-T7, T8
+ * place tab links to it. The views themselves are P6-T7, T8
  * and T10's (`editor.spec.ts`, `diagram.spec.ts`, `hardware-setup.spec.ts`).
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -102,7 +102,7 @@ test('the robot editor opens with its four views in tabs, usable by keyboard, sc
   expect(external, 'no CDN or other external requests').toEqual([]);
 });
 
-test('the rail opens the editor (Build), and Simulate goes back to the 3D view', async ({ page }) => {
+test('the Build tab opens the editor (Build), and Simulate goes back to the 3D view', async ({ page }) => {
   await page.goto('/');
   const link = page.getByRole('navigation', { name: 'Places' }).getByRole('link', { name: 'Build' });
   await expect(link).toBeVisible();
