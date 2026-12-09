@@ -2,7 +2,7 @@
  * The robot builder, the editor's start view (Phase 7, ADR-0023; ✅ P7-T13).
  *
  * The shell is picked up because its file exists (Vite's `import.meta.glob`,
- * the P7-T1 hook): `BUILDER_READY` is true, so `editor/main.ts` adds a
+ * the P7-T1 hook): `BUILDER_READY` is true, so `editor/mount.ts` adds a
  * *Builder* tab (`#tab-builder`, `#panel-builder`, mount point
  * `#editor-builder`) before the others and opens it first (without a `#tab`
  * in the URL).
@@ -30,6 +30,11 @@ export interface BuilderContext {
   table: TableApi;
   /** The 3D preview's card (`#editor-preview`): the builder shows it beside its build list. */
   preview: HTMLElement;
+  /**
+   * Phase 8 (ADR-0031): *Try in the simulator* opens this robot in the same
+   * app (`#/simulate`) instead of a new browser tab. Without it, a new tab.
+   */
+  openInSimulator?(name: string): void;
 }
 
 export interface BuilderShellModule {

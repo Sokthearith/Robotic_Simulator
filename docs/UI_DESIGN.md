@@ -1,127 +1,109 @@
-# 🎨 UI Design Guide
+# 🎨 UI Design Guide (Studio)
 
-> **Goal:** a beginner should open the app and move a robot within 30 seconds,
+> **Goal:** a beginner opens the app and moves a robot within 30 seconds,
 > without reading anything. Advanced tools appear only when someone asks for
 > them.
 >
-> Status: 🟡 **partly applied**. Phase 1.5 Step 1 applied the colour tokens,
-> fonts, Lucide icons, focus ring and reduced-motion rule to the ported v4
-> layout. Phase 2 added the hardware parts: the `Simulate | Hardware` mode
-> switch, the connect wizard, the **STOP**
-> button with `Space`, the fault banner, the status bar and the mode colour.
-> They are checked with axe in `frontend/tests/e2e/hardware.spec.ts`. Phase 3
-> (P3-T9) added ✅ **Enable motors**, the ✅ **speed limit**, the ✅ **ghost
-> robot**, refusals in plain words and the motors and stale-telemetry state in
-> the status bar (axe-checked in `frontend/tests/e2e/hardware-motion.spec.ts`).
-> P3-T10 built ✅ wizard step ④ *Test & enable*: jog ±5°, flip direction,
-> *Set zero here* and *Enable motors* (axe-checked in `wizard-jog.spec.ts`).
-> P4-T9 added ✅ **Network (Wi-Fi)** to step ①, with the network notice and
-> recent addresses (axe-checked in `network-connect.spec.ts`), and made the
-> wizard follow the device's capabilities: channels in plain words, unusable
-> channels marked, no *Set zero here* on a board without it
-> (axe-checked in `capabilities.spec.ts`).
-> The rest of the layout in §2 and the other components in §5 come in later
-> phases.
+> Status: 🟡 **Phase 8 in progress.** S1 (2026-12-09) built the **Studio**
+> shell: one app with four places, the design tokens for both themes, the top
+> bar, rail, context panel, status bar, hash routes, *Next step* hints, ⓘ
+> tooltips and the help popover (`frontend/index.html`, `src/styles.css`,
+> `src/shell/`; checked in `tests/e2e/shell.spec.ts`). The feature panels were
+> moved into their places with their old look; S2 (Build, Simulate) and S3
+> (Hardware, Lab) restyle them ([PLAN-phase-8.md](PLAN-phase-8.md),
+> [PHASE8-CHECKLIST.md](PHASE8-CHECKLIST.md)). Decision:
+> [ADR-0031](adr/0031-one-app-shell.md).
 
 ---
 
-## 1. Design principles
+## 1. Principles
 
-| # | Principle | What it means in practice |
+| # | Principle | In practice |
 |---|---|---|
-| 1 | **Robot first** | The 3D view takes most of the screen. Panels are slim and collapsible. |
-| 2 | **Simple by default, powerful on demand** | A **Basic / Advanced** switch. Basic shows joints, IK target and play paths. Advanced adds frames, collision details, telemetry and PID. |
-| 3 | **Explain as you go** | Every robotics term (FK, IK, TCP, encoder) has an ⓘ tooltip in plain language plus a "Learn more" link to the [glossary](GLOSSARY.md). |
-| 4 | **Always show the state** | The user always knows: which mode (Simulate or Hardware), whether hardware is connected, and whether anything is wrong. |
-| 5 | **Safe by design** | Hardware actions need an explicit *Enable motors* step. **STOP** is always visible and reachable from the keyboard (`Space`) in hardware mode. |
-| 6 | **Same look, two sources** | Simulation and hardware share one layout. Only the mode colour and the data source change. |
+| 1 | **Robot first** | The 3D view fills the middle. Panels are slim, flat and can be hidden. |
+| 2 | **Simple by default** | A **Basic / Advanced** switch. Basic shows the *Next step* hints; Advanced adds the Lab tools (graphs, tuning, motor lab, calibration). |
+| 3 | **Explain as you go** | Robotics words (IK, FK, TCP, encoder…) carry an ⓘ with one plain sentence; [GLOSSARY.md](GLOSSARY.md) has them all. |
+| 4 | **Always show the state** | Mode (Simulation or Hardware), connection and faults are always on screen: mode chip, status bar, fault banner. |
+| 5 | **Safe by design** | *Enable motors* is an explicit step; **STOP** is in the top bar on every place and on `Space` ([SAFETY.md](SAFETY.md)). |
+| 6 | **Calm** | Slate surfaces, **one** indigo accent, thin borders, no glass, no decoration. Colour marks state, never decorates. |
 
 ---
 
-## 2. Layout
+## 2. Layout: one app, four places
 
 ```
-┌───────────────────────────────────────────────────────────────────────────────┐
-│ ◆ Robotic Simulator  │ Robot: [Mini SCARA ▾] │ ( Simulate | Hardware ) │ ☀/☾ ? │  ← top bar (56px)
-├──────────────┬────────────────────────────────────────────────┬───────────────┤
-│ JOINTS       │                                                │ IK TARGET     │
-│ Q1  ━━━●━━━  │                                                │ X  0.260 m    │
-│ Q2  ━━●━━━━  │               3D VIEWPORT                      │ Y  0.150 m    │
-│ Q3  ━━━━●━━  │        (orbit · pan · zoom · drag target)      │ Z  0.300 m    │
-│ [Home]       │                                                │ [Solve] ✓ ok  │
-│              │  ┌ HUD ───────────┐                            │               │
-│ PATHS        │  │ TCP 0.26 0.15… │                            │ ROBOT INFO    │
-│ ○ Circle     │  │ ✓ No collision │                            │ 3 joints      │
-│ ○ Box        │  └────────────────┘                            │ reach 0.65 m  │
-│ [▶ Play]     │                                                │               │
-├──────────────┴────────────────────────────────────────────────┴───────────────┤
-│ ▸ Telemetry (Advanced)          collapsed by default                          │  ← bottom dock
-├───────────────────────────────────────────────────────────────────────────────┤
-│ ● Simulation · 60 fps · solver 2.1 ms                              v0.1.0     │  ← status bar (28px)
-└───────────────────────────────────────────────────────────────────────────────┘
+┌──────┬──────────────────────────────────────────────────────────────────────────┐
+│ ▣    │ ⌂ Robot [SCARA ▾] │ (▷ Simulate | ⏚ Hardware) [Connect] … [⏻ Enable] [✎] [■ STOP] │ ⌁ ☀ ? │ top bar 56 px
+├──────┼──────────────────────────────────────────────────────┬───────────────────┤
+│Build │ [Ortho Iso Front Right Top Fit PNG Drag]   ● Simulation│ Simulate      [⇥] │
+│Simul.│                                                      │ 💡 Next step: …   │
+│Hardw.│                    3D VIEW                           │ IK / FK           │
+│Lab   │                                                      │ Tool target ⓘ     │
+│      │                                       ┌ HUD ───────┐ │ Joint state       │
+│ rail │                                       │ TCP ⓘ …    │ │ Program Jog Charts│
+│ 76px │                                       └────────────┘ │ context panel     │
+├──────┴──────────────────────────────────────────────────────┴───────────────────┤
+│ ● Simulation · No device connected                                    status 28px│
+└─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Left panel (280px):** *what to move*: joints, home, paths.
-- **Right panel (300px):** *where to go and details*: IK target, robot info,
-  and in hardware mode the device panel.
-- **Bottom dock:** telemetry graphs. Hidden in Basic mode, and resizable.
-- **Below 1024px:** the panels become slide-over drawers and the viewport stays
-  full width. **Below 768px:** view-only and joint sliders (teaching on
-  tablets). Hardware control is desktop-only.
+| Place | Route | Middle | Context panel (right) |
+|---|---|---|---|
+| **Build** | `#/build/<tab>` (`builder`, `robot`, `diagram`, `hardware`) | the robot editor covers the view and scrolls (it has its own 3D preview) | none (the editor uses the width) |
+| **Simulate** (default) | `#/simulate` | 3D view, view toolbar, HUD | hardware note, IK/FK, tool target, paths, joint state, Program/Jog/Charts |
+| **Hardware** | `#/hardware` | 3D view, view toolbar, HUD | connect wizard entry, devices, link to *Build → Hardware* setup |
+| **Lab** | `#/lab` | 3D view, telemetry dock at the bottom | Calibration entry, tuning panel with the motor lab |
 
-### Hardware mode additions
-
-```
-top bar:  … ( Simulate | ● Hardware )  [ ⏻ Enable motors ]  [ ■ STOP ]  ← red, always visible
-right:    DEVICE  ESP32-StepperPCB · fw 0.3.1 · /dev/ttyUSB0 · ● connected
-          Channel map:  Q1 → ch0 ✓   Q2 → ch1 ✓   Q3 → — (unmapped)
-viewport: solid robot = measured position · ghost robot = commanded target
-status:   ● Hardware · Motors on · speed 25 % · link 4 ms · telemetry 100 Hz · 0 faults
-          (+ "Position data is late" when the telemetry is stale)
-```
-
-Until the top bar is reorganised (§2), hardware mode below 1536px wide (and
-Simulate mode while a device is connected, since STOP shows then too) makes
-room for *Enable motors* and STOP by hiding the title's subtitle, the theme
-button's text (it keeps its `aria-label` and tooltip) and the latency and IK
-error readouts (`.hw-compact` in `styles.css`). Below 1440px the subtitle, the
-theme text and the latency readout hide in every mode (`.narrow-compact`), and
-the robot picker is capped in width with the full name as its tooltip.
+- **Routes** are hash routes (`src/shell/router.ts`): no server change, the
+  query (`?robot=`, `?theme=light`, `?q=`, `?selftest`) is kept, Back and
+  Forward walk the places, an unknown hash goes to Simulate. The editor's tab
+  is the sub-path and changes it in place (no history entry).
+- **One 3D view.** It sizes to the middle area and pauses while Build covers
+  it. The editor's preview draws only while it is visible.
+- **The draft lives as long as the page.** Leaving Build keeps the editor's
+  draft in memory; its `beforeunload` guard asks before a reload or a close
+  loses unsaved changes. *Try in the simulator* switches to Simulate with the
+  draft loaded (same tab, same WebSocket session).
+- **`editor.html`** redirects old links: `editor.html?x#diagram` →
+  `/?x#/build/diagram`.
+- **Ids are stable.** Every element id of the two old pages is kept; feature
+  modules and specs find their parts by id. Places are marked with
+  `data-places="…"` in `index.html`; the shell hides the rest and writes
+  `<html data-place>`.
 
 ---
 
 ## 3. Colour
 
-The base is **slate** (calm and technical) with an **indigo** primary (friendly
-and educational). Status colours always come **with an icon and text**, never
-colour alone.
+Slate surfaces, one indigo accent. Status colours always come **with an icon
+or a word**, never colour alone. Tokens live in `src/styles.css` (`:root`/`.dark`
+and `.light`); every module's CSS uses them, so both themes follow.
 
-### Tokens (dark theme is the default, since 3D scenes read better on dark)
-
-| Token | Dark | Light | Use |
+| Token | Dark (default) | Light | Use |
 |---|---|---|---|
-| `--bg` | `#0B1120` | `#F8FAFC` | App background |
-| `--surface` | `#111827` | `#FFFFFF` | Panels, cards |
-| `--surface-2` | `#1E293B` | `#F1F5F9` | Inputs, hovered rows |
-| `--border` | `#334155` | `#CBD5E1` | Dividers |
-| `--text` | `#F1F5F9` | `#0F172A` | Body text |
-| `--text-muted` | `#94A3B8` | `#475569` | Labels, units |
-| `--primary` | `#818CF8` | `#4F46E5` | Buttons, focus ring, simulation mode |
-| `--on-primary` | `#0B1120` | `#FFFFFF` | Text on primary |
-| `--live` | `#22C55E` | `#16A34A` | Hardware connected, OK |
-| `--warn` | `#F59E0B` | `#B45309` | Near a joint limit, clamped IK target |
-| `--danger` | `#EF4444` | `#DC2626` | Collision, fault, STOP button |
-| `--viewport-bg` | `#0B1120` → `#111827` gradient | `#E2E8F0` → `#F8FAFC` | 3D background |
+| `--bg` | `#0B0E14` | `#EEF1F6` | Behind the view and Build |
+| `--surface` | `#121722` | `#FFFFFF` | Top bar, rail, panels, overlays |
+| `--surface-2` | `#1A2030` | `#F4F6F9` | Cards, inputs, buttons |
+| `--surface-3` | `#232B3D` | `#E8ECF2` | Hover |
+| `--border` | `#2A3245` | `#D5DBE5` | Dividers, panel edges |
+| `--border-strong` | `#67728E` | `#7C8699` | Control outlines (3:1) |
+| `--text` | `#E6EAF2` | `#0F172A` | Text |
+| `--text-muted` | `#9AA4B8` | `#4A5567` | Labels, units, hints |
+| `--primary` | `#8C93F9` | `#4F46E5` | The one accent: current place, pressed, focus ring, Simulate |
+| `--on-primary` | `#0B0E14` | `#FFFFFF` | Text on primary |
+| `--primary-soft` | primary 16 % on surface | same | Current rail item, hints, pressed toggles |
+| `--live` / `--live-strong` | `#22C55E` | `#16A34A` / `#15803D` | Hardware mode, connected, OK |
+| `--warn` | `#F59E0B` | `#B45309` | Near a limit, clamped, late data |
+| `--danger` | `#F87171` | `#DC2626` | Collision, fault (as text and marks) |
+| `--stop` | `#DC2626` | `#DC2626` | STOP and red fills under white text (4.8:1) |
 
-**3D axis colours** follow the robotics convention everywhere (frames,
-gizmos, graphs): **X red `#EF4444`, Y green `#22C55E`, Z blue `#3B82F6`.**
+Axis colours everywhere: **X red `#EF4444`, Y green `#22C55E`, Z blue
+`#3B82F6`**. The 3D background comes from the viewer's own theme.
 
-**Mode colour:** the mode switch, status bar dot and viewport border tint use
-`--primary` in Simulate and `--live` in Hardware. You can tell the mode at a
-glance.
-
-All text and background pairs meet **WCAG AA (4.5:1)**. Check new tokens with
-a contrast checker before adding them.
+**Mode colour:** `--primary` in Simulate, `--live` in Hardware: the mode
+switch, the mode chip on the view, the status-bar dot and a thin frame around
+the view. All text pairs are AA (4.5:1) on `--bg`, `--surface` and
+`--surface-2`; check new tokens before adding them.
 
 ---
 
@@ -129,13 +111,12 @@ a contrast checker before adding them.
 
 | Role | Font | Size / weight |
 |---|---|---|
-| UI and body | **Plus Jakarta Sans** | 14px / 400–500 (panels), 16px for docs and dialogs |
-| Headings and panel titles | Plus Jakarta Sans | 12px / 600, uppercase, letter-spacing 0.06em |
-| Numbers (joint values, TCP, telemetry) | **JetBrains Mono** with `font-variant-numeric: tabular-nums` | 13px / 500, so digits don't jump while values change |
+| UI and body | **Plus Jakarta Sans** | 14 px / 400–600; 12–13 px in dense panels |
+| Place titles | Plus Jakarta Sans | 17 px / 700 |
+| Section titles | Plus Jakarta Sans | 12 px / 600, uppercase, 0.06 em |
+| Numbers | **JetBrains Mono**, `tabular-nums` | 13 px / 500, so digits don't jump |
 
-Fonts are installed from npm (`@fontsource-variable/plus-jakarta-sans`,
-`@fontsource-variable/jetbrains-mono`), **not** from a CDN, so the app works
-offline. Text is never smaller than 12px.
+Fonts come from npm (offline), never a CDN. Text is never smaller than 12 px.
 
 ---
 
@@ -143,87 +124,59 @@ offline. Text is never smaller than 12px.
 
 | Component | Behaviour |
 |---|---|
-| **Joint slider** | Label + ⓘ, slider, numeric input, unit (`°`/`mm`). Turns `--warn` within 5% of a limit and shows limit ticks. Arrow keys step by 1°/1 mm, and `Shift`+arrow by 10. Double-click resets the joint to home. |
-| **Mode switch** | A segmented control: `Simulate | Hardware`. Switching to Hardware opens the **Connect wizard** if no device is connected. |
-| **Connect wizard** | 4 steps with a progress bar: ① choose port (with *Refresh* and a plain-language "Don't see your board?" help), or **Network (Wi-Fi)**: an address and a port (default 5757) with *Recent* addresses → ② identify (`HELLO`, showing the board name, firmware and channels, and what each channel can do in plain words) → ③ map joints to channels (dropdowns, pre-filled from the robot file) → ④ test each channel with a small jog, then **Enable**. See *The wizard follows the device* below. |
-| **STOP button** | Red, top right, 44px tall, label "STOP" with an icon, keyboard `Space`. Never disabled while hardware is connected. |
-| **Enable motors** ✅ | Next to STOP, 44px, with a power icon. Shown only in hardware mode once a device is connected and every moving joint is mapped. Outlined green when the motors are off ("Enable motors"), filled green when on ("Disable motors"). While a fault is latched, another tab controls the device, or a joint isn't zeroed yet (SAFETY.md rule 8: "Set zero on every joint first (1 of 3 done)", with a **Set zeros in the connect wizard** button that opens step ④), it is `aria-disabled`, stays focusable, and says why in plain words under the hardware note and in a toast when pressed. Every STOP, fault, clear, reconnect or mode change turns the motors off, so it must be pressed again. |
-| **Speed limit** ✅ | In the hardware note of the left panel, only while the motors are on: a 5–100 % slider (`hw.speed` on release) with the value as text. "First moves are slow (25 %) for safety"; every enable starts at 25 % again. |
-| **Hardware note** ✅ | Top of the left panel in hardware mode. Motors off: why the joint sliders are locked and IK only checks reach. Motors on: solid = measured, see-through = commanded, STOP / `Space`. Demo paths stay locked on hardware (no path streaming yet). |
-| **HUD (viewport overlay)** | TCP position, collision status (✓ or ✗ with the pair name), solver time. Semi-transparent surface, so it never hides the robot centre. |
-| **Toast** | Bottom-right, 4 s, for non-blocking info such as "Target was outside reach: moved to the nearest point". Refused moves on hardware use it too: "Refused: the arm would hit the floor (upper_arm and floor). Nothing was sent to the robot." |
-| **Fault banner** | A full-width red bar under the top bar for hardware faults. It stays until acknowledged, has a *Clear fault* action, and explains in plain words with the fault code in small print. |
-| **Empty states** | E.g. "No telemetry yet. Connect hardware or press ▶ Play to record simulated data." Every empty state offers its next action. |
-| **Tooltips** | Delay 400 ms, max 280px, include a "Learn more" link. They also show on keyboard focus, not only on hover. |
+| **Top bar** | Logo (the name shows from 1536 px; below it is the page's `h1` for screen readers) · robot picker · `Simulate | Hardware` · device button · *Enable motors* · *Calibrate* · **STOP** · Advanced · theme · help. Words drop before controls do (§8). |
+| **Rail** | Four links (icon + word), 56 px tall, keyboard reachable; the current place has `aria-current="page"` and the primary-soft fill. |
+| **Context panel** | 360 px (320 px below 1440). A title per place and a *Hide the panel* button; hidden, a *Show panel* button sits on the view. Below 1024 px it is a drawer over the view, closed at start, `Esc` closes it. |
+| **Overlay** | Things on the view (view toolbar, HUD, mode chip, toast): near-opaque surface, thin border, soft offset shadow. |
+| **Next step hint** | One sentence per place with a lightbulb, at the top of its panel (Build: in its header). Shown in Basic, hidden in Advanced. |
+| **ⓘ tooltip** | `.term` + `.term-tip` button + `role="tooltip"` text (`aria-describedby`). Shows on hover after 400 ms and at once on keyboard focus; `Esc` hides it; max 280 px. |
+| **Help** | The `?` button opens a native popover: the four places in one line each, the keys, where the glossary is. |
+| **Buttons** | `.btn` (36 px; `.btn-44` for primary actions), `.btn-primary`, `.seg` for segmented and toggle buttons (`aria-pressed` / `aria-selected`), `.tb-btn` in the top bar. A button that can't be used now is `aria-disabled`, stays focusable and says why. |
+| **Cards** | `.card`: surface-2, thin border, 10 px radius. Never nested. |
+| **Mode switch** | Switching to Hardware opens the connect wizard if no device is connected. |
+| **Connect wizard** | 4 steps: ① port or network → ② identify → ③ map joints → ④ test and enable. It shows what the device says it can do (its `CAPABILITIES`), never what a board name suggests; errors in plain words with the code in the details. |
+| **Enable motors** | Next to STOP, 44 px. Outlined green off, filled green on. `aria-disabled` with the reason in words while it can't be pressed (fault, another tab, a joint not zeroed: *Set zeros in the connect wizard*). Every STOP, fault, reconnect or mode change turns the motors off. |
+| **Hardware note, speed limit** | In Simulate's panel in hardware mode: why the sliders are locked; with motors on, solid = measured, see-through = commanded, and the 5–100 % speed slider (starts at 25 %). |
+| **Toast** | Bottom right of the view, 4–5 s, for non-blocking news and refusals in plain words. |
+| **Fault banner** | Full width under the top bar, red, on every place, until cleared; plain words with the code in small print and *Clear fault*. |
+| **Status bar** | Mode, device and who controls it, link, telemetry rate, motors, faults, "✓ calibrated". |
+| **Empty states** | Say what is missing and offer the next action ("No device connected. Switch to Hardware…"). |
 
-Icons: **Lucide** (SVG, from npm), 18px in panels and 20px in the top bar.
-Icon-only buttons always have `aria-label` and a tooltip. Emoji are never used
-as UI icons; emoji in this doc are for documentation only.
-
----
-
-### The wizard follows the device
-
-The wizard shows what the device says it can do (its `CAPABILITIES`,
-[DEVICE_PROTOCOL.md §4](DEVICE_PROTOCOL.md)), never what a board name
-suggests.
-
-- **Network notice.** Before the first network connect in a browser, the
-  wizard shows: *"Anyone on this network could connect to this device. Use it
-  only on a network you trust, and keep the E-stop within reach."*
-  ([ADR-0010](adr/0010-tcp-transport.md)). Nothing is sent until the user
-  presses **I understand, connect**. The browser remembers that it was read,
-  and the last 5 addresses (`localStorage`; when storage is blocked, nothing
-  is remembered and everything still works).
-- **Channels in plain words.** Step ② lists each channel's motor, encoder,
-  what it can control and what it reports ("closed-loop stepper", "position
-  and speed"). The *For a joint* column says whether it can drive one. An
-  unknown type is shown as the device sent it.
-- **Unsupported controls.** A channel without position control or a position
-  reading is marked in step ③ ("can't hold a position"), and saving refuses it
-  before anything is sent. On a device without `set_zero` in its `features`,
-  step ④ shows the reason instead of *Set zero here*: use *Zero offset* in
-  step ③. The supply voltage (`vbus`) isn't shown anywhere yet, so nothing
-  hides it.
-- **Errors in plain words.** `NOT_SUPPORTED` ("This board can't do that, so
-  nothing was sent"), and over the network `HW_BUSY` ("Another computer is
-  connected to the device at …"), `HW_TIMEOUT` and `HW_NOT_CONNECTED`, each
-  with what to check. The code and the server's text stay in the details.
-
-## 6. 3D viewport
-
-- **Camera:** orbit / pan / zoom (OrbitControls), plus a **view cube** for
-  Front, Top, Side and Iso, and **Frame robot** (`F`).
-- **Grid:** 10 cm minor and 1 m major lines on the floor plane, fading with distance.
-- **Robot materials:** soft PBR (roughness 0.5), with link colours taken from
-  the robot file. The selected joint glows `--primary`, and collision parts
-  glow `--danger`.
-- **IK target:** a draggable sphere with a 3-axis gizmo. Colour shows its
-  state: OK uses primary, clamped uses warn, unreachable uses danger.
-- **Frames:** triads (RGB = XYZ) for the base and TCP by default. All joint
-  frames are shown in Advanced mode.
-- **Trail:** the TCP path while paths play, fading over 3 s.
-- **Ghost robot** ✅ (hardware mode, motors on): translucent `--primary` at 25%
-  opacity shows the commanded pose (`state.q_cmd`), with the solid model showing
-  the measured pose (`state.q`). No shadows, never picked, not collision-checked.
-  It hides whenever the motors are off (after a STOP `q_cmd` still holds the
-  abandoned target). Tests read it through `window.__viewer`.
+Icons: **Lucide** from npm, 18 px (20 px in the rail). Icon-only buttons have
+an `aria-label` and a tooltip. No emoji or Unicode glyphs as UI icons (the
+docs may use emoji).
 
 ---
 
-## 7. Telemetry graphs (Advanced · Phase 5)
+## 6. 3D view and hardware mode
+
+- **Camera:** orbit, pan, zoom; the view toolbar (top left) has orthographic,
+  Iso/Front/Right/Top, *Fit* (`F`), PNG and the target gizmo.
+- **Robot:** colours from the robot file; collision parts glow `--danger`.
+  The IK target is a draggable sphere.
+- **Ghost robot** (hardware mode, motors on): translucent, the commanded pose
+  (`state.q_cmd`); the solid robot is the measured pose. Hidden when the
+  motors are off. Tests read it through `window.__viewer`.
+- **STOP rules** ([SAFETY.md](SAFETY.md)): STOP is in the top bar on **every
+  place**, red (`--stop`), 44 px, never disabled while a device is
+  connected, and `Space` is STOP wherever focus is (text fields excepted).
+  It shows whenever a device is connected, in either mode. The wizard and
+  the calibration dialog carry their own STOP too.
+- **Hardware mode** adds *Enable motors* and *Calibrate* to the top bar, a
+  green frame around the view and the mode chip in green. Hardware control is
+  desktop only.
+
+## 7. Telemetry graphs (Lab · Advanced · Phase 5)
 
 ✅ Built in P5-T7 (`frontend/src/ui/graphs/`), checked with axe in both themes
 in `frontend/tests/e2e/telemetry-graphs.spec.ts`.
 
 - ✅ **Basic / Advanced switch:** the **Advanced** button in the top bar, next
-  to the theme button (`#btn-view`, `aria-pressed`, a chart icon; the word
-  shows from 1536 px wide, below that it is the button's name and tooltip
-  only, as the top bar is full). Basic is the default; the
+  to the theme button (§5). Basic is the default; the
   choice is remembered (`localStorage` `robosim.ui.advanced`) and mirrored on
   `<html data-view="basic|advanced">`. The dock (and the tuning panel, P5-T8)
   show only in Advanced (`ui/viewMode.ts`, which both subscribe to).
-- ✅ **The dock:** at the bottom, between the side panel and the HUD. It starts
+- ✅ **The dock:** at the bottom of the 3D view in the **Lab** place. It starts
   collapsed: a **Telemetry graphs** header button (`aria-expanded`) and a
   one-line summary (live, paused, waiting). Open, it is resizable: drag its top
   edge, or focus the handle (`role="separator"`) and use ↑ ↓ (Shift for bigger
@@ -272,7 +225,7 @@ in `frontend/tests/e2e/telemetry-graphs.spec.ts`.
 
 ---
 
-## 7a. Tuning panel (Advanced · Phase 5)
+## 7a. Tuning panel (Lab · Advanced · Phase 5)
 
 ✅ Built in P5-T8 (`frontend/src/ui/tuning/`), checked with axe in both themes
 in `frontend/tests/e2e/tuning.spec.ts`. What it sends (`hw.gains`, `hw.step`,
@@ -281,8 +234,8 @@ in `frontend/tests/e2e/tuning.spec.ts`. What it sends (`hw.gains`, `hw.step`,
 a backend without it answers `NOT_AVAILABLE`, which the panel puts in plain
 words ("This version of the backend can't do that yet").
 
-- **Where:** a collapsible card on the right, under the top bar and above the
-  HUD, as wide as the HUD. Advanced mode only, collapsed by default: a
+- **Where:** in the **Lab** place's context panel, under *Calibration*.
+  Advanced mode only, collapsed by default: a
   **Tuning** header button (`aria-expanded`) and a one-line summary.
 - **One joint at a time**, chosen from the mapped joints (the device and
   channel are written under it). Empty states, each with its next action: no
@@ -337,7 +290,7 @@ words ("This version of the backend can't do that yet").
   Tab order; **Enter** presses a button (`Space` is STOP while a device is
   connected).
 
-## 7b. Motor lab, calibration and servos (Advanced · Phase 7 area G)
+## 7b. Motor lab, calibration and servos (Lab · Advanced · Phase 7 area G)
 
 🟡 Built in Phase 7 area G (`frontend/src/ui/calibrate/`, `ui/tuning/lab.ts`,
 `ui/calibrated.ts`, `app/bench.ts`, `app/servos.ts`), checked with axe in
@@ -400,47 +353,48 @@ and unit-tested (`tests/unit/areaG.test.ts`). The bench tests on real motors
 
 ---
 
-## 8. Motion
+## 8. Responsive and motion
 
-- UI transitions take 150–200 ms with `ease-out`. Panels slide; nothing bounces.
-- The robot motion itself is **never animated by the UI**: it shows the true
-  simulated or measured pose.
-- With `prefers-reduced-motion`, panel and tooltip transitions are turned off
-  and the trail is hidden.
+| Width | What changes |
+|---|---|
+| ≥ 1536 px | The app name and the word *Advanced* show in the top bar. |
+| 1440 px | Everything fits: robot picker 13 rem, device button 14 rem, panel 360 px. |
+| 1280 px | The words *Robot* and *Calibrate* hide (the controls keep their names), the picker and device button narrow to 10 rem, the panel is 320 px. Hardware mode with Enable, Calibrate and STOP fits without a horizontal scroll (checked in `shell.spec.ts`). |
+| < 1024 px | The context panel becomes a drawer over the view, closed at start. |
+| < 768 px | View and joint sliders only (teaching on tablets); not built yet. |
+
+Transitions are 150–200 ms `ease-out`; nothing bounces. The robot's motion
+is never animated by the UI. With `prefers-reduced-motion`, transitions are
+off.
 
 ---
 
-## 9. Accessibility checklist
+## 9. Accessibility
 
-- [ ] Contrast of at least 4.5:1 for text and 3:1 for UI parts, in both themes
-- [ ] Every control is reachable by keyboard with a visible focus ring (`--primary`, 2px)
-- [ ] Icon-only buttons have `aria-label`
-- [ ] Status is never shown by colour alone (icon + text)
-- [ ] Sliders are `input[type=range]` with `aria-valuetext` (e.g. "45 degrees")
-- [ ] Fault banners and toasts use `role="alert"` / `aria-live="polite"`
-- [ ] Clickable targets are at least 32px in dense panels and 44px for STOP and primary actions
-- [ ] `prefers-reduced-motion` and `prefers-color-scheme` are respected (the user's choice is remembered)
+- [x] AA contrast in both themes (text 4.5:1, control outlines 3:1); axe finds
+  nothing on any place in dark and light (`shell.spec.ts`).
+- [x] Every control is keyboard reachable with a visible 2 px `--primary`
+  focus ring; the rail uses `aria-current`, tabs use WAI-ARIA tabs.
+- [x] Icon-only buttons have `aria-label`; status is never colour alone.
+- [x] Tooltips show on focus and hide on `Esc`.
+- [x] Faults use `role="alert"`, toasts and the HUD `aria-live="polite"`.
+- [x] Targets: 32 px in dense panels, 44 px for STOP, Enable and primary
+  actions, 56 px rail items.
+- [ ] The theme choice is not remembered yet, and `prefers-color-scheme` is
+  not read (dark by default; `?theme=light`).
 
-## 10. Keyboard shortcuts
+## 10. Keyboard
 
 | Key | Action |
 |---|---|
-| `Space` | **STOP** (hardware) / pause path (simulation) |
-| `H` | Go to home pose |
-| `F` | Frame robot in view |
-| `1`–`9` | Select joint; `←` `→` move it |
-| `T` | Toggle the IK target gizmo |
-| `A` | Toggle Basic / Advanced |
-| `?` | Show all shortcuts |
+| `Space` | **STOP** while a device is connected (any place, any focus but a text field) |
+| `F` | Frame the robot |
+| `P` | Pause / resume the telemetry graphs |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo in the builder (only while Build is shown) |
+| `Esc` | Close a dialog, the help popover, the panel drawer, a tooltip |
 
----
+## 11. First run
 
-## 11. First-run experience
-
-1. Welcome card: "Pick a robot to start", with three cards (Two-link arm ·
-   SCARA · 6-DOF arm), each with a thumbnail and difficulty tag.
-2. A coach-mark tour (3 tips, can be skipped): *drag a slider* → *drag the
-   target* → *press Play*.
-3. A "Next steps" card in the right panel: *Make your own robot* (opens the
-   [first-robot guide](GETTING_STARTED.md#make-your-own-robot)) · *Connect
-   hardware*.
+The default place is Simulate with a robot loaded, so the first thing a
+beginner sees is a robot they can drag. The *Next step* hint in each place
+says what to do there. A welcome card and a short tour are 🔮 future.

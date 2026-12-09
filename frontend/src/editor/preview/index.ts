@@ -77,7 +77,13 @@ class PreviewPane {
     this.build();
     this.viewer = new Viewer(this.canvas);
     this.viewer.targetMarker.visible = false;
-    this.viewer.setTheme(!document.documentElement.classList.contains('light'));
+    const dark = () => !document.documentElement.classList.contains('light');
+    this.viewer.setTheme(dark());
+    // Phase 8: the app's theme button is next door now; follow it.
+    new MutationObserver(() => this.viewer.setTheme(dark())).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
     this.viewer.setRobot(this.view.root);
     if (!this.viewer.renderer) {
       this.canvas.append(el('p', { class: 'ed-canvas-note' }, 'This browser has no WebGL, so the 3D preview is off. The table and the diagram still work.'));

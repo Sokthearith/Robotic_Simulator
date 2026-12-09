@@ -1,250 +1,362 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-place="simulate">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Robotic Simulator</title>
   </head>
+  <!-- The Studio app shell (Phase 8, ADR-0031, docs/UI_DESIGN.md): a top bar, a rail with four places
+       (Build, Simulate, Hardware, Lab; hash routes, src/shell/), the 3D view in the middle, a context panel
+       on the right that changes with the place, and a status bar. Element ids are kept from the two old
+       pages: the feature modules and the Playwright specs find their parts by id. -->
   <body class="select-none">
-    <div id="canvas-container" class="absolute inset-0 h-screen w-full"></div>
-
-    <header class="pointer-events-none absolute top-4 right-4 left-4 z-20 flex items-center justify-between">
-      <div class="panel pointer-events-auto flex items-center gap-3 rounded-xl border-l-4 border-l-primary px-4 py-3">
-        <div class="rounded-lg bg-primary/15 p-2 text-primary">
-          <i data-lucide="bot" class="h-5 w-5"></i>
+    <div class="app-shell">
+      <header class="topbar" aria-label="App">
+        <div class="tb-brand">
+          <span class="tb-logo" aria-hidden="true"><i data-lucide="bot" class="icon"></i></span>
+          <h1 class="tb-name">Robotic Simulator</h1>
         </div>
-        <div>
-          <h1 class="flex items-center gap-2 text-sm font-bold tracking-wide whitespace-nowrap uppercase">
-            Robotic Simulator
-            <span class="mode-badge rounded-full border px-2 py-0.5 text-xs font-semibold normal-case">
-              <span aria-hidden="true">●</span> <span id="mode-badge">Simulation</span>
-            </span>
-          </h1>
-          <!-- hw-compact: hidden in hardware mode below 1536 px, where Enable motors and STOP need the room;
-               narrow-compact: hidden in every mode below 1440 px. -->
-          <p class="hw-compact narrow-compact text-xs text-muted">World frame: Z up, X right, Y away from you (metres)</p>
-          <!-- Phase 6 builds the page (ADR-0016); the link is here from P5-T1 so Phase 6 never edits this file. -->
-          <a id="link-editor" href="/editor.html" class="hw-compact inline-flex items-center gap-1 text-xs font-semibold text-primary underline-offset-2 hover:underline">
-            <i data-lucide="pencil-ruler" class="h-3.5 w-3.5" aria-hidden="true"></i> Robot editor
-          </a>
-        </div>
-      </div>
 
-      <div class="pointer-events-auto flex items-center gap-2">
-        <div class="panel flex shrink-0 items-center gap-2 rounded-xl p-1.5">
-          <div class="mode-switch grid grid-cols-2 gap-1" role="group" aria-label="Simulate or use hardware">
-            <button id="btn-sim" type="button" class="seg" aria-pressed="true">Simulate</button>
+        <div class="tb-group tb-robot">
+          <label for="select-robot-type" class="tb-label">
+            <i data-lucide="cpu" class="icon" aria-hidden="true"></i><span class="tb-wide">Robot</span><span class="sr-only tb-narrow-only">Robot</span>
+          </label>
+          <select id="select-robot-type" class="tb-select"></select>
+        </div>
+
+        <div class="tb-group tb-mode">
+          <div class="mode-switch" role="group" aria-label="Simulate or use hardware">
+            <button id="btn-sim" type="button" class="seg" aria-pressed="true">
+              <i data-lucide="play" class="icon" aria-hidden="true"></i> Simulate
+            </button>
             <button id="btn-hw" type="button" class="seg" aria-pressed="false">
-              <i data-lucide="plug" class="icon"></i> Hardware
+              <i data-lucide="plug" class="icon" aria-hidden="true"></i> Hardware
             </button>
           </div>
-          <button id="btn-device" type="button"
-            class="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 text-xs font-semibold whitespace-nowrap hover:text-primary">
-            <i data-lucide="cable" class="icon"></i> <span id="btn-device-label">Connect a device</span>
+          <button id="btn-device" type="button" class="tb-btn tb-device">
+            <i data-lucide="cable" class="icon" aria-hidden="true"></i> <span id="btn-device-label">Connect a device</span>
           </button>
         </div>
 
-        <!-- Phase 3: motion on hardware needs an explicit enable (SAFETY.md rule 1, UI_DESIGN.md §2). -->
-        <button id="btn-enable" type="button" class="enable-button" hidden aria-describedby="hw-enable-reason">
-          <i data-lucide="power" class="h-5 w-5"></i> <span id="btn-enable-label">Enable motors</span>
-        </button>
+        <div class="tb-spacer"></div>
 
-        <!-- Phase 7 mount point (P7-T1): the calibration wizard's button (P7-T26, ui/calibrate/), hidden until it lands. -->
-        <button id="btn-calibrate" type="button" hidden
-          class="panel flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold hover:text-primary">
-          <i data-lucide="ruler" class="icon"></i> Calibrate
-        </button>
-
-        <button id="btn-stop" type="button" class="stop-button" hidden aria-keyshortcuts="Space"
-          title="Stop every motor now (Space)">
-          <i data-lucide="octagon-x" class="h-5 w-5"></i> STOP
-        </button>
-
-        <!-- Basic / Advanced (UI_DESIGN.md §1): Advanced shows the telemetry dock and the tuning panel (P5-T7).
-             Below 1536 px the top bar is full: the word hides, the name stays (aria-label, tooltip). -->
-        <button id="btn-view" type="button" aria-pressed="false" aria-label="Advanced"
-          class="panel flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold aria-pressed:border-primary aria-pressed:text-primary">
-          <i data-lucide="chart-spline" class="icon"></i> <span class="hidden 2xl:inline">Advanced</span>
-        </button>
-
-        <button id="btn-theme-toggle" type="button" aria-label="Switch colour theme" title="Switch colour theme"
-          class="panel flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 transition-transform hover:scale-105 active:scale-95">
-          <span id="theme-icon-sun" class="text-warn"><i data-lucide="sun" class="icon"></i></span>
-          <span id="theme-icon-moon" class="hidden text-primary"><i data-lucide="moon" class="icon"></i></span>
-          <span id="theme-text" class="hw-compact narrow-compact text-xs font-bold">Light mode</span>
-        </button>
-
-        <div class="panel flex items-center gap-4 rounded-xl px-4 py-2">
-          <label for="select-robot-type" class="flex items-center gap-2">
-            <i data-lucide="cpu" class="icon text-primary"></i>
-            <span class="text-xs font-semibold">Robot</span>
-          </label>
-          <select id="select-robot-type"
-            class="max-w-44 cursor-pointer truncate rounded-lg border border-primary/40 bg-surface-2 px-3 py-1.5 text-xs font-bold text-primary focus:outline-none"></select>
-          <!-- Fixed-width readouts: they change every frame while the robot moves, and the top bar is
-               right-aligned, so a growing number would shove every panel to its left. -->
-          <div class="hw-compact narrow-compact border-l border-line pl-4 text-xs text-muted">
-            Latency <span id="hud-latency" class="num inline-block min-w-[8ch] text-right font-bold text-primary">-- ms</span>
-          </div>
-          <div class="hw-compact border-l border-line pl-4 text-xs text-muted">
-            IK error <span id="hud-error" class="num inline-block min-w-[9ch] text-right font-bold text-live">0.00 mm</span>
-          </div>
+        <!-- Safety (SAFETY.md, UI_DESIGN.md §6): Enable motors and STOP, on every place. -->
+        <div class="tb-group tb-safety">
+          <button id="btn-enable" type="button" class="enable-button" hidden aria-describedby="hw-enable-reason">
+            <i data-lucide="power" class="icon" aria-hidden="true"></i> <span id="btn-enable-label">Enable motors</span>
+          </button>
+          <!-- The calibration wizard (P7-T26, ui/calibrate/): shown in hardware mode. Lab links here too. -->
+          <button id="btn-calibrate" type="button" class="tb-btn" hidden title="Calibrate a joint">
+            <i data-lucide="ruler" class="icon" aria-hidden="true"></i><span class="tb-wide">Calibrate</span><span class="sr-only tb-narrow-only">Calibrate</span>
+          </button>
+          <button id="btn-stop" type="button" class="stop-button" hidden aria-keyshortcuts="Space" title="Stop every motor now (Space)">
+            <i data-lucide="octagon-x" class="icon" aria-hidden="true"></i> STOP
+          </button>
         </div>
-      </div>
-    </header>
 
-    <!-- Hardware faults (UI_DESIGN.md §5): stays until cleared. -->
-    <div id="fault-banner" class="fault-banner pointer-events-auto absolute top-24 right-4 left-4 z-30" role="alert" hidden></div>
+        <div class="tb-group tb-tools">
+          <!-- Basic / Advanced (UI_DESIGN.md §1): Advanced adds the Lab tools and hides the beginner hints. -->
+          <button id="btn-view" type="button" class="tb-btn tb-toggle" aria-pressed="false" aria-label="Advanced">
+            <i data-lucide="chart-spline" class="icon" aria-hidden="true"></i><span class="tb-xwide">Advanced</span>
+          </button>
+          <button id="btn-theme-toggle" type="button" class="tb-btn tb-icon" aria-label="Switch colour theme" title="Switch colour theme">
+            <span id="theme-icon-sun" class="text-warn"><i data-lucide="sun" class="icon" aria-hidden="true"></i></span>
+            <span id="theme-icon-moon" class="hidden text-primary"><i data-lucide="moon" class="icon" aria-hidden="true"></i></span>
+            <span id="theme-text" class="sr-only">Light mode</span>
+          </button>
+          <button id="btn-help" type="button" class="tb-btn tb-icon" popovertarget="help-popover" aria-label="Help and keyboard shortcuts" title="Help and keyboard shortcuts">
+            <i data-lucide="circle-help" class="icon" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
 
-    <aside class="panel scroll-thin pointer-events-auto absolute top-[calc(6rem+var(--banner-h,0px))] bottom-12 left-4 z-10 flex w-96 flex-col overflow-y-auto rounded-2xl p-4">
-      <div id="hw-motion-note" class="card mb-3 space-y-2 rounded-xl p-3 text-xs leading-snug" hidden>
-        <p id="hw-note-off">
-          <strong>Hardware mode: motors off.</strong> Press <strong>Enable motors</strong> (top right) to move the
-          real robot with the joint sliders and the IK target. Until then the joint sliders are locked, and IK only
-          checks whether a target is reachable.
-        </p>
-        <p id="hw-enable-reason" class="font-semibold text-warn" hidden></p>
-        <!-- Shown when Enable motors waits for Set zero here (SAFETY.md rule 8): opens step 4 of the wizard. -->
-        <button id="hw-open-zero" type="button" hidden aria-describedby="hw-enable-reason"
-          class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-xs font-semibold hover:text-primary">
-          <i data-lucide="crosshair" class="icon"></i> Set zeros in the connect wizard
-        </button>
-        <div id="hw-note-on" class="space-y-2" hidden>
-          <p>
-            <strong>Motors on.</strong> The joint sliders and the IK target move the real robot. The solid robot is
-            where it is now (measured); the see-through one is where it is going. <strong>STOP</strong> or
-            <kbd>Space</kbd> stops it.
-          </p>
-          <div id="hw-speed">
-            <div class="mb-1 flex items-center justify-between">
-              <label for="hw-speed-slider" class="flex items-center gap-1.5 font-semibold">
-                <i data-lucide="gauge" class="icon text-primary"></i> Speed limit
-              </label>
-              <span id="hw-speed-value" class="num font-bold text-primary">25 %</span>
+      <!-- Hardware faults (UI_DESIGN.md §6): under the top bar, on every place, until cleared. -->
+      <div id="fault-banner" class="fault-banner" role="alert" hidden></div>
+
+      <div class="workspace">
+        <nav class="rail" aria-label="Places">
+          <a id="link-editor" class="rail-link" href="#/build" data-place-link="build">
+            <i data-lucide="blocks" class="icon" aria-hidden="true"></i><span>Build</span>
+          </a>
+          <a id="nav-simulate" class="rail-link" href="#/simulate" data-place-link="simulate">
+            <i data-lucide="play" class="icon" aria-hidden="true"></i><span>Simulate</span>
+          </a>
+          <a id="nav-hardware" class="rail-link" href="#/hardware" data-place-link="hardware">
+            <i data-lucide="cpu" class="icon" aria-hidden="true"></i><span>Hardware</span>
+          </a>
+          <a id="nav-lab" class="rail-link" href="#/lab" data-place-link="lab">
+            <i data-lucide="flask-conical" class="icon" aria-hidden="true"></i><span>Lab</span>
+          </a>
+        </nav>
+
+        <main id="stage" class="stage" aria-label="3D view">
+          <div id="canvas-container"></div>
+
+          <!-- Mode, always next to the robot it applies to. -->
+          <div class="stage-mode">
+            <span class="mode-badge"><span class="mode-dot" aria-hidden="true"></span> <span id="mode-badge">Simulation</span></span>
+          </div>
+
+          <!-- The view toolbar (P7-T8, ui/sim/viewToolbar.ts): ortho/persp, Iso/Front/Right/Top, edges, PNG. -->
+          <div id="view-toolbar" class="overlay stage-toolbar" role="toolbar" aria-label="View" hidden></div>
+
+          <button id="btn-panel-show" type="button" class="overlay stage-panel-show" aria-controls="context-panel" aria-expanded="false" hidden>
+            <i data-lucide="panel-right-open" class="icon" aria-hidden="true"></i> <span>Show panel</span>
+          </button>
+
+          <!-- HUD: where the tool is, reach, interference, solver time (Simulate and Hardware). -->
+          <div class="contents" data-places="simulate hardware">
+            <div class="overlay stage-hud">
+              <div aria-live="polite" class="space-y-1.5">
+                <div class="hud-row"><span class="text-muted"><span class="term">TCP <button type="button" class="term-tip" aria-label="What is the TCP?" aria-describedby="tip-tcp"><i data-lucide="info" aria-hidden="true"></i></button><span role="tooltip" id="tip-tcp" class="tip">Tool centre point: the tip of the tool, the point the robot moves. Its position is in metres in the world frame (Z up).</span></span> (world)</span><span id="hud-tcp" class="num">--</span></div>
+                <div class="hud-row"><span class="text-muted">Target reach</span><span id="hud-reach" class="num">--</span></div>
+                <div class="hud-row"><span class="text-muted">Interference</span><span id="hud-coll" class="num">--</span></div>
+                <div id="hud-coll-detail" class="text-xs leading-snug whitespace-pre-line text-danger"></div>
+                <!-- Each touching pair with its depth (P7-T11, ui/sim/collisionHud.ts). -->
+                <div id="collision-hud" hidden></div>
+              </div>
+              <div class="hud-row hud-sub">
+                <span class="text-muted">Solver <span id="hud-latency" class="num">-- ms</span></span>
+                <span class="text-muted">IK error <span id="hud-error" class="num text-live">0.00 mm</span></span>
+              </div>
             </div>
-            <input type="range" id="hw-speed-slider" min="5" max="100" step="5" value="25" aria-valuetext="25 percent" />
-            <p class="mt-1 text-muted">First moves are slow (25 %) for safety. Every <em>Enable motors</em> starts at 25 % again.</p>
           </div>
-        </div>
-        <p class="text-muted">Demo paths stay off on hardware for now: playing a path on a real robot comes in a later phase.</p>
+
+          <!-- Lab: the telemetry dock (P5-T7) at the bottom of the view. -->
+          <div class="contents" data-places="lab">
+            <section id="telemetry-dock" class="telemetry-dock" aria-label="Telemetry graphs" hidden></section>
+          </div>
+
+          <!-- Build: the robot editor (Phase 6, ADR-0016), mounted on the first visit (src/editor/mount.ts). -->
+          <section id="place-build" class="build-place" aria-labelledby="build-title" data-places="build" hidden>
+            <div class="build-head">
+              <div>
+                <h2 id="build-title" class="place-title">Robot editor</h2>
+                <p class="text-muted">Build a robot from parts or D-H rows, see it in 3D and as a diagram, set up its hardware.</p>
+              </div>
+              <p class="hint"><i data-lucide="lightbulb" class="icon" aria-hidden="true"></i><span><strong>Next step:</strong> pick a template, change a joint or the tool, then press <em>Try in the simulator</em>.</span></p>
+            </div>
+            <div id="build-body" class="build-body"><p class="text-muted">Loading the editor…</p></div>
+          </section>
+
+          <div id="toast" class="toast overlay stage-toast" role="status" aria-live="polite" hidden></div>
+          <pre id="selftest-output" class="overlay num stage-selftest hidden"></pre>
+        </main>
+
+        <aside id="context-panel" class="context scroll-thin" aria-label="Place panel">
+          <!-- ===== Simulate ===== -->
+          <section class="ctx-place" data-places="simulate" aria-labelledby="ctx-title-simulate">
+            <div class="ctx-head">
+              <h2 id="ctx-title-simulate" class="place-title">Simulate</h2>
+              <button type="button" class="ctx-hide" aria-controls="context-panel" aria-expanded="true" aria-label="Hide the panel" title="Hide the panel"><i data-lucide="panel-right-close" class="icon" aria-hidden="true"></i></button>
+            </div>
+            <p class="hint"><i data-lucide="lightbulb" class="icon" aria-hidden="true"></i><span><strong>Next step:</strong> drag the sphere in the view or a slider below to move the tool. <em>Move joints</em> turns each joint yourself.</span></p>
+
+            <div id="hw-motion-note" class="card space-y-2 text-xs leading-snug" hidden>
+              <p id="hw-note-off">
+                <strong>Hardware mode: motors off.</strong> Press <strong>Enable motors</strong> (top bar) to move the
+                real robot with the joint sliders and the IK target. Until then the joint sliders are locked, and IK only
+                checks whether a target is reachable.
+              </p>
+              <p id="hw-enable-reason" class="font-semibold text-warn" hidden></p>
+              <!-- Shown when Enable motors waits for Set zero here (SAFETY.md rule 8): opens step 4 of the wizard. -->
+              <button id="hw-open-zero" type="button" hidden aria-describedby="hw-enable-reason" class="btn btn-44">
+                <i data-lucide="crosshair" class="icon" aria-hidden="true"></i> Set zeros in the connect wizard
+              </button>
+              <div id="hw-note-on" class="space-y-2" hidden>
+                <p>
+                  <strong>Motors on.</strong> The joint sliders and the IK target move the real robot. The solid robot is
+                  where it is now (measured); the see-through one is where it is going. <strong>STOP</strong> or
+                  <kbd>Space</kbd> stops it.
+                </p>
+                <div id="hw-speed">
+                  <div class="mb-1 flex items-center justify-between">
+                    <label for="hw-speed-slider" class="flex items-center gap-1.5 font-semibold">
+                      <i data-lucide="gauge" class="icon text-primary" aria-hidden="true"></i> Speed limit
+                    </label>
+                    <span id="hw-speed-value" class="num font-bold text-primary">25 %</span>
+                  </div>
+                  <input type="range" id="hw-speed-slider" min="5" max="100" step="5" value="25" aria-valuetext="25 percent" />
+                  <p class="mt-1 text-muted">First moves are slow (25 %) for safety. Every <em>Enable motors</em> starts at 25 % again.</p>
+                </div>
+              </div>
+              <p class="text-muted">Demo paths stay off on hardware for now: playing a path on a real robot comes in a later phase.</p>
+            </div>
+
+            <div class="seg-group grid grid-cols-2" role="group" aria-label="Control mode">
+              <button id="btn-mode-ik" type="button" class="seg" aria-pressed="true">
+                <i data-lucide="target" class="icon" aria-hidden="true"></i> Move the tool (IK)
+              </button>
+              <button id="btn-mode-fk" type="button" class="seg" aria-pressed="false">
+                <i data-lucide="sliders-horizontal" class="icon" aria-hidden="true"></i> Move joints (FK)
+              </button>
+            </div>
+
+            <section id="panel-ik" class="space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="section-title flex items-center gap-1.5">
+                  <i data-lucide="crosshair" class="icon text-primary" aria-hidden="true"></i>
+                  <span class="term">Tool target <button type="button" class="term-tip" aria-label="What is IK?" aria-describedby="tip-ik"><i data-lucide="info" aria-hidden="true"></i></button><span role="tooltip" id="tip-ik" class="tip">Inverse kinematics (IK): you say where the tool should be, and the backend works out the joint angles that put it there.</span></span>
+                </h3>
+                <span class="text-xs text-muted">metres, world frame</span>
+              </div>
+
+              <div class="card">
+                <div class="mb-1 flex justify-between text-xs">
+                  <label for="slider-target-x" class="flex items-center gap-1.5 font-semibold">
+                    <span class="axis-dot bg-axis-x" aria-hidden="true"></span> X (right / left)
+                  </label>
+                  <span id="val-target-x" class="num">+0.26 m</span>
+                </div>
+                <input type="range" id="slider-target-x" min="-0.60" max="0.60" step="0.01" value="0.26" />
+              </div>
+
+              <div class="card">
+                <div class="mb-1 flex justify-between text-xs">
+                  <label for="slider-target-y" class="flex items-center gap-1.5 font-semibold">
+                    <span class="axis-dot bg-axis-y" aria-hidden="true"></span> Y (away / towards you)
+                  </label>
+                  <span id="val-target-y" class="num">+0.15 m</span>
+                </div>
+                <input type="range" id="slider-target-y" min="0.02" max="0.70" step="0.01" value="0.15" />
+              </div>
+
+              <div class="card">
+                <div class="mb-1 flex justify-between text-xs">
+                  <label for="slider-target-z" class="flex items-center gap-1.5 font-semibold">
+                    <span class="axis-dot bg-axis-z" aria-hidden="true"></span> Z (height)
+                  </label>
+                  <span id="val-target-z" class="num">+0.30 m</span>
+                </div>
+                <input type="range" id="slider-target-z" min="-0.60" max="0.60" step="0.01" value="0.30" />
+              </div>
+
+              <div class="ctx-section">
+                <h3 class="section-title mb-2 flex items-center gap-1.5">
+                  <i data-lucide="route" class="icon text-primary" aria-hidden="true"></i> Play a path
+                </h3>
+                <div class="grid grid-cols-2 gap-2" role="group" aria-label="Automatic path">
+                  <button id="btn-path-off" type="button" class="seg" aria-pressed="true">Off (manual)</button>
+                  <button id="btn-path-lissajous" type="button" class="seg" aria-pressed="false">3D Lissajous</button>
+                  <button id="btn-path-circle" type="button" class="seg" aria-pressed="false">Circle</button>
+                  <button id="btn-path-box" type="button" class="seg" aria-pressed="false">Pick and place</button>
+                </div>
+              </div>
+            </section>
+
+            <section id="panel-fk" class="hidden space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="section-title flex items-center gap-1.5">
+                  <i data-lucide="rotate-cw" class="icon text-primary" aria-hidden="true"></i>
+                  <span class="term">Joint positions <button type="button" class="term-tip" aria-label="What is FK?" aria-describedby="tip-fk"><i data-lucide="info" aria-hidden="true"></i></button><span role="tooltip" id="tip-fk" class="tip">Forward kinematics (FK): you set each joint, and the backend works out where the tool ends up.</span></span>
+                </h3>
+                <span class="text-xs text-muted" id="fk-unit-label">degrees and mm</span>
+              </div>
+              <div id="joint-sliders-container" class="space-y-2"></div>
+            </section>
+
+            <section class="ctx-section">
+              <h3 class="section-title mb-2 flex items-center justify-between">
+                <span id="telemetry-title">Joint state</span>
+                <span class="num text-xs text-primary" id="telemetry-labels">Q1..Q4</span>
+              </h3>
+              <div id="joint-telemetry-grid" class="grid grid-cols-3 gap-2"></div>
+            </section>
+
+            <!-- Simulation 2.0 (P7-T10, P7-T11): the Program, Jog and Charts tabs; a tab shows when its tool lands. -->
+            <section id="sim-tools" class="sim-tools ctx-section" aria-label="Simulation tools" hidden>
+              <div role="tablist" aria-label="Simulation tools" class="mb-2 flex gap-1">
+                <button id="sim-tab-program" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-program" tabindex="-1" hidden>Program</button>
+                <button id="sim-tab-jog" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-jog" tabindex="-1" hidden>Jog</button>
+                <button id="sim-tab-charts" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-charts" tabindex="-1" hidden>Charts</button>
+              </div>
+              <div id="sim-program" role="tabpanel" aria-labelledby="sim-tab-program" tabindex="0" hidden></div>
+              <div id="sim-jog" role="tabpanel" aria-labelledby="sim-tab-jog" tabindex="0" hidden></div>
+              <div id="sim-charts" role="tabpanel" aria-labelledby="sim-tab-charts" tabindex="0" hidden></div>
+            </section>
+          </section>
+
+          <!-- ===== Hardware ===== -->
+          <section class="ctx-place" data-places="hardware" aria-labelledby="ctx-title-hardware" hidden>
+            <div class="ctx-head">
+              <h2 id="ctx-title-hardware" class="place-title">Hardware</h2>
+              <button type="button" class="ctx-hide" aria-controls="context-panel" aria-expanded="true" aria-label="Hide the panel" title="Hide the panel"><i data-lucide="panel-right-close" class="icon" aria-hidden="true"></i></button>
+            </div>
+            <p class="hint"><i data-lucide="lightbulb" class="icon" aria-hidden="true"></i><span><strong>Next step:</strong> connect a device, map each joint to a channel, then <em>Enable motors</em>. <strong>STOP</strong> or <kbd>Space</kbd> stops every motor.</span></p>
+
+            <section class="ctx-section" aria-labelledby="hw-devices-title">
+              <h3 id="hw-devices-title" class="section-title mb-2">Devices</h3>
+              <div id="hw-devices" class="space-y-2"></div>
+              <button id="hw-connect" type="button" class="btn btn-primary btn-44 mt-3">
+                <i data-lucide="cable" class="icon" aria-hidden="true"></i> Open the connect wizard
+              </button>
+            </section>
+
+            <section class="ctx-section" aria-labelledby="hw-setup-title">
+              <h3 id="hw-setup-title" class="section-title mb-2">
+                <span class="term">Hardware setup <button type="button" class="term-tip" aria-label="What is a hardware profile?" aria-describedby="tip-profile"><i data-lucide="info" aria-hidden="true"></i></button><span role="tooltip" id="tip-profile" class="tip">A hardware profile says which board, motor driver, encoder and pins each joint uses. It is saved beside the robot file.</span></span>
+              </h3>
+              <p class="text-xs text-muted">Boards, motor drivers, encoders, pins and the board's sketch for this robot.</p>
+              <a id="hw-setup-link" href="#/build/hardware" class="btn btn-44 mt-2">
+                <i data-lucide="blocks" class="icon" aria-hidden="true"></i> Open hardware setup in Build
+              </a>
+            </section>
+          </section>
+
+          <!-- ===== Lab ===== -->
+          <section class="ctx-place" data-places="lab" aria-labelledby="ctx-title-lab" hidden>
+            <div class="ctx-head">
+              <h2 id="ctx-title-lab" class="place-title">Lab</h2>
+              <button type="button" class="ctx-hide" aria-controls="context-panel" aria-expanded="true" aria-label="Hide the panel" title="Hide the panel"><i data-lucide="panel-right-close" class="icon" aria-hidden="true"></i></button>
+            </div>
+            <p class="hint"><i data-lucide="lightbulb" class="icon" aria-hidden="true"></i><span><strong>Next step:</strong> connect a device and map a joint, then watch its telemetry below the view or run a step test here.</span></p>
+
+            <div id="lab-basic" class="card lab-basic">
+              <p><strong>The lab tools are Advanced tools.</strong> Telemetry graphs, PID tuning, the motor lab and calibration show in Advanced mode.</p>
+              <button id="lab-show-advanced" type="button" class="btn btn-primary btn-44 mt-2">
+                <i data-lucide="chart-spline" class="icon" aria-hidden="true"></i> Show Advanced tools
+              </button>
+            </div>
+
+            <section class="ctx-section lab-advanced" aria-labelledby="lab-calibrate-title">
+              <h3 id="lab-calibrate-title" class="section-title mb-2">Calibration</h3>
+              <p id="lab-calibrate-note" class="text-xs text-muted">Calibrate checks each joint's wiring, direction, gear ratio, zero and limits, then tunes it. It needs hardware mode and a connected device.</p>
+              <button id="lab-calibrate" type="button" class="btn btn-44 mt-2" aria-describedby="lab-calibrate-note">
+                <i data-lucide="ruler" class="icon" aria-hidden="true"></i> Open the calibration wizard
+              </button>
+            </section>
+
+            <!-- The tuning panel (P5-T8) with the motor lab (Phase 7 area G). -->
+            <section id="tuning-panel" class="tuning-panel" aria-label="Tuning" hidden></section>
+          </section>
+        </aside>
       </div>
 
-      <div class="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg/60 p-1" role="group" aria-label="Control mode">
-        <button id="btn-mode-ik" type="button" class="seg" aria-pressed="true">
-          <i data-lucide="target" class="icon"></i> Move the tool (IK)
-        </button>
-        <button id="btn-mode-fk" type="button" class="seg" aria-pressed="false">
-          <i data-lucide="sliders-horizontal" class="icon"></i> Move joints (FK)
-        </button>
-      </div>
-
-      <section id="panel-ik" class="space-y-4">
-        <div class="flex items-center justify-between">
-          <span class="section-title flex items-center gap-1.5 !text-primary">
-            <i data-lucide="crosshair" class="icon"></i> Tool target (world frame)
-          </span>
-          <span class="text-xs text-muted">metres</span>
-        </div>
-
-        <div class="card rounded-xl p-3">
-          <div class="mb-1 flex justify-between text-xs">
-            <label for="slider-target-x" class="flex items-center gap-1.5 font-semibold text-axis-x">
-              <span class="h-2 w-2 rounded-full bg-axis-x"></span> X (right / left)
-            </label>
-            <span id="val-target-x" class="num font-bold">+0.26 m</span>
-          </div>
-          <input type="range" id="slider-target-x" min="-0.60" max="0.60" step="0.01" value="0.26" />
-        </div>
-
-        <div class="card rounded-xl p-3">
-          <div class="mb-1 flex justify-between text-xs">
-            <label for="slider-target-y" class="flex items-center gap-1.5 font-semibold text-axis-y">
-              <span class="h-2 w-2 rounded-full bg-axis-y"></span> Y (away / towards you)
-            </label>
-            <span id="val-target-y" class="num font-bold">+0.15 m</span>
-          </div>
-          <input type="range" id="slider-target-y" min="0.02" max="0.70" step="0.01" value="0.15" />
-        </div>
-
-        <div class="card rounded-xl p-3">
-          <div class="mb-1 flex justify-between text-xs">
-            <label for="slider-target-z" class="flex items-center gap-1.5 font-semibold text-axis-z">
-              <span class="h-2 w-2 rounded-full bg-axis-z"></span> Z (height)
-            </label>
-            <span id="val-target-z" class="num font-bold">+0.30 m</span>
-          </div>
-          <input type="range" id="slider-target-z" min="-0.60" max="0.60" step="0.01" value="0.30" />
-        </div>
-
-        <div class="border-t border-line pt-3">
-          <div class="section-title mb-2 flex items-center gap-1.5">
-            <i data-lucide="route" class="icon text-primary"></i> Play a path
-          </div>
-          <div class="grid grid-cols-2 gap-2" role="group" aria-label="Automatic path">
-            <button id="btn-path-off" type="button" class="seg" aria-pressed="true">Off (manual)</button>
-            <button id="btn-path-lissajous" type="button" class="seg" aria-pressed="false">3D Lissajous</button>
-            <button id="btn-path-circle" type="button" class="seg" aria-pressed="false">Circle</button>
-            <button id="btn-path-box" type="button" class="seg" aria-pressed="false">Pick and place</button>
-          </div>
-        </div>
-      </section>
-
-      <section id="panel-fk" class="hidden space-y-3">
-        <div class="flex items-center justify-between">
-          <span class="section-title flex items-center gap-1.5 !text-primary">
-            <i data-lucide="rotate-cw" class="icon"></i> Joint positions (FK)
-          </span>
-          <span class="text-xs text-muted" id="fk-unit-label">degrees and mm</span>
-        </div>
-        <div id="joint-sliders-container" class="space-y-2"></div>
-      </section>
-
-      <section class="mt-auto border-t border-line pt-4">
-        <div class="section-title mb-2 flex items-center justify-between">
-          <span id="telemetry-title">Joint state</span>
-          <span class="num text-xs text-primary" id="telemetry-labels">Q1..Q4</span>
-        </div>
-        <div id="joint-telemetry-grid" class="grid grid-cols-3 gap-2"></div>
-      </section>
-    </aside>
-
-    <!-- HUD: TCP / reach / interference -->
-    <div class="panel absolute right-4 bottom-12 z-10 w-80 space-y-1.5 rounded-xl px-4 py-3 text-xs" aria-live="polite">
-      <div class="flex justify-between"><span class="text-muted">TCP (world)</span><span id="hud-tcp" class="num font-bold">--</span></div>
-      <div class="flex justify-between"><span class="text-muted">Target reach</span><span id="hud-reach" class="num font-bold">--</span></div>
-      <div class="flex justify-between"><span class="text-muted">Interference</span><span id="hud-coll" class="num font-bold">--</span></div>
-      <div id="hud-coll-detail" class="text-xs leading-snug whitespace-pre-line text-danger"></div>
-      <!-- Phase 7 mount point: each touching pair with its depth (P7-T11, ui/sim/collisionHud.ts). -->
-      <div id="collision-hud" hidden></div>
+      <!-- Status bar (UI_DESIGN.md §2): mode, device, link, telemetry rate, faults. -->
+      <footer id="status-bar" class="status-bar num" aria-label="Status"></footer>
     </div>
 
-    <!-- Phase 7 mount points (P7-T1; ui/sim/index.ts mounts each tool when its file exists).
-         The view toolbar (P7-T8): ortho/persp, Iso/Front/Right/Top, edges, PNG. -->
-    <div id="view-toolbar" class="panel pointer-events-auto absolute bottom-12 left-[26rem] z-10 rounded-xl p-1.5" role="toolbar" aria-label="View" hidden></div>
-    <!-- Simulation 2.0 (P7-T10, P7-T11): the Program, Jog and Charts tabs; a tab shows when its tool lands. -->
-    <section id="sim-tools" class="sim-tools panel pointer-events-auto absolute top-24 right-4 z-10 w-96 rounded-2xl p-3" aria-label="Simulation tools" hidden>
-      <div role="tablist" aria-label="Simulation tools" class="mb-2 flex gap-1">
-        <button id="sim-tab-program" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-program" tabindex="-1" hidden>Program</button>
-        <button id="sim-tab-jog" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-jog" tabindex="-1" hidden>Jog</button>
-        <button id="sim-tab-charts" role="tab" type="button" class="seg" aria-selected="false" aria-controls="sim-charts" tabindex="-1" hidden>Charts</button>
-      </div>
-      <div id="sim-program" role="tabpanel" aria-labelledby="sim-tab-program" tabindex="0" hidden></div>
-      <div id="sim-jog" role="tabpanel" aria-labelledby="sim-tab-jog" tabindex="0" hidden></div>
-      <div id="sim-charts" role="tabpanel" aria-labelledby="sim-tab-charts" tabindex="0" hidden></div>
-    </section>
-    <!-- The calibration wizard (P7-T26, ui/calibrate/), opened by Calibrate. -->
+    <!-- The calibration wizard's dialog (P7-T26, ui/calibrate/), opened by Calibrate. -->
     <section id="calibrate-panel" class="calibrate-panel" aria-label="Calibration wizard" hidden></section>
 
-    <!-- Phase 5 mount points: the telemetry dock (P5-T7) and the tuning panel (P5-T8). Hidden until they land. -->
-    <section id="telemetry-dock" class="telemetry-dock" aria-label="Telemetry graphs" hidden></section>
-    <section id="tuning-panel" class="tuning-panel" aria-label="Tuning" hidden></section>
-
-    <div id="toast" class="toast panel absolute right-4 bottom-44 z-30 max-w-sm rounded-xl px-4 py-3 text-xs" role="status" aria-live="polite" hidden></div>
-
-    <!-- Status bar (UI_DESIGN.md §2): mode, device, link, telemetry rate, faults. -->
-    <footer id="status-bar" class="status-bar num absolute right-0 bottom-0 left-0 z-20" aria-label="Status"></footer>
-
-    <pre id="selftest-output" class="panel num absolute top-24 right-4 z-30 hidden max-h-[70vh] max-w-xl overflow-auto rounded-xl p-3 !text-xs"></pre>
+    <!-- Help (the ? in the top bar): a native popover, closed with Esc or a click outside. -->
+    <div id="help-popover" class="help-popover" popover aria-labelledby="help-title">
+      <h2 id="help-title" class="place-title">Help</h2>
+      <dl class="help-places">
+        <dt>Build</dt><dd>make or change a robot: parts, D-H table, diagram, hardware setup</dd>
+        <dt>Simulate</dt><dd>move the robot in 3D: tool target, joints, paths, programs</dd>
+        <dt>Hardware</dt><dd>connect a board, map joints, enable the motors</dd>
+        <dt>Lab</dt><dd>telemetry graphs, tuning, the motor lab, calibration (Advanced)</dd>
+      </dl>
+      <h3 class="section-title mt-3 mb-1">Keys</h3>
+      <dl class="help-keys">
+        <dt><kbd>Space</kbd></dt><dd>STOP every motor (while a device is connected)</dd>
+        <dt><kbd>F</kbd></dt><dd>frame the robot in the view</dd>
+        <dt><kbd>P</kbd></dt><dd>pause or resume the telemetry graphs</dd>
+        <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></dt><dd>undo / redo in the builder</dd>
+      </dl>
+      <p class="mt-3 text-xs text-muted">Words like IK, FK and TCP have an <i data-lucide="info" class="inline-icon" aria-hidden="true"></i> button: press it or point at it for a short explanation. All terms are in <code>docs/GLOSSARY.md</code>.</p>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

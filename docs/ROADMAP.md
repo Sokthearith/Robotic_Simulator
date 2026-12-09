@@ -135,7 +135,7 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 
 | Step | Status |
 |---|---|
-| S1 Shell and Studio design tokens, UI_DESIGN.md | 🟡 in progress |
+| S1 Shell and Studio design tokens, UI_DESIGN.md | ✅ |
 | S2 Build and Simulate places | 📋 |
 | S3 Hardware and Lab places | 📋 |
 

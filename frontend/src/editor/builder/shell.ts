@@ -351,9 +351,21 @@ class Builder implements BuilderActions {
     try {
       const reply = await saveTryDraft(name, draft);
       const href = `/?robot=${encodeURIComponent(reply.name)}`;
-      const link = el('a', { href, target: '_blank', rel: 'noopener', class: 'ed-link', id: 'bd-try-link' }, `Open ${reply.name} in the simulator`);
-      this.say('ok', 'Ready to try. ', link);
-      window.open(href, '_blank', 'noopener');
+      const open = this.ctx.openInSimulator;
+      if (open) {
+        // One app (Phase 8): switch to Simulate with the draft loaded; the link does the same.
+        const link = el('a', { href, class: 'ed-link', id: 'bd-try-link' }, `Open ${reply.name} in the simulator`);
+        link.addEventListener('click', (event) => {
+          event.preventDefault();
+          open(reply.name);
+        });
+        this.say('ok', 'Ready to try. ', link);
+        open(reply.name);
+      } else {
+        const link = el('a', { href, target: '_blank', rel: 'noopener', class: 'ed-link', id: 'bd-try-link' }, `Open ${reply.name} in the simulator`);
+        this.say('ok', 'Ready to try. ', link);
+        window.open(href, '_blank', 'noopener');
+      }
     } catch (err) {
       this.say('error', `Not ready to try: ${message(err)}`);
     } finally {
@@ -381,6 +393,7 @@ class Builder implements BuilderActions {
 
   private onKey(event: KeyboardEvent): void {
     if (!this.visible || !(event.ctrlKey || event.metaKey) || event.altKey || isTyping(event.target)) return;
+    if (!this.host.checkVisibility()) return; // another place of the app is shown (Phase 8)
     const key = event.key.toLowerCase();
     if (key === 'z' && !event.shiftKey) {
       event.preventDefault();

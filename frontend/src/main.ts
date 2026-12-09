@@ -2,15 +2,22 @@ import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
 import {
+  Blocks,
   Bot,
   Cable,
   ChartSpline,
+  CircleHelp,
   Cpu,
   Crosshair,
+  FlaskConical,
   Gauge,
+  Info,
+  Lightbulb,
   Moon,
   OctagonX,
-  PencilRuler,
+  PanelRightClose,
+  PanelRightOpen,
+  Play,
   Plug,
   Power,
   RotateCw,
@@ -29,6 +36,7 @@ import type { PathType } from './app/paths';
 import type { RobotSummary } from './api/messages';
 import { fetchRobotList, movingJoints } from './robots/description';
 import { runSelfTest } from './selftest/selftest';
+import { mountShell } from './shell';
 import { ConnectWizard, ConnectWizardView } from './ui/connectWizard';
 import { mount as mountGraphs } from './ui/graphs';
 import { HardwareShellView } from './ui/hardwareShell';
@@ -38,15 +46,22 @@ import { bindViewButton } from './ui/viewMode';
 
 createIcons({
   icons: {
+    Blocks,
     Bot,
     Cable,
     ChartSpline,
+    CircleHelp,
     Cpu,
     Crosshair,
+    FlaskConical,
     Gauge,
+    Info,
+    Lightbulb,
     Moon,
     OctagonX,
-    PencilRuler,
+    PanelRightClose,
+    PanelRightOpen,
+    Play,
     Plug,
     Power,
     RotateCw,
@@ -77,9 +92,8 @@ declare global {
 const params = new URLSearchParams(window.location.search);
 const SELFTEST = params.has('selftest');
 
-/** URL parameters, as in v4: ?robot=<file name>, ?theme=light, ?q=1,2,3 (display units), ?path=&t= */
+/** URL parameters, as in v4: ?robot=<file name>, ?q=1,2,3 (display units), ?path=&t= (?theme=light is read at start). */
 function applyUrlParams(app: App): void {
-  if (params.get('theme') === 'light') app.toggleTheme();
   const q = params.get('q');
   if (q) {
     app.setMode('fk');
@@ -156,6 +170,9 @@ async function boot(): Promise<void> {
     hardware,
     openWizard: () => wizard.open(),
   });
+  if (params.get('theme') === 'light') app.toggleTheme(); // before the editor may mount (Build)
+  // Phase 8 (ADR-0031): one app, four places on hash routes (#/build, #/simulate, #/hardware, #/lab).
+  mountShell({ app, hardware, wizard });
   app.start();
   if (SELFTEST) {
     void runSelfTest(app);

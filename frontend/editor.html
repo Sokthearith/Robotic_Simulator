@@ -4,72 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Robot editor · Robotic Simulator</title>
+    <!-- Phase 8 (ADR-0031): the robot editor is the app's Build place. Old links still work:
+         /editor.html?robot=x#diagram goes to /?robot=x#/build/diagram (the query is kept). -->
+    <script>
+      (function () {
+        var tab = location.hash.replace(/^#\/?/, '');
+        location.replace('/' + location.search + '#/build' + (tab ? '/' + tab : ''));
+      })();
+    </script>
   </head>
-  <!-- The robot editor (Phase 6, ADR-0016). P6-T1 builds the shell; each tab's
-       view mounts itself into its #editor-* element (src/editor/*/index.ts) and
-       replaces the placeholder there. The page scrolls (overflow-auto): the
-       main app's body doesn't (styles.css). -->
-  <body class="min-h-screen overflow-auto bg-bg text-fg">
-    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-6">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-primary/15 p-2 text-primary">
-          <i data-lucide="pencil-ruler" class="h-5 w-5" aria-hidden="true"></i>
-        </div>
-        <div>
-          <h1 class="text-sm font-bold tracking-wide uppercase">Robot editor</h1>
-          <p class="text-xs text-muted">Build a robot from D-H rows, see it in 3D and as a diagram, set up its hardware</p>
-        </div>
-      </div>
-      <a href="/" class="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-primary underline-offset-2 hover:underline">
-        <i data-lucide="arrow-left" class="h-4 w-4" aria-hidden="true"></i> Back to the simulator
-      </a>
-    </header>
-
-    <main class="mx-auto max-w-7xl px-4 py-4 sm:px-6">
-      <div role="tablist" aria-label="Editor views" class="mb-4 flex gap-2">
-        <button id="tab-robot" role="tab" type="button" aria-selected="true" aria-controls="panel-robot" class="seg min-h-11 px-4">
-          <i data-lucide="pencil-ruler" class="h-4 w-4" aria-hidden="true"></i> Robot
-        </button>
-        <button id="tab-diagram" role="tab" type="button" aria-selected="false" aria-controls="panel-diagram" tabindex="-1" class="seg min-h-11 px-4">
-          <i data-lucide="waypoints" class="h-4 w-4" aria-hidden="true"></i> Diagram
-        </button>
-        <button id="tab-hardware" role="tab" type="button" aria-selected="false" aria-controls="panel-hardware" tabindex="-1" class="seg min-h-11 px-4">
-          <i data-lucide="cpu" class="h-4 w-4" aria-hidden="true"></i> Hardware
-        </button>
-      </div>
-
-      <section id="panel-robot" role="tabpanel" aria-labelledby="tab-robot" tabindex="0" class="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div id="editor-table" class="card rounded-xl p-4">
-          <h2 class="section-title">Joints</h2>
-          <p class="mt-2 text-sm text-muted">
-            Coming soon (P6-T7): start from a preset, then edit each joint's D-H row and limits, add and remove joints, save.
-          </p>
-        </div>
-        <div id="editor-preview" class="card min-h-64 rounded-xl p-4">
-          <h2 class="section-title">3D preview</h2>
-          <p class="mt-2 text-sm text-muted">Coming soon (P6-T7): the robot in 3D, following every edit, with its joint frames drawn.</p>
-        </div>
-      </section>
-
-      <section id="panel-diagram" role="tabpanel" aria-labelledby="tab-diagram" tabindex="0" hidden>
-        <div id="editor-diagram" class="card rounded-xl p-4">
-          <h2 class="section-title">Kinematic diagram</h2>
-          <p class="mt-2 text-sm text-muted">
-            Coming soon (P6-T8): the robot as a textbook diagram, seen from the side, the front and the top.
-          </p>
-        </div>
-      </section>
-
-      <section id="panel-hardware" role="tabpanel" aria-labelledby="tab-hardware" tabindex="0" hidden>
-        <div id="editor-hardware" class="card rounded-xl p-4">
-          <h2 class="section-title">Hardware setup</h2>
-          <p class="mt-2 text-sm text-muted">
-            Coming soon (P6-T10): for each joint, pick the board, link, motor driver, encoder and pins, then save a hardware profile and
-            download the board's sketch.
-          </p>
-        </div>
-      </section>
-    </main>
-    <script type="module" src="/src/editor/main.ts"></script>
+  <body>
+    <p><a href="/#/build">Open the robot editor</a></p>
   </body>
 </html>

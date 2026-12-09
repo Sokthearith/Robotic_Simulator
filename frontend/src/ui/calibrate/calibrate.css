@@ -106,7 +106,7 @@
   padding: 0 18px;
   border: 0;
   border-radius: 10px;
-  background: var(--danger);
+  background: var(--stop);
   color: #fff;
   font: 700 15px/1 var(--font-sans);
   letter-spacing: 0.06em;
@@ -147,7 +147,7 @@
 }
 .g-status-danger .g-status-icon,
 .g-callout-danger > .g-status-icon {
-  background: var(--danger);
+  background: var(--stop);
   color: #fff;
 }
 .g-status-danger {

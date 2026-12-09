@@ -63,8 +63,12 @@ export class Viewer {
   private ghost: GhostRobot | null = null;
   private dark = true;
 
-  constructor(container: HTMLElement, preserveDrawingBuffer = false) {
-    this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 100);
+  constructor(
+    private readonly container: HTMLElement,
+    preserveDrawingBuffer = false,
+  ) {
+    const [w, h] = containerSize(container);
+    this.camera = new THREE.PerspectiveCamera(45, w / h, 0.05, 100);
     this.camera.position.set(1.55, 1.15, 1.75);
     this.rig = new CameraRig(this.camera);
 
@@ -135,6 +139,8 @@ export class Viewer {
 
     this.setTheme(true);
     window.addEventListener('resize', () => this.onResize());
+    // Phase 8: the view fills its place in the app shell, not the window.
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.onResize()).observe(container);
   }
 
   setTheme(dark: boolean): void {
@@ -320,9 +326,19 @@ export class Viewer {
   }
 
   private onResize(): void {
-    this.rig.setAspect(window.innerWidth / window.innerHeight);
-    this.renderer?.setSize(window.innerWidth, window.innerHeight);
+    // A hidden container (0 × 0) keeps the last size: nothing is drawn there anyway.
+    if (this.container.clientWidth === 0 || this.container.clientHeight === 0) return;
+    const [w, h] = containerSize(this.container);
+    this.rig.setAspect(w / h);
+    this.renderer?.setSize(w, h);
   }
+}
+
+/** The container's size in CSS pixels, or the window's while it has none (not laid out yet). */
+function containerSize(container: HTMLElement): [number, number] {
+  const w = container.clientWidth;
+  const h = container.clientHeight;
+  return w > 0 && h > 0 ? [w, h] : [window.innerWidth, window.innerHeight];
 }
 
 /** WebGL renderer and orbit controls, or null where WebGL is unavailable (v4 kept running). */
@@ -333,7 +349,8 @@ function createRenderer(
 ): { renderer: THREE.WebGLRenderer; controls: OrbitControls } | null {
   try {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer });
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    const [w, h] = containerSize(container);
+    renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;

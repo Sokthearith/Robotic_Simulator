@@ -24,7 +24,7 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 1200, // three.js is ~700 kB minified; one chunk is fine offline
     rollupOptions: {
-      // Two pages: the app, and the robot editor (Phase 6, ADR-0016).
+      // One app (Phase 8, ADR-0031). editor.html only redirects old links to /#/build.
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         editor: fileURLToPath(new URL('./editor.html', import.meta.url)),

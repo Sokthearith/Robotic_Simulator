@@ -2,7 +2,8 @@
  * The robot builder (Phase 7, ADR-0023, P7-T13), the editor's start view:
  * pick a template, insert a joint, fit a gripper, mount it on a wall, undo and
  * redo (keys and buttons), watch the stats change, save, then *Try in the
- * simulator* opens the main app with the draft loaded. axe clean. The robot
+ * simulator* switches to the Simulate place with the draft loaded (Phase 8:
+ * one app, so no new tab). axe clean. The robot
  * it saves is deleted at the end.
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -35,12 +36,12 @@ test.afterAll(async ({ request }) => {
   await request.delete(`/api/editor/robots/${NAME}`);
 });
 
-test('build from a template, insert, gripper, wall mount, undo/redo, stats, save, try it in the simulator', async ({ page, context }) => {
+test('build from a template, insert, gripper, wall mount, undo/redo, stats, save, try it in the simulator', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.request.delete(`/api/editor/robots/${NAME}`);
 
-  await page.goto('/editor.html');
+  await page.goto('/#/build');
   await expect(page.getByRole('tab', { name: 'Builder' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.bd-template')).toHaveCount(8);
   await expect(page.locator('.bd-empty')).toContainText("wasn't made with the builder");
@@ -119,21 +120,22 @@ test('build from a template, insert, gripper, wall mount, undo/redo, stats, save
   await expect(page.locator('#panel-builder .bd-status')).toContainText(`Saved as ${NAME}`);
   await expect(page.locator('.ed-chip')).toHaveText('Saved');
 
-  // Try in the simulator: a .draft beside it, opened in the main app.
-  const popup = context.waitForEvent('page');
+  // Try in the simulator: a .draft beside it, opened in the Simulate place of the same app.
   await page.getByRole('button', { name: 'Try in the simulator' }).click();
-  const app = await popup;
   await expect(page.locator('#bd-try-link')).toHaveAttribute('href', `/?robot=${NAME}.draft`);
-  await app.waitForLoadState();
-  expect(app.url()).toContain(`robot=${NAME}.draft`);
-  await expect(app.locator('#select-robot-type')).toHaveValue(`${NAME}.draft`, { timeout: 15_000 });
-  await expect(app.locator('#hud-coll')).toHaveText(/Clear/, { timeout: 15_000 });
-  await app.close();
+  await expect(page).toHaveURL(new RegExp(`robot=${NAME}\\.draft#/simulate$`));
+  await expect(page.locator('#place-build')).toBeHidden();
+  await expect(page.locator('#select-robot-type')).toHaveValue(`${NAME}.draft`, { timeout: 15_000 });
+  await expect(page.locator('#hud-coll')).toHaveText(/Clear/, { timeout: 15_000 });
+  // Back returns to the builder, with the draft still there.
+  await page.goBack();
+  await expect(page.locator('#place-build')).toBeVisible();
+  expect(await mountOf(page)).toEqual({ type: 'wall', height: '600mm' });
   expect(errors).toEqual([]);
 });
 
 test('a robot not made with the builder: pick a template; the Robot tab keeps the D-H table', async ({ page }) => {
-  await page.goto('/editor.html');
+  await page.goto('/#/build');
   await expect(page.locator('.bd-empty')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try in the simulator' })).toBeDisabled();
   await page.getByRole('button', { name: 'Edit it as a D-H table' }).click();

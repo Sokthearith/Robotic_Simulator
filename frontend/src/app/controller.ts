@@ -23,7 +23,7 @@
 import type { IkResult, RobotModelJson, RobotSummary, StateMessage, Vec3 } from '../api/messages';
 import { WsRequestError, type WsClient } from '../api/ws';
 import { InterferenceChecker, type InterferenceResult } from '../collision/interference';
-import { checkerOptions, fetchRobotModel, toSi } from '../robots/description';
+import { checkerOptions, fetchRobotList, fetchRobotModel, toSi } from '../robots/description';
 import type { ModelRig } from '../robots/types';
 import type { Mode } from '../ui/panels';
 import { Ui } from '../ui/panels';
@@ -396,11 +396,29 @@ export class App {
     this.viewer.render();
   }
 
+  /**
+   * Phase 8: true while another place covers the 3D view (Build): no frames
+   * are drawn and no IK is sent until it is shown again.
+   */
+  paused = false;
+
   start(): void {
     const loop = () => {
       requestAnimationFrame(loop);
-      this.frame();
+      if (!this.paused) this.frame();
     };
     loop();
+  }
+
+  /**
+   * Phase 8: a robot file was just written (the editor's *Try in the
+   * simulator*): read the robot list again and open it, fresh from the backend.
+   */
+  async openNewRobot(name: string): Promise<void> {
+    const list = await fetchRobotList();
+    this.robots.splice(0, this.robots.length, ...list);
+    this.ui.fillRobotOptions(list, name);
+    this.models.delete(name);
+    await this.setRobot(name);
   }
 }
