@@ -1,8 +1,8 @@
-/* ---- responsive top bar (UI_DESIGN.md §8): 1536+, 1440, 1280 ----------------
-   The app name shows from 1536 px (at 1440 px hardware mode needs the room);
-   the word Advanced from 1280 px. */
+/* ---- responsive top bar (UI_DESIGN.md §8): 1800+, 1600, below ---------------
+   The app name and the quick jump's words show from 1800 px; the word Advanced
+   and the other labels from 1600 px (hardware mode needs the room below that). */
 
-@media (min-width: 1536px) {
+@media (min-width: 1800px) {
   .tb-brand .tb-name {
     position: static;
     width: auto;
@@ -11,15 +11,15 @@
     clip-path: none;
   }
 }
-@media (min-width: 1440px) {
+@media (min-width: 1600px) {
   .tb-xwide {
     display: inline;
   }
 }
 
-/* Below 1440 px: the robot and Calibrate words go (the controls keep their names),
+/* Below 1600 px: the robot and Calibrate words go (the controls keep their names),
    the picker and the device button get narrower. */
-@media (max-width: 1439px) {
+@media (max-width: 1599px) {
   .tb-wide,
   .place-tab .icon {
     display: none;

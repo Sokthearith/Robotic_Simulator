@@ -131,10 +131,10 @@ Fonts come from npm (offline), never a CDN. Text is never smaller than 12 px.
 
 | Component | Behaviour |
 |---|---|
-| **Top bar** | 48 px. Logo (the name shows from 1536 px; below it is the page's `h1` for screen readers) · the four places as tabs · robot picker · `Simulate | Hardware` · device button · *Enable motors* · *Calibrate* · **STOP** · Advanced · theme · help. Words drop before controls do (§8). |
-| **Place tabs** | Four links in the top bar (icon + word; the icons hide below 1440 px), keyboard reachable; the current place has `aria-current="page"` and a 2 px primary underline. |
+| **Top bar** | 48 px. Logo (the name shows from 1800 px; below it is the page's `h1` for screen readers) · the four places as tabs · robot picker · `Simulate | Hardware` · device button · *Enable motors* · *Calibrate* · **STOP** · Advanced · theme · help. Words drop before controls do (§8). |
+| **Place tabs** | Four links in the top bar (icon + word; the icons hide below 1600 px), keyboard reachable; the current place has `aria-current="page"` and a 2 px primary underline. |
 | **Context panel** | On the left, 320 px (300 px below 1440). A title per place and a *Hide the panel* button; hidden, a *Show panel* button sits on the view. Below 1024 px it is a drawer over the view from the left, closed at start, `Esc` closes it. |
-| **Quick jump** | `Ctrl`+`K` or the search button in the top bar (its words show from 1536 px): a dialog with one searchable list of the places and their pages, the other robots, and common actions (connect a device, mode, Basic/Advanced, theme, help). Arrows and `Enter`; `Esc` closes. It navigates or presses the page's own buttons, so their rules still apply (`shell/quickJump.ts`). |
+| **Quick jump** | `Ctrl`+`K` or the search button in the top bar (its words show from 1800 px): a dialog with one searchable list of the places and their pages, the other robots, and common actions (connect a device, mode, Basic/Advanced, theme, help). Arrows and `Enter`; `Esc` closes. It navigates or presses the page's own buttons, so their rules still apply (`shell/quickJump.ts`). |
 | **Joint state** | A table, one row per joint: number, a bar with a mark where the joint sits between its limits, the value. |
 | **Inspector** | Simulate only, right of the view, 280 px (256 px below 1440), from 1280 px wide: *Joint state* and *Program, jog, charts*. Empty and gone on narrower windows. |
 | **Strips on the view** | The view toolbar is a strip along the top of the view with the mode chip at its right end; the readouts (TCP, reach, interference, solver, IK error) are a strip along the bottom, one cell per value, label over number. Toasts float above the readout strip. |
@@ -374,9 +374,9 @@ and unit-tested (`tests/unit/areaG.test.ts`). The bench tests on real motors
 
 | Width | What changes |
 |---|---|
-| ≥ 1536 px | The app name shows in the top bar. |
-| 1440 px | Everything fits: robot picker 13 rem, device button 14 rem, panel 320 px, inspector 280 px. |
-| 1280 px | The words *Advanced*, *Robot* and *Calibrate* and the place tabs' icons hide (the controls keep their names; they show from 1440 px), the picker and device button narrow to 8.5 rem, the panel is 300 px. Hardware mode with Enable, Calibrate and STOP fits without a horizontal scroll (checked in `shell.spec.ts`). |
+| ≥ 1800 px | The app name and the quick jump's words show in the top bar. |
+| ≥ 1600 px | Every label shows: the logo, the place tabs' icons, *Robot*, *Calibrate*, *Advanced*, the mode switch's icons; robot picker up to 13 rem, device button up to 12 rem. |
+| below 1600 px (1440, 1280) | Those labels and icons hide (the controls keep their names), the picker and device button narrow (8.5 rem, 7 rem); the panel is 320 px and the inspector 280 px at 1440, 300 px and 256 px below. Hardware mode with Enable, Calibrate and STOP fits without a horizontal scroll at 1280 and 1440 (checked in `shell.spec.ts`). |
 | < 1024 px | The context panel becomes a drawer over the view, closed at start. |
 | < 768 px | View and joint sliders only (teaching on tablets); not built yet. |
 

@@ -571,8 +571,8 @@
   .tb-jump kbd {
     margin-left: 0.25rem;
   }
-  /* Below 1536 px the button is its icon; the words need the room the device button has. */
-  @media (max-width: 1535px) {
+  /* Below 1800 px the button is its icon; the words need the room the device button has. */
+  @media (max-width: 1799px) {
     .tb-jump {
       padding: 0;
       width: 32px;
