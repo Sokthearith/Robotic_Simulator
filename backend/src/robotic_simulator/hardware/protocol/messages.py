@@ -13,6 +13,14 @@ counted line instead of a silent default.
 ``SET_ENCODING`` (Phase 6, ADR-0020) switches a link from v0's JSON lines to
 the binary encoding ``bin1`` (``bin1.py``); every message keeps its model.
 
+Phase 7, all additive (a Phase 6 device never sees them unless it lists the
+feature): ``CONFIGURE_JOINT``'s ``encoder2``, ``pid_source`` and
+``test_move_max``, the telemetry field ``pos2`` and ``CAPABILITIES``'
+``encoder2`` (ADR-0025, ``dual_encoder``); ``GET_GAINS`` → ``GAINS``
+(ADR-0027, ``get_gains``); ``TEST_MOVE`` → ``ACK``, then ``TEST_MOVE_DONE``
+(ADR-0029, ``test_move``); the motor types ``rc_servo`` and ``none`` and
+``NACK NO_MOTOR`` (ADR-0026).
+
 ``HostMessage`` is what the host sends (the device decodes it);
 ``DeviceMessage`` is what the device sends (the host decodes it).
 """
@@ -28,7 +36,9 @@ SEQ_MODULO = 1 << 16
 
 Seq = Annotated[int, Field(ge=0, lt=SEQ_MODULO)]
 Channel = Annotated[int, Field(ge=0, le=255)]
-TelemetryField = Literal["pos", "vel", "cur", "err", "out"]
+TelemetryField = Literal["pos", "vel", "cur", "err", "out", "pos2"]
+"""``pos2`` (Phase 7, ADR-0025): the other encoder's position (the joint encoder
+when the PID follows the motor's); ``pos`` itself on a channel without ``encoder2``."""
 StopMode = Literal["decel", "hold", "disable"]
 DeviceState = Literal["idle", "enabled", "fault", "estop"]
 
@@ -48,6 +58,17 @@ FAULT_CODES = (
 ``NACK.code`` are plain strings, so a newer device can report a code this host
 doesn't know yet."""
 
+NO_MOTOR = "NO_MOTOR"
+"""``NACK`` code (Phase 7, ADR-0026): motion or ``ENABLE`` on an encoder-only channel."""
+NOT_SUPPORTED = "NOT_SUPPORTED"
+"""``NACK`` code (Phase 7): the channel can't do this (``TEST_MOVE`` on a servo or an
+ODrive, ``pid_source: joint`` on an ODrive)."""
+
+TEST_MOVE_MAX_DUTY = 0.3
+"""``TEST_MOVE``'s largest ``duty`` (ADR-0029)."""
+TEST_MOVE_MAX_MS = 2000
+"""``TEST_MOVE``'s longest ``timeout_ms`` (ADR-0029)."""
+
 IDEMPOTENT_TYPES = frozenset(
     {
         "CONFIGURE_JOINT",
@@ -56,6 +77,7 @@ IDEMPOTENT_TYPES = frozenset(
         "SET_TELEMETRY",
         "SET_ZERO",
         "SET_GAINS",
+        "GET_GAINS",
         "GET_CAPABILITIES",
         "GET_STATUS",
         "GET_FEEDBACK",
@@ -127,6 +149,16 @@ class ConfigureJoint(Message):
     limits: JointLimits
     pid: PidGains | None = None
     stop_mode: StopMode = "decel"
+    encoder2: dict[str, Any] | None = None
+    """Phase 7 (ADR-0025): a second encoder, on the joint, e.g. ``{"type": "as5600",
+    "ratio": 5.0, "invert": false}``. ``ratio``: channel units per encoder unit
+    (default 1), so ``pos2`` reads like ``pos`` when the gear is right."""
+    pid_source: Literal["motor", "joint"] | None = None
+    """Phase 7: which encoder the PID (and the following-error check) follows;
+    ``motor`` when absent. ``joint`` needs ``encoder2``."""
+    test_move_max: float | None = Field(default=None, gt=0)
+    """Phase 7 (ADR-0029): the largest ``|travel|`` a ``TEST_MOVE`` may ask for, in
+    channel units. Absent: ``TEST_MOVE`` is refused (``NACK CONFIG``)."""
 
 
 class Enable(Message):
@@ -203,6 +235,39 @@ class SetGains(Message):
     gains: dict[str, GainValue] = Field(min_length=1)
 
 
+class GetGains(Message):
+    """Read a channel's live gains (Phase 7, ADR-0027): answered with ``GAINS``."""
+
+    t: Literal["GET_GAINS"] = "GET_GAINS"
+    ch: Channel
+
+
+class TestMove(Message):
+    """An open-loop direction test (Phase 7, ADR-0029), bounded on the device.
+
+    On a disabled channel without a fault: the device powers the motor at
+    ``duty`` (a fraction of full output; a stepper: of ``limits.vel``) in the
+    direction of ``travel`` and stops when either encoder moved ``|travel|``,
+    after ``timeout_ms``, or on ``STOP``, ``DISABLE``, ``ESTOP``, the watchdog or a
+    fault. ``ACK`` when it starts, then ``TEST_MOVE_DONE``. ``|travel|`` above the
+    channel's ``test_move_max`` is ``NACK LIMIT``. Never retried."""
+
+    __test__ = False  # not a pytest class
+
+    t: Literal["TEST_MOVE"] = "TEST_MOVE"
+    ch: Channel
+    travel: float
+    """Channel units, signed: the direction and the most it may move."""
+    duty: float = Field(gt=0, le=TEST_MOVE_MAX_DUTY)
+    timeout_ms: int = Field(ge=1, le=TEST_MOVE_MAX_MS)
+
+    @model_validator(mode="after")
+    def _moves(self) -> TestMove:
+        if self.travel == 0:
+            raise ValueError("travel must not be 0")
+        return self
+
+
 class SetEncoding(Message):
     """Switch the link to another encoding (§3, ADR-0020).
 
@@ -242,6 +307,9 @@ class ChannelCapabilities(BaseModel):
     gains: list[str] | None = None
     """The gain names ``SET_GAINS`` takes for this channel (§4, ADR-0011), e.g.
     ``["kp", "ki", "kd", "i_max"]``; absent when its gains can't be changed live."""
+    encoder2: list[str] | None = None
+    """Phase 7 (ADR-0025): the types a second (joint) encoder on this channel may
+    be; absent: no second encoder."""
 
 
 class Capabilities(Reply):
@@ -306,6 +374,37 @@ class Fault(Message):
     msg: str = ""
 
 
+class Gains(Reply):
+    """The answer to ``GET_GAINS`` (Phase 7, ADR-0027): the channel's gains now, by
+    the names of its ``gains`` capability. A gain without a finite value (an
+    unbounded ``i_max``) is left out. An ODrive channel: what the board last sent."""
+
+    t: Literal["GAINS"] = "GAINS"
+    ch: Channel
+    gains: dict[str, GainValue]
+
+
+TestMoveEnd = Literal["travel", "timeout", "stopped"]
+
+
+class TestMoveDone(Message):
+    """A ``TEST_MOVE`` ended (Phase 7, ADR-0029). Sent once, unsolicited, like ``FAULT``.
+
+    ``end``: ``travel`` (an encoder moved ``|travel|``), ``timeout``, or
+    ``stopped`` (``STOP``, ``DISABLE``, ``ESTOP``, the watchdog or a fault).
+    ``moved``: how far ``pos`` moved; ``moved2``: ``pos2`` (only with
+    ``encoder2``); both in channel units. ``ms``: how long the motor ran."""
+
+    __test__ = False
+
+    t: Literal["TEST_MOVE_DONE"] = "TEST_MOVE_DONE"
+    ch: Channel
+    end: TestMoveEnd
+    moved: float
+    moved2: float | None = None
+    ms: int = Field(ge=0)
+
+
 HOST_MESSAGES: tuple[type[Message], ...] = (
     Hello,
     GetCapabilities,
@@ -323,6 +422,8 @@ HOST_MESSAGES: tuple[type[Message], ...] = (
     SetZero,
     SetGains,
     SetEncoding,
+    GetGains,
+    TestMove,
 )
 DEVICE_MESSAGES: tuple[type[Message], ...] = (
     HelloAck,
@@ -333,6 +434,8 @@ DEVICE_MESSAGES: tuple[type[Message], ...] = (
     Feedback,
     Telemetry,
     Fault,
+    Gains,
+    TestMoveDone,
 )
 HOST_TYPES = frozenset(m.model_fields["t"].default for m in HOST_MESSAGES)
 DEVICE_TYPES = frozenset(m.model_fields["t"].default for m in DEVICE_MESSAGES)

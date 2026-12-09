@@ -29,6 +29,12 @@ ROBOSIM_NO_SWITCH_TABLE const char* telemetryFieldName(TelemetryField field) {
       return "err";
     case TelemetryField::Out:
       return "out";
+    case TelemetryField::Pos2:
+#if ROBOSIM_DUAL_ENCODER
+      return "pos2";
+#else
+      break;  // not in this build (its RAM budget): never decoded or sent
+#endif
   }
   return "?";
 }
@@ -81,9 +87,35 @@ ROBOSIM_NO_SWITCH_TABLE const char* hostTypeName(HostType type) {
       return "SET_GAINS";
     case HostType::SetEncoding:
       return "SET_ENCODING";
+    case HostType::GetGains:
+#if ROBOSIM_GET_GAINS
+      return "GET_GAINS";
+#else
+      break;
+#endif
+    case HostType::TestMove:
+#if ROBOSIM_TEST_MOVE
+      return "TEST_MOVE";
+#else
+      break;
+#endif
   }
-  return "?";
+  return nullptr;  // left out of this build
 }
+
+#if ROBOSIM_TEST_MOVE
+ROBOSIM_NO_SWITCH_TABLE const char* testMoveEndName(TestMoveEnd end) {
+  switch (end) {
+    case TestMoveEnd::Travel:
+      return "travel";
+    case TestMoveEnd::Timeout:
+      return "timeout";
+    case TestMoveEnd::Stopped:
+      break;
+  }
+  return "stopped";
+}
+#endif
 
 }  // namespace protocol
 }  // namespace robosim

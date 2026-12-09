@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 
+#include "../config.h"
 #include "protocol/messages.h"
 
 namespace robosim {
@@ -22,6 +23,16 @@ class IDriverSettings {
   /// Why the last configure() refused, for the NACK's msg (nullptr: the
   /// generic text). Points at the settings' own buffer.
   virtual const char* refusal() const { return nullptr; }
+#if ROBOSIM_DUAL_ENCODER
+  /// CONFIGURE_JOINT's `encoder2` object (Phase 7, ADR-0025), when given,
+  /// after configure() accepted the rest. The device has checked its type,
+  /// `ratio` and `invert`; the rest (a `cpr`...) is the board's. false
+  /// refuses the CONFIGURE_JOINT (NACK CONFIG). The default takes it as is.
+  virtual bool configureJointEncoder(const char* encoder2) {
+    (void)encoder2;
+    return true;
+  }
+#endif
 };
 
 /// A channel's capabilities. The defaults are FakeDevice's channel
@@ -53,6 +64,15 @@ struct ChannelInfo {
   /// bytes, no repeats. A device with at least one such channel lists
   /// "pid_tuning" in `features`.
   protocol::StringList gains = {nullptr, 0};
+#if ROBOSIM_DUAL_ENCODER
+  /// Optional (Phase 7, ADR-0025): the types a second (joint) encoder on this
+  /// channel may be, sent in CAPABILITIES (`encoder2`), e.g. {"as5600"} when
+  /// the board has one wired (Channel::setJointEncoder). Empty (the default):
+  /// no second encoder; CONFIGURE_JOINT's `encoder2` is refused. A device with
+  /// at least one such channel lists "dual_encoder" in `features`, and the
+  /// channel should list the telemetry field `pos2`.
+  protocol::StringList encoder2 = {nullptr, 0};
+#endif
 
   /// FakeDevice's channel: stepper_closed_loop; quadrature or as5047_spi;
   /// position and velocity control; all five telemetry fields; 1 kHz; no

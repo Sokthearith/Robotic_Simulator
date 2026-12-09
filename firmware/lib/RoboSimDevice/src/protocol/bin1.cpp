@@ -20,12 +20,16 @@ static_assert(bin1TypeId(HostType::Heartbeat) == 0x0B, "bin1 type ids follow Hos
 static_assert(bin1TypeId(HostType::Stop) == 0x0C, "bin1 type ids follow HostType");
 static_assert(bin1TypeId(HostType::SetGains) == 0x0F, "bin1 type ids follow HostType");
 static_assert(bin1TypeId(HostType::SetEncoding) == 0x10, "bin1 type ids follow HostType");
-static_assert(kHostTypeCount == 0x10, "a new host message needs its bin1 type id in §8");
+static_assert(bin1TypeId(HostType::GetGains) == 0x11, "bin1 type ids follow HostType");
+static_assert(bin1TypeId(HostType::TestMove) == 0x12, "bin1 type ids follow HostType");
+static_assert(kHostTypeCount == 0x12, "a new host message needs its bin1 type id in §8");
 static_assert(kMaxBlock == 515, "DEVICE_PROTOCOL.md §8: 515 bytes after COBS");
 
 bool hostTypeFromId(uint8_t id, HostType* out) {
   if (id < 1 || id > kHostTypeCount) return false;
-  *out = static_cast<HostType>(id - 1);
+  const HostType type = static_cast<HostType>(id - 1);
+  if (hostTypeName(type) == nullptr) return false;  // left out of this build
+  *out = type;
   return true;
 }
 
@@ -36,15 +40,16 @@ bool isFastHostType(HostType type) {
 
 namespace {
 
-// Device -> host names, 0x81 ... 0x88: only for a dropped frame's `t` (a host
+// Device -> host names, 0x81 ... 0x8A: only for a dropped frame's `t` (a host
 // sent a device message). In flash on AVR, where string literals cost RAM.
-constexpr size_t kDeviceNameSize = 13;
+constexpr size_t kDeviceNameSize = 15;
 #if defined(__AVR__)
 const char kDeviceNames[][kDeviceNameSize] PROGMEM = {
 #else
 const char kDeviceNames[][kDeviceNameSize] = {
 #endif
-    "HELLO_ACK", "CAPABILITIES", "STATUS", "ACK", "NACK", "FEEDBACK", "TELEMETRY", "FAULT",
+    "HELLO_ACK", "CAPABILITIES", "STATUS", "ACK",   "NACK",
+    "FEEDBACK",  "TELEMETRY",    "FAULT",  "GAINS", "TEST_MOVE_DONE",
 };
 constexpr size_t kDeviceNameCount = sizeof(kDeviceNames) / sizeof(kDeviceNames[0]);
 

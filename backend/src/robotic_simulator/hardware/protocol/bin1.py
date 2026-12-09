@@ -90,6 +90,8 @@ TYPE_IDS: dict[str, int] = {
     "SET_ZERO": 0x0E,
     "SET_GAINS": 0x0F,
     "SET_ENCODING": 0x10,
+    "GET_GAINS": 0x11,  # Phase 7
+    "TEST_MOVE": 0x12,  # Phase 7
     # device -> host
     "HELLO_ACK": 0x81,
     "CAPABILITIES": 0x82,
@@ -99,6 +101,8 @@ TYPE_IDS: dict[str, int] = {
     "FEEDBACK": 0x86,
     "TELEMETRY": 0x87,
     "FAULT": 0x88,
+    "GAINS": 0x89,  # Phase 7
+    "TEST_MOVE_DONE": 0x8A,  # Phase 7
 }
 """Type ids (DEVICE_PROTOCOL.md §8): host messages below 0x80, device messages from 0x81."""
 TYPE_NAMES = {i: t for t, i in TYPE_IDS.items()}

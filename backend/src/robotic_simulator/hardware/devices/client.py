@@ -82,7 +82,9 @@ from robotic_simulator.hardware.protocol.messages import (
     ConfigureJoint,
     Fault,
     Feedback,
+    Gains,
     GetCapabilities,
+    GetGains,
     GetStatus,
     Heartbeat,
     Hello,
@@ -94,6 +96,8 @@ from robotic_simulator.hardware.protocol.messages import (
     Stop,
     StopMode,
     Telemetry,
+    TestMove,
+    TestMoveDone,
 )
 from robotic_simulator.hardware.transports.base import Transport, TransportError
 
@@ -105,6 +109,8 @@ M = TypeVar("M", bound=Message)
 HOST_NAME = "robotic_simulator"
 BIN1_ENV = "ROBOTIC_SIMULATOR_BIN1"
 """Set to ``0`` to keep every device link in v0's JSON lines (a debugging setting)."""
+TEST_MOVE_MARGIN_S = 0.5
+"""``test_move`` waits this long past ``timeout_ms`` for ``TEST_MOVE_DONE``."""
 WATCHDOG_MARGIN = 1.5
 """After an unanswered ``SET_ENCODING``, stay silent this many watchdog periods."""
 
@@ -153,7 +159,7 @@ class DeviceInfo:
     capabilities: Capabilities
 
 
-_MOTION_TYPES = frozenset({"SET_POSITION", "SET_VELOCITY", "ENABLE"})
+_MOTION_TYPES = frozenset({"SET_POSITION", "SET_VELOCITY", "ENABLE", "TEST_MOVE"})
 """Messages a ``STOP`` cancels when they haven't gone out yet (§5 "STOP priority")."""
 
 
@@ -204,6 +210,7 @@ class DeviceClient:
         on_telemetry: Callable[[Telemetry], None] | None = None,
         on_fault: Callable[[Fault], None] | None = None,
         on_feedback: Callable[[Feedback], None] | None = None,
+        on_test_move_done: Callable[[TestMoveDone], None] | None = None,
         on_debug: Callable[[str], None] | None = None,
         on_link: Callable[[LinkState, float | None], None] | None = None,
         bin1: bool | None = None,
@@ -226,6 +233,7 @@ class DeviceClient:
         self.on_telemetry = on_telemetry
         self.on_fault = on_fault
         self.on_feedback = on_feedback
+        self.on_test_move_done = on_test_move_done
         self.on_debug = on_debug
         self.on_link = on_link
         self.bin1 = bin1_default() if bin1 is None else bin1
@@ -267,6 +275,8 @@ class DeviceClient:
         self._device_channels: int | None = None
         """The channel count from ``HELLO_ACK``: a ``CAPABILITIES`` reply is complete with all."""
         self._background: set[asyncio.Task[None]] = set()
+        self._test_moves: dict[int, asyncio.Future[TestMoveDone]] = {}
+        """``test_move`` calls waiting for their ``TEST_MOVE_DONE``, by channel."""
 
     # -- state ----------------------------------------------------------------
     @property
@@ -419,6 +429,59 @@ class DeviceClient:
 
     async def status(self) -> Status:
         return await self.request(GetStatus)
+
+    async def get_gains(self, ch: int) -> dict[str, float]:
+        """``GET_GAINS`` (Phase 7, ADR-0027; the device lists ``get_gains``): the
+        gains the channel runs with now. They replace ``gains[ch]``; an ``i_max``
+        the device leaves out (no bound) is ``inf`` there."""
+        reply: Gains = await self.request(GetGains, ch=ch)
+        gains = dict(reply.gains)
+        if "i_max" not in gains and "i_max" in self._gain_names(ch):
+            gains["i_max"] = float("inf")
+        self.gains[ch] = gains
+        return dict(reply.gains)
+
+    async def test_move(self, ch: int, travel: float, duty: float, timeout_ms: int) -> TestMoveDone:
+        """``TEST_MOVE`` (Phase 7, ADR-0029; the device lists ``test_move``) on a
+        disabled channel, and wait for its ``TEST_MOVE_DONE``.
+
+        Raises ``Nacked`` when the device refuses it (``LIMIT``: over the
+        channel's ``test_move_max``; ``NO_MOTOR``, ``NOT_SUPPORTED``, ``CONFIG``,
+        a fault code). Never retried. If the end isn't heard within
+        ``timeout_ms`` + ``TEST_MOVE_MARGIN_S``, the channel is stopped
+        (``STOP disable``) and ``RequestTimeout`` raised.
+        """
+        if ch in self._test_moves:
+            raise DeviceError(f"a test move on channel {ch} is already waiting")
+        future: asyncio.Future[TestMoveDone] = asyncio.get_running_loop().create_future()
+        self._test_moves[ch] = future  # before sending: the end can follow the ACK at once
+        try:
+            await self.request(TestMove, ch=ch, travel=travel, duty=duty, timeout_ms=timeout_ms)
+            try:
+                return await asyncio.wait_for(
+                    asyncio.shield(future), timeout_ms / 1000 + TEST_MOVE_MARGIN_S
+                )
+            except TimeoutError:
+                with contextlib.suppress(DeviceError):
+                    await self.stop(ch, "disable")
+                raise RequestTimeout(
+                    f"no TEST_MOVE_DONE from channel {ch}: it was stopped"
+                ) from None
+        finally:
+            if self._test_moves.get(ch) is future:
+                del self._test_moves[ch]
+            if not future.done():
+                future.cancel()
+            elif not future.cancelled():
+                future.exception()  # seen: no "never retrieved" warning
+
+    def _gain_names(self, ch: int) -> list[str]:
+        if self.info is None:
+            return []
+        for row in self.info.capabilities.channels:
+            if row.ch == ch:
+                return list(row.gains or [])
+        return []
 
     async def _exchange(self, message: Message) -> Message:
         if self._closed:
@@ -687,6 +750,11 @@ class DeviceClient:
             self._call(self.on_fault, message)
         elif isinstance(message, Feedback):
             self._call(self.on_feedback, message)
+        elif isinstance(message, TestMoveDone):
+            waiter = self._test_moves.get(message.ch)
+            if waiter is not None and not waiter.done():
+                waiter.set_result(message)
+            self._call(self.on_test_move_done, message)
         else:
             self.stats["unmatched"] += 1
 
@@ -718,6 +786,9 @@ class DeviceClient:
         for pending in list(self._pending.values()):
             if not pending.future.done():
                 pending.future.set_exception(exc)
+        for waiter in list(self._test_moves.values()):
+            if not waiter.done():
+                waiter.set_exception(exc)
 
     # -- link health ----------------------------------------------------------
     def _trouble(self) -> None:

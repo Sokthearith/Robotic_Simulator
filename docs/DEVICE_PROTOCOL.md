@@ -15,6 +15,14 @@
 > (`ROBOSIM_BIN1`, on by default), tested on the PC: native tests against
 > the shared vectors and the conformance suite on `native_device`, over pty
 > and TCP. 🟡 On a real board: bench test HT-22.
+> ✅ **Phase 7 additions** (§9, all optional and additive: a Phase 6 device
+> and host keep working): a joint encoder per channel (`encoder2`,
+> `pid_source`, telemetry `pos2`), the motor types `rc_servo` and `none`
+> (`NACK NO_MOTOR`), `GET_GAINS` → `GAINS` and the bounded `TEST_MOVE` →
+> `TEST_MOVE_DONE`. Host codec, `DeviceClient`, FakeDevice and the firmware
+> library, tested on the PC (the `p7.*` conformance checks on FakeDevice and
+> `native_device`, v0 and bin1). 🟡 On a real board: bench tests HT-30, HT-31,
+> HT-34, HT-35.
 
 ## 1. Layers
 
@@ -99,17 +107,19 @@ The backend's mapping converts joint values to actuator values
 | `HELLO` | `host`, `protocols: [0]` | `HELLO_ACK` |
 | `GET_CAPABILITIES` | — | `CAPABILITIES` |
 | `GET_STATUS` | — | `STATUS` |
-| `CONFIGURE_JOINT` | `ch`, `motor: {...}`, `encoder: {...}`, `limits: {min, max, vel, acc}`, `pid?: {kp, ki, kd, i_max}`, `stop_mode` | `ACK` / `NACK`. `pid` sets every gain it names (`i_max` omitted: no bound); without `pid` the channel keeps the gains it has (its defaults, or the last `pid` or `SET_GAINS`) |
+| `CONFIGURE_JOINT` | `ch`, `motor: {...}`, `encoder: {...}`, `limits: {min, max, vel, acc}`, `pid?: {kp, ki, kd, i_max}`, `stop_mode`; Phase 7 (§9): `encoder2?: {type, ratio?, invert?}`, `pid_source?: "motor" \| "joint"`, `test_move_max?` | `ACK` / `NACK`. `pid` sets every gain it names (`i_max` omitted: no bound); without `pid` the channel keeps the gains it has (its defaults, or the last `pid` or `SET_GAINS`) |
 | `ENABLE` / `DISABLE` | `ch?` (all if omitted) | `ACK` / `NACK`. `ENABLE` is all or nothing: a latched fault on any of the channels → `NACK` with that fault's code; a channel whose driver isn't ready refuses it too and nothing is enabled. The ODrive channel ([ADR-0014](adr/0014-odrive-can-channel.md)): `NACK DRIVER` (and `DRIVER` latched) when the drive sent no heartbeat in the last 500 ms or reports an axis error; `NACK CONFIG` while the board's current limit isn't set (`kCurrentLimitA` 0); `NACK NOT_ENABLED` while a `Clear_Errors` waits for the drive to confirm it. The `msg` says which |
 | `SET_POSITION` | `ch`, `pos`, `vel_max?`, `ack?` | `ACK`, unless `ack: false` (see §5) |
 | `SET_VELOCITY` | `ch`, `vel`, `ack?` | `ACK`, unless `ack: false` |
 | `GET_FEEDBACK` | `ch?` | `FEEDBACK` |
-| `SET_TELEMETRY` | `rate_hz` (0 = off), `fields: ["pos","vel","cur","err","out"]` | `ACK` |
+| `SET_TELEMETRY` | `rate_hz` (0 = off), `fields: ["pos","vel","cur","err","out"]`, and `"pos2"` on a channel that lists it (Phase 7, §9) | `ACK` |
 | `HEARTBEAT` | — | none (resets the watchdog) |
 | `STOP` | `ch?`, `mode: "decel" \| "hold" \| "disable"` | `ACK` (always processed first) |
 | `CLEAR_FAULT` | `ch?` | `ACK` / `NACK` |
 | `SET_ZERO` | `ch`, `pos` | `ACK`: sets the current encoder reading to `pos` |
 | `SET_ENCODING` | `encoding: "bin1" \| "json0"` | `ACK` / `NACK`, **sent in the encoding in use**; after the `ACK` both sides use the new encoding (§8). Only to a device whose `HELLO_ACK` lists it in `encodings`; anything else is `NACK CONFIG`, and a device that predates it answers `NACK UNKNOWN_TYPE`: either way the link stays as it was. Never retried. Phase 6, [ADR-0020](adr/0020-binary-protocol-v1.md); ✅ FakeDevice and `DeviceClient` (P6-T12), ✅ firmware (P6-T13; 🟡 real board: HT-22) |
+| `GET_GAINS` | `ch` | `GAINS`, or `NACK`: `INVALID` on a channel without `gains`, `CONFIG` for a channel that doesn't exist. Only on a device whose `features` lists `get_gains` (else `NACK UNKNOWN_TYPE`). Phase 7, [ADR-0027](adr/0027-settings-saved-to-the-profile.md), §9 |
+| `TEST_MOVE` | `ch`, `travel` (signed, ≠ 0), `duty` (0 < duty ≤ 0.3), `timeout_ms` (1 … 2000) | `ACK` when it starts, then one `TEST_MOVE_DONE`; or `NACK`. An open-loop move of a **disabled** channel, bounded on the device. Only with `test_move` in `features`. Never retried. Phase 7, [ADR-0029](adr/0029-calibration-moves-and-automatic-tuning.md), §9 |
 | `SET_GAINS` | `ch`, `gains: {name: value, …}` (at least one) | `ACK` / `NACK`. Changes the channel's controller gains, **enabled or not**. Only on a device whose `features` lists `pid_tuning`; only names from the channel's `gains` (§4); every value finite and ≥ 0, else `NACK INVALID`. Names not sent keep their value. Exception, the ODrive channel ([ADR-0014](adr/0014-odrive-can-channel.md)): `vel_gain` and `vel_integrator_gain` travel in one CAN frame, so until the firmware knows both (named once, or the board's `kGainsMatchDrive`), naming only one is `NACK INVALID` with that reason. It never moves the target, resets the trajectory or clears a fault; the integrator is kept, clamped to the new `i_max`. `CONFIGURE_JOINT`'s `pid` stays the gains used at enable. Phase 5, [ADR-0011](adr/0011-live-gain-tuning.md); ✅ FakeDevice (P5-T4, `plant=True`) and the firmware library (P5-T9, a board opts in per channel with `ChannelInfo.gains`) |
 
 ### Device → host
@@ -123,6 +133,8 @@ The backend's mapping converts joint values to actuator values
 | `FEEDBACK` | `ch`, `pos`, `vel`, `cur?`, `t_us`; `re` when it answers `GET_FEEDBACK` |
 | `TELEMETRY` | `t_us`, `d: [[pos, vel, …], …]`, one row per channel in `SET_TELEMETRY` field order |
 | `FAULT` | `ch?`, `code`, `msg`. Sent immediately and unsolicited |
+| `GAINS` | `re`, `ch`, `gains: {name: value, …}`: the answer to `GET_GAINS` (Phase 7, §9) |
+| `TEST_MOVE_DONE` | `ch`, `end: "travel" \| "timeout" \| "stopped"`, `moved`, `moved2?`, `ms`. Sent once, unsolicited, when a `TEST_MOVE` ends (Phase 7, §9) |
 
 ## 4. Capabilities example
 
@@ -148,6 +160,15 @@ channel; a channel whose loop runs in a drive lists the drive's own names (an OD
 while it runs. `features` lists `pid_tuning` when at least one channel has
 `gains`. A host that doesn't know the field ignores it.
 
+**`encoder2`** (optional, Phase 7, [ADR-0025](adr/0025-dual-encoders-per-joint.md)):
+the types a second, joint-side encoder on this channel may be, after `gains`:
+`..."encoder2":["quadrature","as5047_spi","as5600"]}`. Absent: no second
+encoder. `features` lists `dual_encoder` when at least one channel has
+`encoder2`, and such a channel lists `pos2` in `telemetry`. Phase 7's motor
+types `rc_servo` and `none` and encoder type `commanded` appear in `motor`
+and `encoder` like any other (§9); a channel with motor `none` has
+`control: []`.
+
 **More channels than fit in one line**
 ([ADR-0009](adr/0009-capabilities-across-lines.md)): a 512-byte line holds
 about two channels like the one above. A bigger board answers one
@@ -170,16 +191,16 @@ backend, `split_capabilities` and `CapabilitiesCollector`
 | Rule | Value (default) |
 |---|---|
 | ACK timeout | 100 ms over serial, 300 ms over Wi-Fi. For a multi-line `CAPABILITIES` it restarts with each line |
-| Retries | 2, only for idempotent messages (`CONFIGURE_JOINT`, `SET_*` including `SET_GAINS` but not `SET_ENCODING`, `GET_*`, `STOP`) |
+| Retries | 2, only for idempotent messages (`CONFIGURE_JOINT`, `SET_*` including `SET_GAINS` but not `SET_ENCODING`, `GET_*` including `GET_GAINS`, `STOP`). Never `TEST_MOVE` |
 | Streaming setpoints | `SET_POSITION` at 50–200 Hz may run with `ack: false`. Loss is detected through telemetry. |
 | Watchdog | Armed by the first valid message. No valid message (a `HEARTBEAT` counts) within `watchdog_ms` → each enabled channel performs its `stop_mode` and latches `WATCHDOG` (§6), the device reports `FAULT WATCHDOG` **once** and turns telemetry off. The next valid message re-arms the watchdog; motion needs `CLEAR_FAULT` and `ENABLE` |
 | Heartbeat | The host sends one every `watchdog_ms / 3` when no other traffic |
-| STOP priority | The device processes `STOP` before any queued message. Motion messages for the stopped channels (`SET_POSITION`, `SET_VELOCITY`, `ENABLE`) that were queued before it are discarded and answered `NACK STOPPED`, since carrying them out would restart the motion |
+| STOP priority | The device processes `STOP` before any queued message. Motion messages for the stopped channels (`SET_POSITION`, `SET_VELOCITY`, `ENABLE`, `TEST_MOVE`) that were queued before it are discarded and answered `NACK STOPPED`, since carrying them out would restart the motion |
 | Version mismatch | The device replies `NACK UNSUPPORTED_VERSION` to unknown `v`; the host disconnects with a clear message |
 | New session | `HELLO` turns telemetry off, so every session starts clean |
 | Encoding | Every session starts in v0. The host may switch to `bin1` with `SET_ENCODING` (§8). The device goes back to v0 on reset, on a new TCP connection and when its watchdog fires (after its `FAULT WATCHDOG`, sent in `bin1`); a host that gets no answer to `SET_ENCODING` stays on v0. `STOP`, the watchdog and every rule on this page are the same in both encodings |
 | No reply | A line with a bad CRC or bad framing gets no reply: the host's timeout and retry handle it. A message sent with `ack: false` gets neither `ACK` nor `NACK` |
-| Line size | `STATUS` and `TELEMETRY` must fit one line, which limits a device to about 7 channels with every telemetry field; `CAPABILITIES` may use several lines (§4), split the same way in `bin1` (one frame per line) |
+| Line size | `STATUS` and `TELEMETRY` must fit one line, which limits a device to about 7 channels with every telemetry field (Phase 7's `pos2` is a sixth: in v0 FakeDevice answers `NACK CONFIG` to a `SET_TELEMETRY` whose rows wouldn't fit; ask for fewer fields, or use `bin1`); `CAPABILITIES` may use several lines (§4), split the same way in `bin1` (one frame per line) |
 
 ## 6. Fault codes
 
@@ -229,6 +250,8 @@ A `NACK` carries one of the fault codes above, or one of these:
 | `INVALID` | Right type, wrong or missing fields (§2 receiving rules) |
 | `NOT_ENABLED` | Motion on a disabled channel, including after `CLEAR_FAULT` and before `ENABLE`. Also `ENABLE` on a channel whose driver isn't ready yet but will be shortly (the ODrive channel: a `Clear_Errors` the drive hasn't confirmed) |
 | `STOPPED` | A queued motion message discarded by `STOP` (§5) |
+| `NO_MOTOR` | Phase 7: `ENABLE` (naming the channel), `SET_POSITION`, `SET_VELOCITY` or `TEST_MOVE` on an encoder-only channel (motor `none`, §9) |
+| `NOT_SUPPORTED` | Phase 7: the channel can't do what was asked: `TEST_MOVE` on an RC servo or an ODrive, `pid_source: "joint"` on a servo or an ODrive |
 | `CONFIG` | Also: a channel that doesn't exist, a telemetry rate above `max_telemetry_hz`, `CONFIGURE_JOINT` on an enabled channel, something the device doesn't advertise in `CAPABILITIES` (a feature, a control mode, a motor or encoder type, a telemetry field), or `ENABLE` on a channel the board isn't configured for (the ODrive channel: its current limit, `kCurrentLimitA`, isn't set) |
 
 `UNKNOWN_TYPE`, `INVALID` and `UNSUPPORTED_VERSION` need the line's `s` for
@@ -313,7 +336,9 @@ without `v`, `s` and `t`** (they are in the header), e.g. `NACK` as
 | `0x0D` | `CLEAR_FAULT` | JSON | | | |
 | `0x0E` | `SET_ZERO` | JSON | | | |
 | `0x0F` | `SET_GAINS` | JSON | | | |
-| `0x10` | `SET_ENCODING` | JSON | | | |
+| `0x10` | `SET_ENCODING` | JSON | `0x89` | `GAINS` | JSON |
+| `0x11` | `GET_GAINS` | JSON | `0x8A` | `TEST_MOVE_DONE` | JSON |
+| `0x12` | `TEST_MOVE` | JSON | | | |
 
 ### Fast layouts
 
@@ -563,3 +588,112 @@ So in `bin1`, 500 Hz fits in half of a 921,600 baud link for up to 7 channels
 × 2 fields, 6 × 3, 4 × 4 or 3 × 5; the owner's 2 joints × 3 fields could go above
 1 kHz. `--native` measures the frames the firmware really sends in `bin1`
 (P6-T13): `tools/measure_bandwidth.py --native PROGRAM --encoding bin1`.
+
+## 9. Phase 7: joint encoders, servos, encoder-only channels, gains, test moves
+
+All optional: a host sends these fields and messages only to a device that
+lists the feature or the type in `CAPABILITIES`, so a Phase 6 device never
+sees them. A device that lists none of them is a Phase 6 device. ✅ Host
+codec, `DeviceClient`, FakeDevice and the firmware library (tested on the PC);
+🟡 real boards: HT-30, HT-31, HT-34, HT-35.
+
+### A joint encoder (`encoder2`, `pid_source`, `pos2`) — [ADR-0025](adr/0025-dual-encoders-per-joint.md)
+
+```
+→ {"v":0,"s":20,"t":"CONFIGURE_JOINT","ch":0,"motor":{"type":"stepper_closed_loop"},"encoder":{"type":"as5047_spi"},"limits":{"min":-2.0,"max":2.0,"vel":4.0,"acc":20.0},"stop_mode":"decel","encoder2":{"type":"as5600","ratio":5.0},"pid_source":"motor","test_move_max":0.26}*B75D
+→ {"v":0,"s":21,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos","pos2"]}*9F89
+```
+
+- `encoder2: {type, ratio?, invert?}`: `type` from the channel's `encoder2`
+  list; `ratio` (default 1, a finite number other than 0) is **channel
+  units per joint-encoder unit**, so with the right gear ratio `pos2` reads
+  like `pos`; `invert: true` flips its sign. Anything else is `NACK CONFIG`
+  (FakeDevice also takes `cpr`).
+- `pid_source`: the encoder the PID and the following-error check follow,
+  `motor` when absent. `joint` without `encoder2` is `NACK CONFIG`; on a
+  servo or an ODrive `NACK NOT_SUPPORTED`.
+- `pos` is always the followed encoder, `pos2` the other one; without
+  `encoder2`, `pos2` = `pos`. Both in channel units. `pos2` is a telemetry
+  field only (not in `FEEDBACK`); in `bin1` it is one more value per row, no
+  new layout. `SET_ZERO` makes both read `pos`.
+- Sent to a device without `dual_encoder`: `NACK CONFIG` (a firmware built
+  without `ROBOSIM_DUAL_ENCODER`, the Arduino Mega, may answer `INVALID`).
+
+### RC servo and encoder-only channels — [ADR-0026](adr/0026-rc-servo-and-encoder-only-channels.md)
+
+```
+→ {"v":0,"s":25,"t":"CONFIGURE_JOINT","ch":3,"motor":{"type":"rc_servo","min_us":1000,"max_us":2000,"range":1.5708,"park":0.0},"encoder":{"type":"commanded"},"limits":{"min":-0.7854,"max":0.7854,"vel":3.0,"acc":20.0},"stop_mode":"decel"}*A475
+→ {"v":0,"s":24,"t":"ENABLE","ch":2}*B447
+← {"v":0,"s":43,"re":24,"t":"NACK","code":"NO_MOTOR","msg":"channel 2 has no motor (encoder only)"}*8A1B
+```
+
+- **`rc_servo`** with encoder `commanded`: settings `min_us` < `max_us`
+  (integers, µs), `range` (rad, the travel from `min_us` to `max_us`) and
+  `park` (rad, within ±`range`/2; position 0 is the middle pulse). No pulses
+  while disabled; `ENABLE` starts them at `park`. The device still runs the
+  trajectory (speed and acceleration limits) and hands its setpoint to the
+  servo; `pos` is the commanded angle, not a measurement. With an `encoder2`
+  the following error is checked against `pos2`. `TEST_MOVE` is
+  `NOT_SUPPORTED`.
+- **`none`** (encoder only): the channel measures and nothing else.
+  `ENABLE` naming it, `SET_POSITION`, `SET_VELOCITY` and `TEST_MOVE` are
+  `NACK NO_MOTOR`; `ENABLE` without `ch` enables the channels that have a
+  motor and leaves it out. Telemetry fields it doesn't list read 0.
+
+### `GET_GAINS` — [ADR-0027](adr/0027-settings-saved-to-the-profile.md)
+
+```
+→ {"v":0,"s":22,"t":"GET_GAINS","ch":0}*352C
+← {"v":0,"s":40,"re":22,"t":"GAINS","ch":0,"gains":{"kp":20.0,"ki":0.0,"kd":0.0}}*F2B0
+```
+
+The gains the channel runs with now, by the names of its `gains`
+capability. A gain without a finite value (an unbounded `i_max`) is left
+out. An ODrive channel answers the gains the board last sent the drive.
+`DeviceClient.get_gains(ch)` stores them in `client.gains[ch]`.
+
+### `TEST_MOVE` — [ADR-0029](adr/0029-calibration-moves-and-automatic-tuning.md)
+
+```
+→ {"v":0,"s":23,"t":"TEST_MOVE","ch":0,"travel":0.26,"duty":0.2,"timeout_ms":1500}*8F55
+← {"v":0,"s":41,"re":23,"t":"ACK"}*3233
+← {"v":0,"s":42,"t":"TEST_MOVE_DONE","ch":0,"end":"travel","moved":0.2612,"moved2":-0.0518,"ms":640}*A63A
+```
+
+A short open-loop move to find which way a motor and its encoders turn
+(calibration). **The device bounds it, not the host** (SAFETY.md):
+
+| Rule | |
+|---|---|
+| Only on a disabled channel | `NACK CONFIG` when enabled, or a test move already runs on it |
+| `test_move_max` | from `CONFIGURE_JOINT`; none configured: `NACK CONFIG`; `\|travel\|` above it: `NACK LIMIT` |
+| `duty` ≤ 0.3, `timeout_ms` ≤ 2000 | part of the message: anything else is dropped as `INVALID` |
+| Not on a latched fault or the E-stop | `NACK` with the fault's code, `NACK ESTOP` |
+| Not on a servo or an ODrive / without a motor | `NACK NOT_SUPPORTED` / `NACK NO_MOTOR` |
+
+While it runs the channel drives at `duty` × full output (a stepper:
+`duty` × `limits.vel`) in the direction of `travel`, with no position loop,
+and `STATUS` shows it enabled. It ends at the first of: either encoder moved
+`|travel|` (`end: "travel"`), `timeout_ms` (`"timeout"`), or `STOP` of any
+mode, `DISABLE`, a fault, the E-stop or the watchdog (`"stopped"`). Then the
+motor is off, the channel disabled, and the device sends `TEST_MOVE_DONE`
+once: `moved` and `moved2` (only with `encoder2`) are how far `pos` and
+`pos2` read from the start when the motor was cut (a free motor may coast on
+a little), `ms` how long it ran. Comparing their signs and ratio shows a
+reversed motor, a reversed encoder or a wrong gear ratio.
+`ENABLE`, `SET_*` motion and `CONFIGURE_JOINT` on the channel are `NACK
+CONFIG` while it runs. `DeviceClient.test_move(ch, travel, duty, timeout_ms)`
+sends it and returns the `TEST_MOVE_DONE`.
+
+### FakeDevice
+
+`FakeDevice(phase7=True)` (`--phase7`) lists the three features, every
+channel takes an `encoder2` and reports `pos2`. Also, each implying
+`--phase7`: `--servo CH`, `--encoder-only CH` (repeatable), `--gear-error
+FRACTION`, `--backlash DEG` and `--miswired` (channels 0–3 wired wrong, for
+calibration: a reversed open-loop stepper, a 5.2:1 belt configured as 5:1, a
+reversed joint encoder, a DC motor whose encoder counts backwards; implies
+`--plant`). The device-side `motor.invert`, `encoder.invert` and
+`encoder2.invert` settings undo a reversal. The hidden stdin hook `turn <ch>
+<rad>` turns a disabled channel's shaft by hand. `native_device` has
+`--phase7`, `--servo CH`, `--encoder-only CH` and `turn` too.

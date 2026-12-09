@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 
+#include "../config.h"
 #include "Types.h"
 
 namespace robosim {
@@ -78,6 +79,47 @@ class IChannel {
   /// checked them. Invalid when a name is unknown or a value doesn't fit
   /// (not finite or < 0 once narrowed). Names not given keep their value.
   virtual Result setGains(const GainSetting* gains, uint8_t count) = 0;
+
+  // --- Phase 7 (each behind its config.h switch: no vtable slot without it) ---
+#if ROBOSIM_DUAL_ENCODER || ROBOSIM_TEST_MOVE
+  /// CONFIGURE_JOINT's encoder2, pid_source and test_move_max, checked by the
+  /// device (the joint encoder's type, ratio and invert; pid_source joint
+  /// only with encoder2). Called while disabled, before configure(); every
+  /// CONFIGURE_JOINT gives the whole set (absent fields: the defaults).
+  /// NotSupported: the channel can't do it (NACK NOT_SUPPORTED); Config: it
+  /// has no joint encoder. The default: a channel without a joint encoder.
+  virtual Result configureExtras(const JointExtras& extras) {
+    return extras.encoder2 || extras.pid_source == PidSource::Joint ? Result::NotSupported
+                                                                    : Result::Ok;
+  }
+#endif
+#if ROBOSIM_GET_GAINS
+  /// GET_GAINS (ADR-0027): the live value of one of the channel's `gains`
+  /// names. false: it has no value for it (left out of GAINS).
+  virtual bool gain(const char* name, float* value) const {
+    (void)name;
+    (void)value;
+    return false;
+  }
+#endif
+#if ROBOSIM_TEST_MOVE
+  /// TEST_MOVE (ADR-0029): open loop, bounded on the channel. Refused unless
+  /// disabled with no fault (Config / Faulted), with a motor (NoMotor) that
+  /// takes an effort or a speed (NotSupported: an RC servo, a drive), and
+  /// with test_move_max set (Config) and |travel| <= it (Limit). While it runs
+  /// the channel reports enabled; it ends on travel, timeout, or any stop.
+  virtual Result testMove(double travel, float duty, uint32_t timeout_ms) {
+    (void)travel;
+    (void)duty;
+    (void)timeout_ms;
+    return Result::NotSupported;
+  }
+  /// A TEST_MOVE that ended since the last call (once each), for TEST_MOVE_DONE.
+  virtual bool takeTestMoveDone(TestMoveResult& result) {
+    (void)result;
+    return false;
+  }
+#endif
 
  protected:
   // Not deleted through this interface: no virtual destructor (and no

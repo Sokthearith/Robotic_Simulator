@@ -13,6 +13,16 @@
 // (SimODrive, node ids 2, 3, …); the other channels stay SimAxis. The same
 // conformance checks then run against the ODrive channel's code.
 //
+// Phase 7 (phase7.h). Without these flags the device is exactly as before.
+// --phase7: features set_zero, get_gains, test_move (pid_tuning and
+//   dual_encoder are added by the device); every SimAxis channel has live
+//   gains, a joint encoder (a second SimEncoder on its shaft: encoder2
+//   quadrature / as5047_spi / as5600, telemetry pos2).
+// --servo CH (repeatable): channel CH is an RC servo (rc_servo, commanded).
+// --encoder-only CH (repeatable): channel CH has no motor (none).
+// Either of the last two implies --phase7. The stdin hook `turn <ch> <rad>`
+// turns a disabled channel's shaft by hand.
+//
 // Its command line matches FakeDevice's (python -m robotic_simulator.hardware.
 // devices.fake --pty | --tcp [HOST:]PORT), so either can be used in its place:
 // - the first line on stdout is the serial port to open (e.g. /dev/pts/7), or
@@ -38,12 +48,14 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "RoboSimDevice.h"
 #include "odrive/ODriveChannel.h"
 #include "sim/SimCanBus.h"
 #include "sim/SimODrive.h"
 #include "commands.h"
+#include "phase7.h"
 #include "posix_board.h"
 #include "pty_transport.h"
 #include "transport/PosixTcpTransport.h"
@@ -95,11 +107,14 @@ struct Options {
   long channels = -1;  // not given: 2, or --odrive's N if larger
   long watchdog_ms = 250;
   long odrive = 0;
+  bool phase7 = false;
+  std::vector<long> servo;         // --servo CH
+  std::vector<long> encoder_only;  // --encoder-only CH
 };
 
 const char* const kUsage =
     "usage: program (--pty | --tcp [HOST:]PORT) [--channels CHANNELS] "
-    "[--watchdog-ms WATCHDOG_MS] [--odrive N]\n";
+    "[--watchdog-ms WATCHDOG_MS] [--odrive N] [--phase7] [--servo CH] [--encoder-only CH]\n";
 
 /// A whole positive number, or false.
 bool parseCount(const char* text, long* out) {
@@ -158,7 +173,10 @@ int parseArgs(int argc, char** argv, Options* o) {
           "  --channels CHANNELS        number of channels, 1 to 7 (default 2)\n"
           "  --watchdog-ms WATCHDOG_MS  watchdog timeout (default 250)\n"
           "  --odrive N                 the first N channels are ODrive channels on a\n"
-          "                             simulated CAN bus, simulated ODrives at node ids 2..\n",
+          "                             simulated CAN bus, simulated ODrives at node ids 2..\n"
+          "  --phase7                   Phase 7: get_gains, test_move, joint encoders (pos2)\n"
+          "  --servo CH                 channel CH is an RC servo (implies --phase7; repeatable)\n"
+          "  --encoder-only CH          channel CH has no motor (implies --phase7; repeatable)\n",
           stdout);
       return 0;
     }
@@ -189,6 +207,28 @@ int parseArgs(int argc, char** argv, Options* o) {
         return 2;
       }
       tcp = true;
+      continue;
+    }
+    if (arg == "--phase7" && !has_value) {
+      o->phase7 = true;
+      continue;
+    }
+    if (arg == "--servo" || arg == "--encoder-only") {
+      if (!has_value) {
+        if (i + 1 >= argc) {
+          fprintf(stderr, "%serror: argument %s: expected one argument\n", kUsage, arg.c_str());
+          return 2;
+        }
+        value = argv[++i];
+      }
+      long ch = 0;
+      if (!parseCount(value.c_str(), &ch)) {
+        fprintf(stderr, "%serror: argument %s: invalid int value: '%s'\n", kUsage, arg.c_str(),
+                value.c_str());
+        return 2;
+      }
+      (arg == "--servo" ? o->servo : o->encoder_only).push_back(ch);
+      o->phase7 = true;
       continue;
     }
     if (arg == "--channels" || arg == "--watchdog-ms" || arg == "--odrive") {
@@ -235,6 +275,10 @@ struct Program {
   std::unique_ptr<robosim::SimODrive> drives[robosim::RoboSimDevice::kMaxChannels];
   std::unique_ptr<robosim::ODriveChannel> odrive_channels[robosim::RoboSimDevice::kMaxChannels];
   size_t odrives = 0;
+  // Phase 7 (phase7.h): a joint encoder per SimAxis, servo and encoder-only channels.
+  std::unique_ptr<robosim::SimEncoder> joint_encoders[robosim::RoboSimDevice::kMaxChannels];
+  std::unique_ptr<ServoAxis> servos[robosim::RoboSimDevice::kMaxChannels];
+  std::unique_ptr<EncoderOnlyAxis> encoder_only[robosim::RoboSimDevice::kMaxChannels];
   uint64_t next_tick = 0;
 
   /// The control ticks that are due: the plant moves with the last output,
@@ -243,7 +287,8 @@ struct Program {
     const uint64_t now = board.micros();
     int n = 0;
     while (now >= next_tick) {
-      for (size_t i = odrives; i < channels; ++i) axes[i].motor.step(kTickS);
+      for (size_t i = odrives; i < channels; ++i) axes[i].motor.step(kTickS);  // (unused by
+      // a servo or an encoder-only channel: their parts have no physics to step)
       if (odrives > 0) can.advance(kTickS);  // frames delivered, the drives step
       device.controlTick(kTickS);
       next_tick += kTickUs;
@@ -291,6 +336,22 @@ struct Program {
       p.axes[ch].motor.setBlocked(on);
     }
   }
+
+  /// The `turn` hook: a disabled channel's shaft turned by hand.
+  static bool turn(void* self, size_t ch, double rad, std::string* error) {
+    Program& p = *static_cast<Program*>(self);
+    if (p.device.channel(ch).state().enabled) {
+      *error = "error: channel " + std::to_string(ch) + " is enabled: disable it first";
+      return false;
+    }
+    if (ch < p.odrives || p.servos[ch]) {
+      *error = "error: channel " + std::to_string(ch) + " can't be turned by hand here";
+      return false;
+    }
+    robosim::SimMotor& shaft = p.encoder_only[ch] ? p.encoder_only[ch]->shaft : p.axes[ch].motor;
+    shaft.setPosition(shaft.position() + static_cast<float>(rad));
+    return true;
+  }
 };
 
 void reply(const std::string& line) {
@@ -325,11 +386,59 @@ int main(int argc, char** argv) {
     p.odrive_channels[i].reset(new robosim::ODriveChannel(p.odrive_bus, node, simChannelConfig()));
   }
   p.odrives = static_cast<size_t>(options.odrive);
+  for (const long ch : options.servo) {
+    if (ch < options.odrive || ch >= options.channels) {
+      fprintf(stderr, "error: --servo %ld: no such SimAxis channel\n", ch);
+      return 2;
+    }
+    p.servos[ch].reset(new ServoAxis());
+  }
+  for (const long ch : options.encoder_only) {
+    if (ch < options.odrive || ch >= options.channels || p.servos[ch]) {
+      fprintf(stderr, "error: --encoder-only %ld: no such SimAxis channel (or a servo)\n", ch);
+      return 2;
+    }
+    p.encoder_only[ch].reset(new EncoderOnlyAxis());
+  }
+  // Phase 7 channel descriptions (CAPABILITIES).
+  static const char* const kFeatures7[] = {"set_zero", "get_gains", "test_move"};
+  static const char* const kJointEncoders[] = {"quadrature", "as5047_spi", "as5600"};
+  static const robosim::protocol::TelemetryField kTelemetry7[] = {
+      robosim::protocol::TelemetryField::Pos, robosim::protocol::TelemetryField::Vel,
+      robosim::protocol::TelemetryField::Cur, robosim::protocol::TelemetryField::Err,
+      robosim::protocol::TelemetryField::Out, robosim::protocol::TelemetryField::Pos2};
+  static const char* const kServoMotor[] = {"rc_servo"};
+  static const char* const kServoEncoder[] = {"commanded"};
+  static const char* const kPositionOnly[] = {"position"};
+  static const char* const kNoMotor[] = {"none"};
+  if (options.phase7) p.device.setFeatures({kFeatures7, 3});
   for (long i = 0; i < options.channels; ++i) {
-    const bool added =
-        i < options.odrive
-            ? p.device.addChannel(*p.odrive_channels[i], p.odrive_channels[i]->channelInfo())
-            : p.device.addChannel(p.axes[i].channel);
+    bool added;
+    if (i < options.odrive) {
+      added = p.device.addChannel(*p.odrive_channels[i], p.odrive_channels[i]->channelInfo());
+    } else if (p.servos[i]) {
+      robosim::ChannelInfo info = robosim::ChannelInfo::defaults();
+      info.motor = {kServoMotor, 1};
+      info.encoder = {kServoEncoder, 1};
+      info.control = {kPositionOnly, 1};
+      info.settings = &p.servos[i]->settings;
+      added = p.device.addChannel(p.servos[i]->channel, info);
+    } else if (p.encoder_only[i]) {
+      robosim::ChannelInfo info = robosim::ChannelInfo::defaults();
+      info.motor = {kNoMotor, 1};
+      info.control = {nullptr, 0};
+      added = p.device.addChannel(p.encoder_only[i]->channel, info);
+    } else if (options.phase7) {
+      p.joint_encoders[i].reset(new robosim::SimEncoder(p.axes[i].motor));
+      p.axes[i].channel.setJointEncoder(p.joint_encoders[i].get());
+      robosim::ChannelInfo info = robosim::ChannelInfo::pidDefaults();
+      info.telemetry = kTelemetry7;
+      info.telemetry_count = 6;
+      info.encoder2 = {kJointEncoders, 3};
+      added = p.device.addChannel(p.axes[i].channel, info);
+    } else {
+      added = p.device.addChannel(p.axes[i].channel);
+    }
     if (!added) {
       fprintf(stderr,
               "error: %ld channels: STATUS or TELEMETRY wouldn't fit one protocol line "
@@ -383,7 +492,7 @@ int main(int argc, char** argv) {
           options.channels, options.odrive, where.c_str(), hint, kCommandsHelp);
   fflush(stderr);
 
-  Hooks hooks{p.device, p.board, p.axes, &Program::block, &Program::settle, &p};
+  Hooks hooks{p.device, p.board, p.axes, &Program::block, &Program::settle, &p, &Program::turn};
   bool stdin_open = true;
   std::string pending;  // a stdin line being read
 

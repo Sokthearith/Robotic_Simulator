@@ -161,12 +161,13 @@ import time
 from collections import Counter, deque
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from robotic_simulator import __version__
 from robotic_simulator.hardware.devices.sim_plant import (
     DEFAULT_GAINS,
     GAIN_NAMES,
+    VELOCITY_FILTER_S,
     MotorParams,
     MotorSim,
     PidController,
@@ -217,6 +218,8 @@ PID_TUNING = "pid_tuning"
 """The feature a FakeDevice with ``plant=True`` adds: it takes ``SET_GAINS``."""
 
 CONFIG = "CONFIG"
+NO_MOTOR = m.NO_MOTOR
+NOT_SUPPORTED = m.NOT_SUPPORTED
 NOT_ENABLED = "NOT_ENABLED"
 STOPPED = "STOPPED"
 INVALID = "INVALID"
@@ -232,9 +235,38 @@ INJECTABLE_FAULTS = (
 )
 """Faults ``inject_fault`` accepts. ``ESTOP`` has its own hook, ``set_estop``."""
 
-_MOTION_TYPES = frozenset({"SET_POSITION", "SET_VELOCITY", "ENABLE"})
+_MOTION_TYPES = frozenset({"SET_POSITION", "SET_VELOCITY", "ENABLE", "TEST_MOVE"})
 _DROP_NACK = {"version": UNSUPPORTED_VERSION, "invalid": INVALID, "unknown_type": UNKNOWN_TYPE}
 DEFAULT_ENCODINGS = ENCODINGS
+
+# Phase 7 (ADR-0025, -0026, -0027, -0029): on with ``phase7=True`` (``--phase7``),
+# or any of servo, encoder_only, gear_error, backlash, wiring, miswired.
+FEATURES_P7 = ("dual_encoder", "get_gains", "test_move")
+MOTORS_P7 = ("stepper_closed_loop", "stepper_open_loop", "dc")
+ENCODERS_P7 = ("quadrature", "as5047_spi", "as5600", "step_count")
+ENCODER2_TYPES = ("quadrature", "as5047_spi", "as5600")
+"""What a Phase 7 channel takes as a second (joint) encoder."""
+TELEMETRY_P7: tuple[m.TelemetryField, ...] = (*TELEMETRY_FIELDS, "pos2")
+ALL_TELEMETRY: tuple[m.TelemetryField, ...] = get_args(m.TelemetryField)
+SERVO = "rc_servo"
+NO_MOTOR_TYPE = "none"
+COMMANDED_ENCODERS = frozenset({"step_count", "commanded"})
+SERVO_SUPPORT: dict[str, tuple[str, ...]] = {
+    "motor": (SERVO,),
+    "encoder": ("commanded",),
+    "telemetry": TELEMETRY_P7,
+}
+ENCODER_ONLY_SUPPORT: dict[str, tuple[str, ...]] = {
+    "motor": (NO_MOTOR_TYPE,),
+    "encoder": ENCODER2_TYPES,
+    "control": (),
+    "telemetry": ("pos", "vel", "pos2"),
+}
+"""An encoder-only channel, as the simple Arduino API's ``robot.addEncoder()``
+reports it. Telemetry fields it doesn't list read 0."""
+SERVO_RANGE = math.pi
+"""An RC servo's default travel (rad), centred on 0."""
+ENCODER2_KEYS = frozenset({"type", "ratio", "invert", "cpr"})
 """What a FakeDevice lists in ``HELLO_ACK`` by default: v0 and binary v1 (ADR-0020)."""
 """Dropped lines that are answered (when their ``s`` could be read); the rest get no reply."""
 _FAULT_ACTION: dict[str, Literal["decel", "disable"]] = {"LIMIT": "decel"}  # the rest: disable
@@ -250,9 +282,12 @@ class ChannelSupport:
     encoder: tuple[str, ...] = ENCODERS
     control: tuple[str, ...] = CONTROL_MODES
     telemetry: tuple[m.TelemetryField, ...] = TELEMETRY_FIELDS
+    encoder2: tuple[str, ...] = ()
+    """Phase 7: the types a joint encoder may be (none: no ``encoder2``)."""
 
 
-SUPPORT_KEYS = ("motor", "encoder", "control", "telemetry")
+SUPPORT_KEYS = ("motor", "encoder", "control", "telemetry", "encoder2")
+CLI_SUPPORT_KEYS = ("motor", "encoder", "control", "telemetry")
 """The per-channel lists of ``CAPABILITIES`` a FakeDevice can be given."""
 
 
@@ -262,11 +297,11 @@ def _names(key: str, values: Sequence[str]) -> tuple[str, ...]:
         raise ValueError(f"{key} must be a list of names, not the string {values!r}")
     names = tuple(dict.fromkeys(str(v) for v in values))
     if key == "telemetry":
-        unknown = [v for v in names if v not in TELEMETRY_FIELDS]
+        unknown = [v for v in names if v not in ALL_TELEMETRY]
         if unknown:
             raise ValueError(
                 f"unknown telemetry field(s) {', '.join(unknown)}: "
-                f"choose from {', '.join(TELEMETRY_FIELDS)}"
+                f"choose from {', '.join(ALL_TELEMETRY)}"
             )
     return names
 
@@ -280,9 +315,65 @@ class _Refused(Exception):
         self.msg = msg
 
 
+@dataclass(frozen=True)
+class Wiring:
+    """How one simulated channel is really built (Phase 7): what calibration finds.
+
+    ``gear_error``: the real gear ratio over the one configured, minus 1 (a
+    5.2:1 belt configured as 5:1 is 0.04). ``backlash``: play between the motor
+    and the joint, in joint radians. The physical ratio is latched at the first
+    ``CONFIGURE_JOINT`` with ``encoder2`` (its ``ratio`` × (1 + ``gear_error``)),
+    so a corrected ratio sent later reads right."""
+
+    motor_reversed: bool = False
+    motor_encoder_reversed: bool = False
+    joint_encoder_reversed: bool = False
+    gear_error: float = 0.0
+    backlash: float = 0.0
+
+
+MISWIRED: dict[int, Wiring] = {
+    0: Wiring(motor_reversed=True),
+    1: Wiring(gear_error=0.04),
+    2: Wiring(joint_encoder_reversed=True),
+    3: Wiring(motor_encoder_reversed=True),
+}
+"""``miswired=True`` (``--miswired``): ch0 a reversed open-loop stepper, ch1 a
+5.2:1 belt configured as 5:1, ch2 a reversed joint encoder, ch3 a DC motor
+whose encoder counts backwards (it runs away when enabled)."""
+MISWIRED_SUPPORT: dict[int, dict[str, tuple[str, ...]]] = {
+    0: {"motor": ("stepper_open_loop",), "encoder": ("step_count",)},
+    3: {"motor": ("dc",), "encoder": ("quadrature",)},
+}
+
+
+@dataclass
+class TestRun:
+    """A ``TEST_MOVE`` in progress (ADR-0029)."""
+
+    __test__ = False
+
+    travel: float
+    duty: float
+    timeout_s: float
+    pos0: float
+    pos20: float
+    elapsed: float = 0.0
+
+
+def _sign(flag: object) -> float:
+    return -1.0 if flag is True else 1.0
+
+
 @dataclass
 class SimChannel:
-    """One simulated actuator. Values are actuator SI (rad, rad/s) at the output."""
+    """One simulated actuator. Values are actuator SI (rad, rad/s) at the output.
+
+    Phase 7 model: ``shaft`` is where the motor really is; the motor encoder
+    reads it (or, for ``step_count``/``commanded``, reads ``cmd``: what the
+    motor was told), and the joint encoder reads it through the gear (with its
+    error and backlash). ``pos`` is the encoder the PID follows, ``pos2`` the
+    other. The default wiring reduces to the Phase 6 behaviour exactly."""
 
     ch: int
     limits: m.JointLimits
@@ -295,8 +386,6 @@ class SimChannel:
     """Set by ``CLEAR_FAULT``: motion is refused until the next ``ENABLE``."""
     homed: bool = False
     stalled: bool = False
-    pos: float = 0.0
-    """Where the motor is (what the encoder reads)."""
     vel: float = 0.0
     sp: float = 0.0
     """Where the trajectory is: the motor follows it with a first-order lag."""
@@ -308,13 +397,66 @@ class SimChannel:
     vel_cap: float = math.inf
     sim: MotorSim | None = None
     """With ``plant=True``: the motor and its PID, instead of the first-order lag."""
+    # Phase 7
+    kind: str = MOTORS[0]
+    """The motor type (``CONFIGURE_JOINT``'s ``motor.type``, else the first listed)."""
+    enc_kind: str = ENCODERS[0]
+    wiring: Wiring = field(default_factory=Wiring)
+    shaft: float = 0.0
+    cmd: float = 0.0
+    joint_in: float = 0.0
+    """The gear's input after the backlash, in channel units."""
+    off1: float = 0.0
+    off2: float = 0.0
+    encoder2: dict[str, Any] | None = None
+    pid_source: Literal["motor", "joint"] = "motor"
+    test_move_max: float | None = None
+    real_ratio: float | None = None
+    test: TestRun | None = None
+    done: m.TestMoveDone | None = None
+    """A finished ``TEST_MOVE``, for the device to send."""
+    pos2: float = 0.0
+    _pos: float = 0.0
+
+    @property
+    def pos(self) -> float:
+        """What the followed encoder reads."""
+        return self._pos
+
+    @pos.setter
+    def pos(self, value: float) -> None:
+        # A test nudging the reading: the encoder jumps (the loop then pulls it back).
+        if self.pid_source == "joint":
+            self.off2 += value - self._pos
+        else:
+            self._shift1(value - self._pos)
+        self._read()
+
+    @property
+    def commanded(self) -> bool:
+        """The motor encoder is the command (an open-loop stepper, a servo)."""
+        return self.enc_kind in COMMANDED_ENCODERS or self.kind == SERVO
+
+    @property
+    def has_motor(self) -> bool:
+        return self.kind != NO_MOTOR_TYPE
+
+    @property
+    def _uses_sim(self) -> bool:
+        return self.sim is not None and not self.commanded and self.has_motor
+
+    @property
+    def _ms(self) -> float:
+        return _sign(self.wiring.motor_reversed) * _sign(self.motor.get("invert"))
 
     @property
     def can_move(self) -> bool:
-        return self.enabled and self.fault is None and not self.needs_enable
+        return self.enabled and self.fault is None and not self.needs_enable and self.test is None
 
     @property
     def err(self) -> float:
+        if self.kind == SERVO and self.encoder2 is not None:
+            return self.sp - self.pos2  # the servo's pos is the command: check the joint
         return self.sp - self.pos
 
     @property
@@ -323,8 +465,8 @@ class SimChannel:
         With a plant: in proportion to the controller output."""
         if not self.enabled:
             return 0.0
-        if self.sim is not None:
-            return self.sim.current
+        if self._uses_sim:
+            return self.sim.current  # type: ignore[union-attr]
         return (
             0.3 + 0.5 * abs(self.sp_acc) / self.limits.acc + 0.2 * abs(self.vel) / self.limits.vel
         )
@@ -334,8 +476,10 @@ class SimChannel:
         """Controller output, -1 .. 1."""
         if not self.enabled:
             return 0.0
-        if self.sim is not None:
-            return self.sim.output
+        if self.test is not None:
+            return math.copysign(self.test.duty, self.test.travel)
+        if self._uses_sim:
+            return self.sim.output  # type: ignore[union-attr]
         return max(-1.0, min(1.0, self.sp_vel / self.limits.vel + 5.0 * self.err))
 
     def value(self, name: m.TelemetryField) -> float:
@@ -345,9 +489,150 @@ class SimChannel:
             "cur": self.cur,
             "err": self.err,
             "out": self.out,
+            "pos2": self.pos2,
         }[name]
 
+    # -- Phase 7 physics -------------------------------------------------
+    def _read(self) -> None:
+        """Recompute ``pos`` and ``pos2`` from the physical state."""
+        if self.commanded:
+            r1 = self.cmd + self.off1
+        else:
+            raw = self.sim.position if self._uses_sim else self.shaft  # type: ignore[union-attr]
+            sign = _sign(self.wiring.motor_encoder_reversed) * _sign(self.encoder.get("invert"))
+            r1 = sign * raw + self.off1
+        if self.encoder2 is None or self.real_ratio is None:
+            r2 = r1
+        else:
+            joint = self.joint_in / self.real_ratio
+            sign = _sign(self.wiring.joint_encoder_reversed) * _sign(self.encoder2.get("invert"))
+            r2 = sign * joint * float(self.encoder2.get("ratio", 1.0)) + self.off2
+        self._pos, self.pos2 = (r2, r1) if self.pid_source == "joint" else (r1, r2)
+
+    def _gear(self) -> None:
+        """The joint follows the shaft through the backlash."""
+        half = self.wiring.backlash * (self.real_ratio or 1.0) / 2
+        if self.shaft - self.joint_in > half:
+            self.joint_in = self.shaft - half
+        elif self.joint_in - self.shaft > half:
+            self.joint_in = self.shaft + half
+
+    def _shift1(self, delta: float) -> None:
+        """Move the motor encoder's reading by ``delta`` (its zero offset)."""
+        if self._uses_sim and not self.commanded:
+            sim = self.sim
+            assert sim is not None
+            sign = _sign(self.wiring.motor_encoder_reversed) * _sign(self.encoder.get("invert"))
+            sim.offset += sign * delta  # the offset lives in the encoder, as on a board
+            sim.position += sign * delta
+        else:
+            self.off1 += delta
+
+    def _drive(self, d_cmd: float) -> None:
+        """The motor is told to move ``d_cmd``; it really moves by its wiring."""
+        self.cmd += d_cmd
+        if not self.stalled:
+            self.shaft += self._ms * d_cmd
+
+    def configure2(
+        self, encoder2: dict[str, Any] | None, pid_source: str | None, gear_error: float
+    ) -> None:
+        """``CONFIGURE_JOINT``'s Phase 7 fields (checked by the device)."""
+        self.encoder2 = encoder2
+        self.pid_source = "joint" if pid_source == "joint" else "motor"
+        if encoder2 is not None and self.real_ratio is None:
+            self.real_ratio = float(encoder2.get("ratio", 1.0)) * (1 + gear_error)
+            self.joint_in = self.shaft
+        motor_side = self.pos2 if self.pid_source == "joint" else self.pos
+        self._read()
+        if encoder2 is not None:  # both encoders start out agreeing (as if zeroed together)
+            if self.pid_source == "joint":
+                self._shift1(motor_side - self.pos2)
+                self.off2 += motor_side - self._pos
+            else:
+                self.off2 += motor_side - self.pos2
+            self._read()
+        self.sp = self.target = self.pos
+
+    def zero(self, value: float) -> None:
+        """``SET_ZERO``: both encoders read ``value`` here."""
+        shift = value - self.pos
+        if self.pid_source == "joint":
+            self.off2 += shift
+            self._shift1(value - self.pos2)
+        else:
+            self._shift1(shift)
+            self.off2 += value - self.pos2
+        self._read()
+        self.sp += shift
+        self.target += shift
+
+    def turn(self, delta: float) -> None:
+        """Turn the motor shaft by hand (channel units): the ``turn`` hook."""
+        if self._uses_sim:
+            self.sim.move_by(delta)  # type: ignore[union-attr]
+            self.shaft = self.sim.theta  # type: ignore[union-attr]
+        else:
+            self.shaft += delta
+        self._gear()
+        self._read()
+        self.sp = self.target = self.pos
+
+    def jump_to(self, angle: float) -> None:
+        """A servo's first pulse: it goes to ``angle`` (its ``park``) at once."""
+        self._drive(angle - self.cmd)
+        self._gear()
+        self._read()
+        self.vel = 0.0
+
+    def start_test(self, travel: float, duty: float, timeout_ms: int) -> None:
+        self.test = TestRun(travel, duty, timeout_ms / 1000, self.pos, self.pos2)
+        self.enabled, self.mode, self.sp_vel = True, "hold", 0.0
+
+    def _end_test(self, end: m.TestMoveEnd) -> None:
+        t = self.test
+        assert t is not None
+        self.test = None
+        self.enabled, self.mode = False, "hold"
+        self.sp, self.sp_vel, self.target = self.pos, 0.0, self.pos
+        self.done = m.TestMoveDone(
+            s=0,
+            ch=self.ch,
+            end=end,
+            moved=round(self.pos - t.pos0, 6),
+            moved2=round(self.pos2 - t.pos20, 6) if self.encoder2 is not None else None,
+            ms=round(t.elapsed * 1000),
+        )
+
+    def _test_step(self, dt: float) -> None:
+        t = self.test
+        assert t is not None
+        before = self._pos
+        u = math.copysign(t.duty, t.travel)
+        if self._uses_sim:
+            sim = self.sim
+            assert sim is not None
+            sim.theta, sim.direction = self.shaft, self._ms
+            sim.step(dt, None, stalled=self.stalled, output=u)
+            self.shaft = sim.theta
+        else:
+            self._drive(u * self.limits.vel * dt)
+        self._gear()
+        self._read()
+        self.vel = (self._pos - before) / dt
+        t.elapsed += dt
+        far = abs(t.travel)
+        if abs(self.pos - t.pos0) >= far or (
+            self.encoder2 is not None and abs(self.pos2 - t.pos20) >= far
+        ):
+            self._end_test("travel")
+        elif t.elapsed >= t.timeout_s - 1e-9:
+            self._end_test("timeout")
+
     def stop(self, mode: m.StopMode) -> None:
+        if self.test is not None:
+            self._end_test("stopped")  # any STOP, DISABLE, fault or the watchdog
+            return
         if mode == "disable":
             self.enabled = False
             self.mode = "hold"
@@ -363,15 +648,27 @@ class SimChannel:
 
     def step(self, dt: float, following_error_limit: float) -> str | None:
         """Advance ``dt`` seconds. Returns a fault code if this step detects one."""
+        if self.test is not None:
+            self._test_step(dt)
+            return None
+        before = self._pos
         if not self.enabled:
-            self.vel = self.sp_vel = self.sp_acc = 0.0
-            if self.sim is not None:  # the controller is off: the motor coasts to a stop
-                self.sim.step(dt, None, stalled=self.stalled)
-                self.pos, self.vel = self.sim.position, self.sim.velocity
+            self.sp_vel = self.sp_acc = 0.0
+            if self._uses_sim:  # the controller is off: the motor coasts to a stop
+                sim = self.sim
+                assert sim is not None
+                sim.theta, sim.direction = self.shaft, self._ms
+                sim.step(dt, None, stalled=self.stalled)
+                self.shaft = sim.theta
+                self._gear()
+                self._read()
+                self.vel = self._filtered(before, dt, sim.velocity)
+            else:
+                self.vel = 0.0
             self.sp = self.pos
             return None
         acc = self.limits.acc
-        before = self.sp_vel
+        before_vel = self.sp_vel
         d = self.target - self.sp
         if self.mode == "hold":
             self.sp_vel = 0.0
@@ -391,14 +688,24 @@ class SimChannel:
             self.sp += step
         if self.mode == "decel" and self.sp_vel == 0.0:
             self.mode, self.target = "hold", self.sp
-        self.sp_acc = (self.sp_vel - before) / dt
-        if self.sim is not None:
-            self.sim.step(dt, self.sp, stalled=self.stalled)
-            self.pos, self.vel = self.sim.position, self.sim.velocity
+        self.sp_acc = (self.sp_vel - before_vel) / dt
+        if self._uses_sim:
+            sim = self.sim
+            assert sim is not None
+            sim.theta, sim.direction = self.shaft, self._ms
+            sim.step(dt, self.sp, stalled=self.stalled, measured=self._pos, measured_vel=self.vel)
+            self.shaft = sim.theta
+            self._gear()
+            self._read()
+            self.vel = self._filtered(before, dt, sim.velocity)
         else:
-            new = self.pos if self.stalled else self.pos + self.err * (1 - math.exp(-dt / LAG_S))
-            self.vel = (new - self.pos) / dt
-            self.pos = new
+            if self.commanded and self.pid_source == "motor":
+                self._drive(self.sp - self.off1 - self.cmd)  # the motor does what it's told
+            else:
+                self._drive((self.sp - self._pos) * (1 - math.exp(-dt / LAG_S)))
+            self._gear()
+            self._read()
+            self.vel = (self._pos - before) / dt
         lim = self.limits
         if (self.pos > lim.max and self.sp_vel > 0) or (self.pos < lim.min and self.sp_vel < 0):
             return "LIMIT"
@@ -407,6 +714,16 @@ class SimChannel:
         if abs(self.err) > following_error_limit:
             return "FOLLOWING_ERROR"
         return None
+
+    def _filtered(self, before: float, dt: float, motor_vel: float) -> float:
+        """The measured velocity of ``pos``: the motor encoder's own filtered
+        value when that is what ``pos`` reads unchanged, else the same filter."""
+        if not self.commanded and self.pid_source == "motor" and self._ms > 0:
+            sign = _sign(self.wiring.motor_encoder_reversed) * _sign(self.encoder.get("invert"))
+            if sign > 0:
+                return motor_vel
+        rate = (self._pos - before) / dt
+        return self.vel + (rate - self.vel) * dt / (VELOCITY_FILTER_S + dt)
 
 
 @dataclass(frozen=True)
@@ -436,6 +753,13 @@ class FakeDevice:
         following_error_limit: float = 0.5,
         plant: bool | MotorParams = False,
         encodings: Sequence[str] = DEFAULT_ENCODINGS,
+        phase7: bool = False,
+        servo: Collection[int] = (),
+        encoder_only: Collection[int] = (),
+        gear_error: float = 0.0,
+        backlash: float = 0.0,
+        wiring: Mapping[int, Wiring] | None = None,
+        miswired: bool = False,
         device: str = "fake-device",
         board: str = "fake",
         fw: str = __version__,
@@ -448,23 +772,78 @@ class FakeDevice:
         ``plant``: simulate each channel as a DC motor under PID (``True``, or
         the motor's ``MotorParams``), with ``pid_tuning`` and ``SET_GAINS``.
         ``encodings``: what ``HELLO_ACK`` lists, and ``SET_ENCODING`` accepts
-        (``json0`` always; ``bin1`` too by default)."""
+        (``json0`` always; ``bin1`` too by default).
+
+        Phase 7 (``phase7=True``, or implied by any option below): the
+        features ``dual_encoder``, ``get_gains`` and ``test_move``; every
+        channel takes a joint encoder (``encoder2``) and reports ``pos2``,
+        and more motor and encoder types. ``servo``: channels that are RC
+        servos; ``encoder_only``: channels without a motor (``NO_MOTOR``).
+        ``gear_error`` (a fraction) and ``backlash`` (joint rad): every
+        channel's gear; ``wiring``: one channel's ``Wiring``. ``miswired``:
+        the ``MISWIRED`` scenario on channels 0-3 (needs 4 channels; implies
+        ``plant``)."""
         if not 1 <= channels <= 255:
             raise ValueError("channels must be 1 .. 255")
+        wirings = {ch: Wiring(gear_error=gear_error, backlash=backlash) for ch in range(channels)}
+        if miswired:
+            if channels < 4:
+                raise ValueError("miswired needs at least 4 channels")
+            for ch, w in MISWIRED.items():
+                wirings[ch] = Wiring(**{**vars(w), "backlash": backlash})
+            plant = plant or True
+            channel_support = {**MISWIRED_SUPPORT, **(channel_support or {})}
+        for ch, w in (wiring or {}).items():
+            if not 0 <= ch < channels:
+                raise ValueError(f"wiring: no channel {ch} (this device has {channels})")
+            wirings[ch] = w
+        self.phase7 = bool(
+            phase7 or servo or encoder_only or gear_error or backlash or wiring or miswired
+        )
+        """Phase 7 behaviour: the P7 features, ``encoder2`` and ``pos2``."""
+        special: dict[int, dict[str, tuple[str, ...]]] = {}
+        for what, chans, sup in (
+            ("servo", servo, SERVO_SUPPORT),
+            ("encoder_only", encoder_only, ENCODER_ONLY_SUPPORT),
+        ):
+            for ch in chans:
+                if not 0 <= ch < channels or ch in special:
+                    raise ValueError(f"{what}: no channel {ch}, or one given twice")
+                special[ch] = dict(sup)
+        if self.phase7:
+            features = (*features, *FEATURES_P7)
+            motor = MOTORS_P7 if tuple(motor) == MOTORS else motor
+            encoder = ENCODERS_P7 if tuple(encoder) == ENCODERS else encoder
+            telemetry = TELEMETRY_P7 if tuple(telemetry) == TELEMETRY_FIELDS else telemetry
+            channel_support = {
+                ch: {"encoder2": ENCODER2_TYPES, **special.get(ch, {}), **own}
+                for ch, own in {
+                    **{ch: {} for ch in range(channels)},
+                    **dict(channel_support or {}),
+                }.items()
+            }
         if max_telemetry_hz <= 0:
             raise ValueError("max_telemetry_hz must be greater than 0")
         self.transport = transport
-        self.channels = [SimChannel(i, limits) for i in range(channels)]
+        self.channels = [SimChannel(i, limits, wiring=wirings[i]) for i in range(channels)]
+        self.gear_error = {ch: w.gear_error for ch, w in wirings.items()}
         self.plant = MotorParams() if plant is True else plant or None
         """The simulated motor of every channel, or None for the first-order lag."""
         if self.plant is not None:
             for c in self.channels:
-                c.sim = MotorSim(self.plant, PidController(**DEFAULT_GAINS))
+                if c.ch not in special:  # a servo and an encoder have no PID here
+                    c.sim = MotorSim(self.plant, PidController(**DEFAULT_GAINS))
             features = (*features, PID_TUNING)
         self.watchdog_ms = watchdog_ms
         self.max_telemetry_hz = max_telemetry_hz
         self.features = _names("features", features)
-        every = {"motor": motor, "encoder": encoder, "control": control, "telemetry": telemetry}
+        every = {
+            "motor": motor,
+            "encoder": encoder,
+            "control": control,
+            "telemetry": telemetry,
+            "encoder2": (),
+        }
         lists = {key: _names(key, every[key]) for key in SUPPORT_KEYS}
         self.support = [ChannelSupport(**lists) for _ in self.channels]  # type: ignore[arg-type]
         """Per channel: what ``CAPABILITIES`` lists for it."""
@@ -479,6 +858,11 @@ class FakeDevice:
                 )
             mine = {key: _names(key, names) for key, names in own.items()}
             self.support[ch] = ChannelSupport(**{**lists, **mine})  # type: ignore[arg-type]
+        for c, sup in zip(self.channels, self.support, strict=True):
+            c.kind = sup.motor[0] if sup.motor else NO_MOTOR_TYPE
+            c.enc_kind = sup.encoder[0] if sup.encoder else ""
+            if c.kind == SERVO:
+                c.motor = {"type": SERVO}
         self.encodings = _names("encodings", encodings)
         unknown_encodings = [e for e in self.encodings if e not in ENCODINGS]
         if unknown_encodings or "json0" not in self.encodings:
@@ -502,6 +886,7 @@ class FakeDevice:
                     telemetry=list(sup.telemetry),
                     max_rate_hz=1000,
                     gains=list(GAIN_NAMES) if c.sim is not None else None,
+                    encoder2=list(sup.encoder2) or None,
                 )
                 for c, sup in zip(self.channels, self.support, strict=True)
             ],
@@ -519,6 +904,7 @@ class FakeDevice:
             uptime_ms=10**12,
             vbus=-123.456789,
         )
+        # Phase 7's pos2 is a sixth field: SET_TELEMETRY refuses a set that won't fit.
         worst_row = [-123.456789] * len(TELEMETRY_FIELDS)
         worst_telemetry = m.Telemetry(s=65535, t_us=10**15, d=[worst_row] * channels)
         try:
@@ -627,6 +1013,15 @@ class FakeDevice:
     def stall(self, ch: int, stalled: bool = True) -> None:
         """Block a motor: it stops following its trajectory (a following error builds up)."""
         self.channels[ch].stalled = stalled
+
+    def turn(self, ch: int, delta: float) -> None:
+        """Turn a disabled channel's motor shaft by hand (``delta`` in channel
+        units): both encoders see it, through the gear."""
+        c = self.channels[ch]
+        if c.enabled:
+            raise ValueError(f"channel {ch} is enabled: disable it before turning it by hand")
+        self._advance()
+        c.turn(delta)
 
     def drop_replies(self, count: int = 1, types: Collection[str] | None = None) -> None:
         """Don't answer the next ``count`` requests (of ``types``, if given)."""
@@ -786,9 +1181,18 @@ class FakeDevice:
         except _Refused as refused:
             replies = [m.Nack(s=self._seq.next(), re=msg.s, code=refused.code, msg=refused.msg)]
         if getattr(msg, "ack", None) is False:
+            self._send_done()
             return
         for reply in replies:
             self._reply(msg, reply)
+        self._send_done()
+
+    def _send_done(self) -> None:
+        """Send ``TEST_MOVE_DONE`` for every test move that ended."""
+        for c in self.channels:
+            if c.done is not None:
+                done, c.done = c.done, None
+                self._send(done.model_copy(update={"s": self._seq.next()}))
 
     def _reply(self, request: m.Message, reply: m.Message) -> None:
         if self._drop_count and (self._drop_types is None or request.t in self._drop_types):
@@ -887,12 +1291,18 @@ class FakeDevice:
                     f"{what} type {kind!r} isn't supported on channel {c.ch} "
                     f"(it has: {', '.join(supported) or 'none'})",
                 )
+        self._check_phase7(c, msg)
+        self._advance()
         c.limits, c.stop_mode, c.motor, c.encoder = (
             msg.limits,
             msg.stop_mode,
             msg.motor,
             msg.encoder,
         )
+        c.kind = msg.motor.get("type") or c.kind
+        c.enc_kind = msg.encoder.get("type") or c.enc_kind
+        c.test_move_max = msg.test_move_max
+        c.configure2(msg.encoder2, msg.pid_source, self.gear_error[c.ch])
         if c.sim is not None and self.plant is not None:
             cpr = msg.encoder.get("cpr")
             c.sim.params = (
@@ -910,8 +1320,62 @@ class FakeDevice:
                 c.sim.pid.reset()
         return self._ack(msg)
 
+    def _check_phase7(self, c: SimChannel, msg: m.ConfigureJoint) -> None:
+        """Refuse what this channel can't do of ``CONFIGURE_JOINT``'s Phase 7 parts."""
+        if c.test is not None:
+            raise _Refused(CONFIG, f"channel {c.ch} is running a test move")
+        if (msg.encoder2 is not None or msg.pid_source is not None) and (
+            "dual_encoder" not in self.features
+        ):
+            raise _Refused(CONFIG, "this device has no second encoder (no dual_encoder)")
+        if msg.test_move_max is not None and "test_move" not in self.features:
+            raise _Refused(CONFIG, "this device has no test move (no test_move)")
+        for what, given in (("motor", msg.motor), ("encoder", msg.encoder)):
+            if not isinstance(given.get("invert", False), bool):
+                raise _Refused(CONFIG, f"{what}.invert must be true or false")
+        kind = msg.motor.get("type") or c.kind
+        if kind == SERVO:
+            _check_servo(msg.motor)
+        e2 = msg.encoder2
+        if e2 is not None:
+            allowed = self.support[c.ch].encoder2
+            if e2.get("type") not in allowed:
+                raise _Refused(
+                    CONFIG,
+                    f"encoder2 type {e2.get('type')!r} isn't supported on channel {c.ch} "
+                    f"(it has: {', '.join(allowed) or 'none'})",
+                )
+            unknown = sorted(set(e2) - ENCODER2_KEYS)
+            ratio = e2.get("ratio", 1.0)
+            cpr = e2.get("cpr", 1)
+            if (
+                unknown
+                or not _is_number(ratio)
+                or not math.isfinite(ratio)
+                or ratio == 0
+                or not isinstance(e2.get("invert", False), bool)
+                or not (isinstance(cpr, int) and not isinstance(cpr, bool) and cpr >= 1)
+            ):
+                extra = f"; unknown: {', '.join(unknown)}" if unknown else ""
+                raise _Refused(
+                    CONFIG,
+                    "encoder2 takes type, ratio (a number, not 0), invert (true/false) "
+                    f"and cpr (an integer >= 1){extra}",
+                )
+        if msg.pid_source == "joint":
+            if e2 is None:
+                raise _Refused(CONFIG, "pid_source joint needs an encoder2")
+            if kind == SERVO:
+                raise _Refused(NOT_SUPPORTED, "a servo closes its own loop: pid_source joint")
+
     def _on_enable(self, msg: m.Enable) -> list[m.Message]:
         chans = self._channels(msg.ch)
+        if msg.ch is not None and not chans[0].has_motor:
+            raise _Refused(NO_MOTOR, f"channel {msg.ch} has no motor (encoder only)")
+        chans = [c for c in chans if c.has_motor]
+        for c in chans:
+            if c.test is not None:
+                raise _Refused(CONFIG, f"channel {c.ch} is running a test move")
         if self._estop:
             raise _Refused("ESTOP", "the E-stop input is active")
         for c in chans:
@@ -920,6 +1384,8 @@ class FakeDevice:
         self._advance()
         for c in chans:
             if not c.enabled:
+                if c.kind == SERVO:  # the first pulse: the servo goes to its park angle
+                    c.jump_to(float(c.motor.get("park", 0.0)))
                 c.sp, c.sp_vel, c.target = c.pos, 0.0, c.pos
             c.enabled, c.needs_enable, c.mode = True, False, "hold"
         return self._ack(msg)
@@ -933,6 +1399,10 @@ class FakeDevice:
 
     def _movable(self, ch: int, mode: str) -> SimChannel:
         c = self._channel(ch)
+        if not c.has_motor:
+            raise _Refused(NO_MOTOR, f"channel {c.ch} has no motor (encoder only)")
+        if c.test is not None:
+            raise _Refused(CONFIG, f"channel {c.ch} is running a test move")
         if mode not in self.support[c.ch].control:
             raise _Refused(
                 CONFIG,
@@ -985,9 +1455,23 @@ class FakeDevice:
             )
         if msg.rate_hz:
             for c, sup in zip(self.channels, self.support, strict=True):
+                if not c.has_motor:
+                    continue  # an encoder-only channel reports 0 for what it hasn't
                 missing = [f for f in msg.fields if f not in sup.telemetry]
                 if missing:
                     raise _Refused(CONFIG, f"channel {c.ch} doesn't report {', '.join(missing)}")
+        if msg.rate_hz and self.encoding == "json0":
+            worst = m.Telemetry(
+                s=65535, t_us=10**15, d=[[-123.456789] * len(msg.fields)] * len(self.channels)
+            )
+            try:
+                encode(worst)
+            except FrameTooLong:
+                raise _Refused(
+                    CONFIG,
+                    f"{len(msg.fields)} fields of {len(self.channels)} channels don't fit "
+                    "one v0 line: ask for fewer, or switch to bin1",
+                ) from None
         self._set_telemetry(msg.rate_hz, list(msg.fields))
         return self._ack(msg)
 
@@ -1027,12 +1511,7 @@ class FakeDevice:
             raise _Refused(CONFIG, "this device can't set a zero (set_zero isn't in its features)")
         c = self._channel(msg.ch)
         self._advance()
-        shift = msg.pos - c.pos
-        c.pos += shift
-        c.sp += shift
-        c.target += shift
-        if c.sim is not None:
-            c.sim.zero(c.pos)
+        c.zero(msg.pos)
         c.homed = True
         return self._ack(msg)
 
@@ -1063,6 +1542,45 @@ class FakeDevice:
             )
         self._advance()  # the old gains up to now, the new ones from here
         c.sim.pid.set_gains(msg.gains)
+        return self._ack(msg)
+
+    def _on_get_gains(self, msg: m.GetGains) -> list[m.Message]:
+        """ADR-0027: the gains in use; a gain without a finite value is left out."""
+        if "get_gains" not in self.features:
+            raise _Refused(UNKNOWN_TYPE, "this device can't read gains (no get_gains)")
+        c = self._channel(msg.ch)
+        if c.sim is None:
+            raise _Refused(INVALID, f"channel {c.ch} has no gains")
+        gains = {k: v for k, v in c.sim.pid.gains.items() if math.isfinite(v)}
+        return [m.Gains(s=self._seq.next(), re=msg.s, ch=c.ch, gains=gains)]
+
+    def _on_test_move(self, msg: m.TestMove) -> list[m.Message]:
+        """ADR-0029: an open-loop move, bounded here (not trusting the host)."""
+        if "test_move" not in self.features:
+            raise _Refused(UNKNOWN_TYPE, "this device has no test move (no test_move)")
+        c = self._channel(msg.ch)
+        if self._estop:
+            raise _Refused("ESTOP", "the E-stop input is active")
+        if c.fault:
+            raise _Refused(c.fault, f"channel {c.ch} has a {c.fault} fault: CLEAR_FAULT first")
+        if not c.has_motor:
+            raise _Refused(NO_MOTOR, f"channel {c.ch} has no motor (encoder only)")
+        if c.kind == SERVO:
+            raise _Refused(NOT_SUPPORTED, "a servo has no open-loop drive to test")
+        if c.test is not None:
+            raise _Refused(CONFIG, f"channel {c.ch} is already running a test move")
+        if c.enabled:
+            raise _Refused(CONFIG, f"disable channel {c.ch} before a test move")
+        if c.test_move_max is None:
+            raise _Refused(CONFIG, f"channel {c.ch} has no test_move_max (CONFIGURE_JOINT)")
+        if abs(msg.travel) > c.test_move_max:
+            raise _Refused(
+                "LIMIT", f"|travel| {abs(msg.travel)} is over test_move_max {c.test_move_max}"
+            )
+        if msg.duty > m.TEST_MOVE_MAX_DUTY or msg.timeout_ms > m.TEST_MOVE_MAX_MS:
+            raise _Refused(INVALID, "duty or timeout_ms over the bound")  # the model checks it too
+        self._advance()
+        c.start_test(msg.travel, msg.duty, msg.timeout_ms)
         return self._ack(msg)
 
     # ------------------------------------------------------------------
@@ -1098,6 +1616,8 @@ class FakeDevice:
                 code = c.step(PHYSICS_STEP_S, self.following_error_limit)
                 if code is not None and c.fault is None:
                     self._fault(code, c, _FAULT_TEXT[code])
+        if n:
+            self._send_done()
 
     def _fault(self, code: str, target: SimChannel | None, msg: str) -> None:
         """Latch ``code``, do its action and report it (§6).
@@ -1111,6 +1631,32 @@ class FakeDevice:
             c.fault = c.fault or code
         ch = target.ch if target is not None else None
         self._send(m.Fault(s=self._seq.next(), ch=ch, code=code, msg=msg))
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _check_servo(motor: Mapping[str, Any]) -> None:
+    """An RC servo's settings: min_us < max_us (µs), range > 0, |park| <= range/2 (rad)."""
+    lo, hi = motor.get("min_us", 1000), motor.get("max_us", 2000)
+    rng, park = motor.get("range", SERVO_RANGE), motor.get("park", 0.0)
+    unknown = sorted(set(motor) - {"type", "min_us", "max_us", "range", "park", "invert"})
+    ok = (
+        not unknown
+        and all(isinstance(v, int) and not isinstance(v, bool) for v in (lo, hi))
+        and 400 <= lo < hi <= 2600
+        and _is_number(rng)
+        and _is_number(park)
+        and 0 < rng <= 2 * math.pi
+        and abs(park) <= rng / 2
+    )
+    if not ok:
+        raise _Refused(
+            CONFIG,
+            "rc_servo takes min_us < max_us (400 .. 2600 µs), range (rad, > 0) and "
+            "park (rad, within ±range/2)",
+        )
 
 
 _FAULT_TEXT = {
@@ -1183,6 +1729,55 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
             "instead of a first-order lag"
         ),
     )
+    p7 = parser.add_argument_group(
+        "Phase 7",
+        "A second (joint) encoder, servos, encoder-only channels, GET_GAINS and "
+        "TEST_MOVE. Any of these options turns them on.",
+    )
+    p7.add_argument(
+        "--phase7",
+        action="store_true",
+        help="features dual_encoder, get_gains, test_move; encoder2 and pos2 on every channel",
+    )
+    p7.add_argument(
+        "--servo",
+        type=int,
+        action="append",
+        default=[],
+        metavar="CH",
+        help="channel CH is an RC servo (motor rc_servo, encoder commanded); repeatable",
+    )
+    p7.add_argument(
+        "--encoder-only",
+        type=int,
+        action="append",
+        default=[],
+        metavar="CH",
+        help="channel CH has no motor (motor none: ENABLE is NACK NO_MOTOR); repeatable",
+    )
+    p7.add_argument(
+        "--gear-error",
+        type=float,
+        default=0.0,
+        metavar="FRACTION",
+        help="every gear's real ratio is off by this (0.04: a 5.2:1 belt configured as 5:1)",
+    )
+    p7.add_argument(
+        "--backlash",
+        type=float,
+        default=0.0,
+        metavar="DEG",
+        help="play between every motor and its joint, in joint degrees",
+    )
+    p7.add_argument(
+        "--miswired",
+        action="store_true",
+        help=(
+            "channels 0-3 wired wrong, for calibration: a reversed stepper, a 5.2 vs 5 belt, "
+            "a reversed joint encoder, a DC motor encoder counting backwards (implies --plant; "
+            "needs --channels 4 or more)"
+        ),
+    )
     small = parser.add_argument_group(
         "a smaller device",
         "What CAPABILITIES advertises, and the device then accepts. LIST is "
@@ -1253,8 +1848,20 @@ def device_options(args: argparse.Namespace) -> dict[str, Any]:
     }
     if args.plant:
         options["plant"] = True
+    if args.phase7:
+        options["phase7"] = True
+    if args.servo:
+        options["servo"] = tuple(args.servo)
+    if args.encoder_only:
+        options["encoder_only"] = tuple(args.encoder_only)
+    if args.gear_error:
+        options["gear_error"] = args.gear_error
+    if args.backlash:
+        options["backlash"] = math.radians(args.backlash)
+    if args.miswired:
+        options["miswired"] = True
     per_channel: dict[int, dict[str, tuple[str, ...]]] = {}
-    for key in SUPPORT_KEYS:
+    for key in CLI_SUPPORT_KEYS:
         for ch, names in getattr(args, key):
             if ch is None:
                 options[key] = names
@@ -1279,6 +1886,8 @@ def _tcp_address(text: str) -> tuple[str, int]:
 COMMANDS_HELP = (
     "commands: fault <CODE> [<ch>|all] · estop on|off · stall <ch> [on|off] · status · help"
 )
+"""Also, not listed (native_device has it too): ``turn <ch> <rad>`` turns a
+disabled channel's motor by hand (Phase 7: what a joint encoder sees)."""
 
 
 def run_command(device: FakeDevice, line: str) -> str | None:
@@ -1306,6 +1915,13 @@ def run_command(device: FakeDevice, line: str) -> str | None:
             on = len(args) == 1 or args[1].lower() == "on"
             device.stall(ch, on)
             return f"ok stall ch {ch} {'on' if on else 'off'}"
+        if cmd == "turn" and len(args) == 2:
+            ch = _channel_arg(device, args[0])
+            delta = float(args[1])
+            if not math.isfinite(delta):
+                raise ValueError("turn needs a finite angle (rad)")
+            device.turn(ch, delta)
+            return f"ok turn ch {ch} {delta:g}"
         if cmd == "status" and not args:
             channels = " ".join(
                 f"ch{c.ch}={'enabled' if c.enabled else 'disabled'}"

@@ -138,6 +138,8 @@ class MotorSim:
     """What the encoder reads (rad)."""
     velocity: float = 0.0
     """The measured velocity (rad/s): the filtered rate of ``position``."""
+    direction: float = 1.0
+    """Phase 7: −1 for a motor wired backwards (it turns against its command)."""
 
     def __post_init__(self) -> None:
         self._random = random.Random(self.seed)
@@ -152,14 +154,31 @@ class MotorSim:
         self.offset += position - self.position
         self.position = position
 
-    def step(self, dt: float, setpoint: float | None, *, stalled: bool = False) -> None:
+    def step(
+        self,
+        dt: float,
+        setpoint: float | None,
+        *,
+        stalled: bool = False,
+        measured: float | None = None,
+        measured_vel: float | None = None,
+        output: float | None = None,
+    ) -> None:
         """Advance ``dt`` seconds. ``setpoint`` None: the controller is off
-        (disabled) and the motor coasts. ``stalled``: the shaft is held still."""
-        if setpoint is None:
+        (disabled) and the motor coasts. ``stalled``: the shaft is held still.
+        Phase 7: ``measured``/``measured_vel`` are what the PID follows instead
+        of this encoder (a joint encoder, or a miswired one); ``output`` runs
+        the motor open loop at that output (``TEST_MOVE``), the PID off."""
+        if output is not None:
+            self.output = _clamp(output, 1.0)
+            self.pid.reset()
+        elif setpoint is None:
             self.output = 0.0
             self.pid.reset()
         else:
-            self.output = self.pid.update(setpoint - self.position, self.velocity, dt)
+            pos = self.position if measured is None else measured
+            vel = self.velocity if measured_vel is None else measured_vel
+            self.output = self.pid.update(setpoint - pos, vel, dt)
         if stalled:
             self.omega = 0.0
         else:
@@ -169,9 +188,14 @@ class MotorSim:
         rate = (self.position - before) / dt
         self.velocity += (rate - self.velocity) * dt / (VELOCITY_FILTER_S + dt)
 
+    def move_by(self, delta: float) -> None:
+        """Turn the shaft by hand (the ``turn`` hook): no dynamics."""
+        self.theta += delta
+        self.position = self._measure()
+
     def _move(self, dt: float) -> None:
         p = self.params
-        drive = p.torque * self.output
+        drive = p.torque * self.output * self.direction
         if self.omega == 0.0 and abs(drive) <= p.friction:
             return  # stiction holds it
         moving = self.omega if self.omega != 0.0 else drive

@@ -237,6 +237,12 @@ void JsonWriter::key(const char* name) {
   after_key_ = true;
 }
 
+void JsonWriter::stringKey(const char* utf8) {
+  string(utf8);  // beforeValue(), then escaped as Python's json.dumps escapes a key
+  put(':');
+  after_key_ = true;
+}
+
 namespace {
 
 // The low `bits` of a byte, as a uint32_t: shifted in 32 bits even where int
@@ -395,6 +401,12 @@ void writeCapabilities(JsonWriter& w, const Capabilities& m, uint16_t s, size_t 
       w.key("gains");
       writeStrings(w, c.gains);
     }
+#if ROBOSIM_DUAL_ENCODER
+    if (c.encoder2.items != nullptr) {  // after gains (Phase 7, ADR-0025)
+      w.key("encoder2");
+      writeStrings(w, c.encoder2);
+    }
+#endif
     w.endObject();
   }
   w.endArray();
@@ -663,6 +675,46 @@ size_t Json0Encoder::fault(const Fault& m) {
   w.endObject();
   return finish(w);
 }
+
+#if ROBOSIM_GET_GAINS
+size_t Json0Encoder::gains(const Gains& m) {
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), &m.re, "GAINS", kTypeGains);
+  w.key("ch");
+  w.integer(m.ch);
+  w.key("gains");
+  w.beginObject();
+  for (uint8_t i = 0; i < m.count; ++i) {
+    if (!(m.values[i] >= 0)) return fail();  // GainValue: >= 0 (NaN too: not sent)
+    w.stringKey(m.names[i]);
+    w.number(m.values[i]);
+  }
+  w.endObject();
+  w.endObject();
+  return finish(w);
+}
+#endif
+
+#if ROBOSIM_TEST_MOVE
+size_t Json0Encoder::testMoveDone(const TestMoveDone& m) {
+  JsonWriter w = writer();
+  writeEnvelope(w, seq_.peek(), nullptr, "TEST_MOVE_DONE", kTypeTestMoveDone);
+  w.key("ch");
+  w.integer(m.ch);
+  w.key("end");
+  w.string(testMoveEndName(m.end));
+  w.key("moved");
+  w.number(m.moved);
+  if (m.has_moved2) {
+    w.key("moved2");
+    w.number(m.moved2);
+  }
+  w.key("ms");
+  w.integer(m.ms);
+  w.endObject();
+  return finish(w);
+}
+#endif
 
 }  // namespace protocol
 }  // namespace robosim

@@ -127,6 +127,39 @@ class Joint {
   Robot* robot_ = nullptr;
 };
 
+/// What addJoint() and addEncoder() return: true when the joint was added,
+/// and the place to add more to it (Phase 7):
+///
+///     robot.addJoint("elbow", StepDir(16, 17, 4), As5047(5))
+///         .jointEncoder(As5600())        // a second encoder, on the joint
+///         .pidFollows(JOINT_ENCODER);    // the PID loop follows that one
+///
+/// A failed step stops the robot from starting, as a failed addJoint() does
+/// (robot.error() says why).
+class JointSetup {
+ public:
+  /// The joint (and every step chained on it) worked.
+  operator bool() const { return ok_; }
+  /// A second encoder, on the joint after the gearbox (Quadrature, As5047 or
+  /// As5600): the app reads it as `pos2`, and the gear ratio, backlash and
+  /// direction can be checked against the motor's encoder (ADR-0025). Its
+  /// ratio and direction come from the hardware profile (CONFIGURE_JOINT
+  /// `encoder2`). Any joint, an ODrive's too (read by the board). The same
+  /// as the driver's own `.jointEncoder(...)`: `StepDir(...).jointEncoder(As5600())`.
+  JointSetup jointEncoder(const EncoderSpec& encoder) const;
+  /// Which encoder the PID loop follows: MOTOR_ENCODER (the default) or
+  /// JOINT_ENCODER (needs .jointEncoder() first). A stepper or DC motor
+  /// joint. The hardware profile's CONFIGURE_JOINT (`pid_source`) replaces it.
+  JointSetup pidFollows(PidFollows source) const;
+
+ private:
+  friend class Robot;
+  JointSetup(Robot* robot, size_t index, bool ok) : robot_(robot), index_(index), ok_(ok) {}
+  Robot* robot_;
+  size_t index_;
+  bool ok_;
+};
+
 class Robot {
  public:
   /// The joints one robot can have (ROBOSIM_MAX_CHANNELS, at most 7: STATUS
@@ -150,13 +183,19 @@ class Robot {
   /// empty or taken, there is no slot left, or the driver couldn't be built.
   ///
   /// A stepper without an encoder: open loop, the position is the steps sent.
-  bool addJoint(const char* name, const StepDir& driver);
-  /// A stepper with an encoder on its shaft: closed loop.
-  bool addJoint(const char* name, const StepDir& driver, const Quadrature& encoder);
+  JointSetup addJoint(const char* name, const StepDir& driver);
+  /// A stepper with an encoder on its shaft (Quadrature, As5047 or As5600):
+  /// closed loop.
+  JointSetup addJoint(const char* name, const StepDir& driver, const EncoderSpec& encoder);
   /// A DC motor through an H-bridge, with its encoder.
-  bool addJoint(const char* name, const PwmHBridge& driver, const Quadrature& encoder);
+  JointSetup addJoint(const char* name, const PwmHBridge& driver, const EncoderSpec& encoder);
   /// An ODrive axis on a CAN bus (its own loop, encoder and gains).
-  bool addJoint(const char* name, const ODrive& driver);
+  JointSetup addJoint(const char* name, const ODrive& driver);
+  /// An RC servo (its own loop; the position is the angle commanded).
+  JointSetup addJoint(const char* name, const Servo& driver);
+  /// A joint with only an encoder, no motor: it is measured, never driven
+  /// (ENABLE is refused with NO_MOTOR). A passive axis, a measuring wheel.
+  JointSetup addEncoder(const char* name, const EncoderSpec& encoder);
 
   /// An E-stop input on the built-in board: a normally closed switch to GND,
   /// so a broken wire also stops (active HIGH, internal pull-up). Before
@@ -229,8 +268,12 @@ class Robot {
     unsigned char bytes[sizeof(detail::BuiltinBoard)];
   };
 
+  friend class JointSetup;
   bool admit(const char* name);
-  bool added(const char* name, detail::JointParts* parts, const char* error);
+  JointSetup added(const char* name, detail::JointParts* parts, const char* error);
+  /// A JointSetup step on joint `index` (`error` nullptr: it worked).
+  JointSetup stepped(size_t index, bool ok, const char* error);
+  detail::JointParts* partsAt(size_t index) { return joints_[index].parts_; }
   detail::CanBusParts* busFor(const CanBus& d, const char** error);
   bool start();
   void runDueTicks();

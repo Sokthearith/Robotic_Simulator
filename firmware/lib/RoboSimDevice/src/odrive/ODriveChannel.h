@@ -94,6 +94,7 @@
 
 #include "../can/ICanBus.h"
 #include "../channel/IChannel.h"
+#include "../channel/IEncoder.h"
 #include "../channel/Trajectory.h"
 #include "../channel/Types.h"
 #include "../device/ChannelInfo.h"
@@ -255,9 +256,33 @@ class ODriveChannel : public IChannel {
   void raiseFault(Fault code) override;
   void clearFault() override;
   bool takeNewFault(Fault& code) override;
-  ChannelState state() const override { return {enabled_, homed_, fault_}; }
+  ChannelState state() const override { return {enabled_, homed_, fault_, true}; }
   float telemetry(Signal signal) const override;
   Result setGains(const GainSetting* gains, uint8_t count) override;
+#if ROBOSIM_GET_GAINS
+  /// GET_GAINS: the gains the drive has as far as the channel knows (last
+  /// sent, or Config's with gains_known); an unknown one is left out.
+  bool gain(const char* name, float* value) const override;
+#endif
+#if ROBOSIM_DUAL_ENCODER || ROBOSIM_TEST_MOVE
+  /// encoder2 (with a joint encoder set) and test_move_max are taken;
+  /// pid_source joint is NotSupported: the ODrive's loop follows its own
+  /// encoder. TEST_MOVE itself is NotSupported (IChannel's default).
+  Result configureExtras(const JointExtras& extras) override;
+#endif
+
+#if ROBOSIM_DUAL_ENCODER
+  // --- a joint encoder read by the board (Phase 7, ADR-0025) ---------------------
+  /// A second encoder on the joint, read by this board (the owner's bench: an
+  /// encoder after the HT-32's gearbox). It only reports `pos2` (and its
+  /// health: ENCODER); the ODrive's loop still follows its own encoder.
+  /// Before begin(). The ChannelInfo must list its type in `encoder2` and
+  /// should list the telemetry field pos2 (channelInfo() does, when it is set).
+  void setJointEncoder(IEncoder* encoder);
+  IEncoder* jointEncoder() const { return encoder2_; }
+  /// pos2: the joint encoder × its ratio, after SET_ZERO; pos without one in use.
+  float position2() const { return use2_ ? pos2_ : pos_; }
+#endif
 
   // --- settings -------------------------------------------------------------------
   void setFollowingErrorLimit(float limit) { config_.following_error_limit = limit; }
@@ -370,6 +395,13 @@ class ODriveChannel : public IChannel {
   float vel_ = 0.0f;     ///< rad/s
   float iq_ = 0.0f;      ///< A
   float gains_[kGainCount];
+#if ROBOSIM_DUAL_ENCODER
+  IEncoder* encoder2_ = nullptr;
+  bool use2_ = false;     ///< the joint encoder is in use
+  float scale2_ = 1.0f;   ///< encoder2 ratio, negated by invert
+  float offset2_ = 0.0f;  ///< SET_ZERO, for the joint encoder
+  float pos2_ = 0.0f;
+#endif
 
   // The ODrive's side
   static constexpr uint8_t kEnableSteps = 5;

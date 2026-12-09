@@ -42,6 +42,20 @@ bool pwmPinUsable(int pin) {
   return true;
 }
 
+/// The ESP32's PWM frequency for `pin` (analogWrite attaches LEDC at duty 0
+/// first: the frequency is a per-pin setting there).
+void setFrequency(int pin, const PwmHBridgeConfig& c) {
+#if defined(ESP_PLATFORM)
+  analogWrite(pin, 0);
+  if (c.pwm_hz != 0) {
+    analogWriteFrequency(pin, c.pwm_hz);
+  }
+#else
+  (void)pin;
+  (void)c;
+#endif
+}
+
 }  // namespace
 
 bool PwmHBridgeMotor::begin() {
@@ -53,19 +67,29 @@ bool PwmHBridgeMotor::begin() {
   if (config_.en_pin >= 0) {
     outputAt(config_.en_pin, !config_.en_active_high);
   }
-  if (config_.pwm_pin < 0 || config_.in1_pin < 0) {
+  if (config_.in1_pin < 0 || (config_.pwm_pin < 0 && !inIn())) {
     return false;
   }
-  outputAt(config_.pwm_pin, false);
+  if (config_.pwm_pin >= 0) {
+    outputAt(config_.pwm_pin, false);
+  }
   outputAt(config_.in1_pin, false);
   if (config_.in2_pin >= 0) {
     outputAt(config_.in2_pin, false);
   }
   duty_ = 0;
   dir_ = 0;
-  if (!pwmPinUsable(config_.pwm_pin) || config_.pwm_max == 0 ||
+  const bool pins_ok = inIn() ? pwmPinUsable(config_.in1_pin) && pwmPinUsable(config_.in2_pin)
+                              : pwmPinUsable(config_.pwm_pin);
+  if (!pins_ok || config_.pwm_max == 0 ||
       !(config_.deadband >= 0.0f && config_.deadband <= 0.5f)) {
     return false;
+  }
+  if (inIn()) {
+    setFrequency(config_.in1_pin, config_);
+    setFrequency(config_.in2_pin, config_);
+  } else {
+    setFrequency(config_.pwm_pin, config_);
   }
   ready_ = true;
   return true;
@@ -78,6 +102,20 @@ void PwmHBridgeMotor::writeEnable(bool on) {
 }
 
 void PwmHBridgeMotor::writeBridge(int8_t dir, uint16_t duty) {
+  if (inIn()) {
+    if (dir != dir_) {
+      // Both inputs to duty 0 first: never both high, never the old direction.
+      analogWrite(config_.in1_pin, 0);
+      analogWrite(config_.in2_pin, 0);
+      duty_ = 0;
+      dir_ = dir;
+    }
+    if (duty != duty_ && dir_ != 0) {
+      analogWrite(dir_ > 0 ? config_.in1_pin : config_.in2_pin, duty);
+      duty_ = duty;
+    }
+    return;
+  }
   if (dir != dir_) {
     // Through duty 0: the bridge never drives the old direction with the new inputs.
     if (duty_ != 0) {

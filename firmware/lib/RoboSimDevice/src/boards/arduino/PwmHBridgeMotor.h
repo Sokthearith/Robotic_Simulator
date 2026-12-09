@@ -8,6 +8,11 @@
 //   the PWM pin (L298N: ENA/ENB, jumper removed; TB6612FNG: PWMA/PWMB).
 // - DIR + PWM (Cytron MD10C, Pololu DRV8838/MC33926 in that mode): set
 //   `in2_pin` to -1 and `in1_pin` is the DIR pin (high = forward).
+// - Dual PWM, "in_in" (DRV8871, TB6612FNG with PWM tied high, L298N with
+//   ENA jumpered, BTS7960 RPWM/LPWM): set `pwm_pin` to -1; IN1 and IN2 are
+//   both PWM pins. Forward = the duty on IN1, IN2 low; reverse = the duty on
+//   IN2, IN1 low; off = both low (coast). Both inputs are never high
+//   together, and a direction change sets both to duty 0 first.
 // Plus an optional enable pin with a configurable level (TB6612FNG STBY,
 // VNH5019 EN, BTS7960 R_EN + L_EN tied together).
 //
@@ -30,10 +35,12 @@
 // - A direction change goes through duty 0 first, so the bridge never
 //   drives the old direction with the new input levels.
 //
-// With ArduinoBoard's Timer1 control tick (AVR), the PWM pin must not be a
-// Timer1 pin (Mega 11, 12; Uno 9, 10): begin() refuses one. On the Mega the
+// With ArduinoBoard's Timer1 control tick (AVR), the PWM pins must not be
+// Timer1 pins (Mega 11, 12; Uno 9, 10): begin() refuses one. On the Mega the
 // other PWM pins run at about 490 Hz (pins 4 and 13: 980 Hz), the Arduino
-// default; this driver doesn't change the PWM frequency.
+// default; this driver doesn't change the PWM frequency there. On an ESP32
+// (analogWrite is the LEDC peripheral) `pwm_hz` sets it: 0 keeps the core's
+// 1 kHz; 20000 takes the whine out of the audible range.
 //
 // Threading: setOutput() runs in the control tick; enable() and disable()
 // run in poll() under the board lock (Channel). No interrupt touches it.
@@ -53,7 +60,7 @@ namespace arduino {
 /// The board's values come from the application (board_config.h). A pin of -1
 /// means "not wired"; begin() refuses a missing PWM or IN1/DIR pin.
 struct PwmHBridgeConfig {
-  int pwm_pin = -1;  ///< analogWrite() pin: the duty
+  int pwm_pin = -1;  ///< analogWrite() pin: the duty; -1: dual PWM (in_in) on IN1 and IN2
   int in1_pin = -1;  ///< IN1, or DIR when in2_pin is -1
   int in2_pin = -1;  ///< IN2; -1 for a DIR + PWM driver
   int en_pin = -1;   ///< enable / standby; -1: none (the bridge is on when PWM > 0)
@@ -65,6 +72,10 @@ struct PwmHBridgeConfig {
   float deadband = 0.0f;
   /// analogWrite() full scale: 255 with the default 8-bit resolution.
   uint16_t pwm_max = 255;
+#if defined(ESP_PLATFORM)
+  /// The PWM frequency (Hz) on an ESP32; 0: the core's default (1 kHz).
+  uint32_t pwm_hz = 0;
+#endif
 };
 
 class PwmHBridgeMotor : public IMotor {
@@ -89,6 +100,9 @@ class PwmHBridgeMotor : public IMotor {
   bool enabled() const override { return enabled_; }
   void setOutput(float u) override;
   MotorCapabilities capabilities() const override;
+
+  /// Dual PWM (in_in): no PWM pin, IN1 and IN2 carry the duty.
+  bool inIn() const { return config_.pwm_pin < 0 && config_.in2_pin >= 0; }
 
  private:
   void writeBridge(int8_t dir, uint16_t duty);

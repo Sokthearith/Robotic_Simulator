@@ -97,8 +97,12 @@ class DeviceConformance:
         return await start_device()
 
     # ----------------------------------------------------------------------
-    # The checks of robotic_simulator.conformance, every one, both levels
-    @pytest.mark.parametrize("check", CHECKS, ids=lambda c: c.id)
+    # The checks of robotic_simulator.conformance, every one, both levels. The
+    # Phase 7 checks (p7.*) skip on these Phase 6 programs: test_conformance_p7.py
+    # and test_firmware_p7.py run them with the Phase 7 options.
+    @pytest.mark.parametrize(
+        "check", [c for c in CHECKS if not c.id.startswith("p7.")], ids=lambda c: c.id
+    )
     async def test_check(self, check: Check, target: SpawnTarget, encoding: str) -> None:
         result = await run_check(check, target, allow_motion=True, encoding=encoding)
         assert result.result == "pass", f"{check.id}: {check.title}\n{result.message}"

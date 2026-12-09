@@ -21,6 +21,8 @@
 
 #include "easy/ODriveBinding.h"
 #include "easy/Parts.h"
+#include "channel/AbsoluteEncoderBase.h"
+#include "channel/ServoMotorBase.h"
 #include "easy/StepCountEncoder.h"
 #include "protocol/crc16.h"
 
@@ -209,6 +211,11 @@ namespace sketch_odrive {
 robosim::easy::Robot robot;
 #include "../../lib/RoboSimDevice/examples/01_ODriveCAN/01_ODriveCAN.ino"
 }  // namespace sketch_odrive
+
+namespace sketch_servo {
+robosim::easy::Robot robot;
+#include "../../lib/RoboSimDevice/examples/04_RCServo/04_RCServo.ino"
+}  // namespace sketch_servo
 
 namespace sketch_odrive_heap {
 robosim::easy::Robot robot;
@@ -662,6 +669,338 @@ void test_joint_reads() {
   TEST_ASSERT_EQUAL_STRING("WATCHDOG", robot.joint(0).fault());
 }
 
+// ---- Phase 7: servos, magnetic encoders, joint encoders, encoder-only joints ---------------
+
+/// The servo driver's rules, without a board: pulses, clamping, park, settings.
+void test_servo_motor_pulses() {
+  struct Recorder : ServoMotorBase {
+    explicit Recorder(const ServoSettings& s) : ServoMotorBase(s) { setReady(true); }
+    int writes = 0;
+    int stops = 0;
+    uint16_t last = 0;
+    void writePulse(uint16_t us) override {
+      ++writes;
+      last = us;
+    }
+    void stopPulses() override {
+      ++stops;
+      last = 0;
+    }
+    void kill() { setReady(false); }
+  };
+  ServoSettings s;
+  s.min_us = 500;
+  s.max_us = 2500;
+  s.range = kTwoPi / 2.0f;  // 180 degrees
+  s.park = 0.25f;
+  Recorder servo(s);
+  TEST_ASSERT_TRUE(servo.capabilities().position_output);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, kTwoPi / 4.0f, servo.capabilities().max_output);
+  TEST_ASSERT_EQUAL(1500, servo.pulseFor(0.0f));
+  TEST_ASSERT_EQUAL(2500, servo.pulseFor(kTwoPi / 4.0f));
+  TEST_ASSERT_EQUAL(500, servo.pulseFor(-10.0f));  // clamped to the travel
+
+  servo.setOutput(1.0f);  // disabled: nothing is sent
+  TEST_ASSERT_EQUAL(0, servo.writes);
+  TEST_ASSERT_EQUAL(0, servo.pulseUs());
+  servo.enable();  // pulses start, at the park angle
+  TEST_ASSERT_EQUAL(1, servo.writes);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, 0.25f, servo.angle());
+  TEST_ASSERT_EQUAL(servo.pulseFor(0.25f), servo.last);
+  servo.setOutput(5.0f);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, kTwoPi / 4.0f, servo.angle());
+  TEST_ASSERT_EQUAL(2500, servo.last);
+  servo.setOutput(NAN);  // ignored
+  TEST_ASSERT_EQUAL(2500, servo.last);
+  TEST_ASSERT_FALSE(servo.setSettings(s));  // not while enabled
+  servo.disable();
+  TEST_ASSERT_EQUAL(1, servo.stops);
+  TEST_ASSERT_EQUAL(0, servo.pulseUs());
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, kTwoPi / 4.0f, servo.angle());  // the last command stays
+
+  ServoSettings bad = s;
+  bad.park = 2.0f;  // outside +-90 degrees
+  TEST_ASSERT_FALSE(servo.setSettings(bad));
+  bad = s;
+  bad.min_us = 2500;  // min not below max
+  TEST_ASSERT_FALSE(servo.setSettings(bad));
+  bad = s;
+  bad.max_us = 3000;  // too long a pulse
+  TEST_ASSERT_FALSE(servo.setSettings(bad));
+  s.park = -0.5f;
+  TEST_ASSERT_TRUE(servo.setSettings(s));
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, -0.5f, servo.angle());
+
+  Recorder dead(s);  // a driver whose hardware didn't start never pulses
+  dead.kill();
+  dead.enable();
+  TEST_ASSERT_EQUAL(0, dead.writes);
+  TEST_ASSERT_FALSE(dead.enabled());
+}
+
+/// Turn counting, velocity and health of an absolute encoder, and the two
+/// sensors' reply formats.
+void test_absolute_encoder() {
+  struct Fake : AbsoluteEncoderBase {
+    Fake(bool invert) : AbsoluteEncoderBase(4096, invert) {}
+    uint16_t raw = 1024;  // a quarter turn
+    bool ok = true;
+    bool startHardware() override { return true; }
+    bool readRaw(uint16_t* out) override {
+      *out = raw;
+      return ok;
+    }
+  };
+  Fake enc(false);
+  TEST_ASSERT_FALSE(enc.healthy());  // before begin()
+  TEST_ASSERT_TRUE(enc.begin());
+  TEST_ASSERT_TRUE(enc.healthy());
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, kTwoPi / 4.0f, enc.position());  // absolute at start
+  // Forward through 4095 -> 0: 1.5 turns in steps of 64 counts per ms.
+  for (int i = 0; i < 96; ++i) {
+    enc.raw = static_cast<uint16_t>((enc.raw + 64) % 4096);
+    enc.update(0.001f);
+  }
+  TEST_ASSERT_EQUAL(1024 + 96 * 64, enc.readCounts());
+  TEST_ASSERT_FLOAT_WITHIN(0.5f, 64.0f / 4096.0f * kTwoPi / 0.001f, enc.velocity());
+  // Back past 0 the other way.
+  for (int i = 0; i < 200; ++i) {
+    enc.raw = static_cast<uint16_t>((enc.raw + 4096 - 64) % 4096);
+    enc.update(0.001f);
+  }
+  TEST_ASSERT_EQUAL(1024 + 96 * 64 - 200 * 64, enc.readCounts());
+  TEST_ASSERT_TRUE(enc.velocity() < 0.0f);
+  // Failed readings: two are tolerated, the third makes it unhealthy; the
+  // position holds; good readings bring it back.
+  const int32_t held = enc.readCounts();
+  enc.ok = false;
+  enc.update(0.001f);
+  enc.update(0.001f);
+  TEST_ASSERT_TRUE(enc.healthy());
+  enc.update(0.001f);
+  TEST_ASSERT_FALSE(enc.healthy());
+  TEST_ASSERT_EQUAL(held, enc.readCounts());
+  enc.ok = true;
+  enc.update(0.001f);
+  TEST_ASSERT_TRUE(enc.healthy());
+
+  Fake reversed(true);
+  TEST_ASSERT_TRUE(reversed.begin());
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, -kTwoPi / 4.0f, reversed.position());
+  Fake silent(false);
+  silent.ok = false;
+  TEST_ASSERT_FALSE(silent.begin());  // no answer: begin() says so
+  TEST_ASSERT_FALSE(silent.healthy());
+
+  uint16_t angle = 0;
+  TEST_ASSERT_TRUE(magnetic::as5047Decode(0x1234 | 0x8000, &angle));  // parity bit set: even
+  TEST_ASSERT_EQUAL_HEX16(0x1234, angle);
+  TEST_ASSERT_FALSE(magnetic::as5047Decode(0x1234, &angle));           // odd parity
+  TEST_ASSERT_FALSE(magnetic::as5047Decode(0x4000 | 0x1234, &angle));  // the error flag (and parity even)
+  TEST_ASSERT_TRUE(magnetic::as5600Decode(0x20, 0x0A, 0xBC, &angle));
+  TEST_ASSERT_EQUAL(0xABC, angle);
+  TEST_ASSERT_FALSE(magnetic::as5600Decode(0x00, 0x0A, 0xBC, &angle));  // no magnet
+}
+
+/// 04_RCServo: CAPABILITIES, the servo's CONFIGURE_JOINT settings, the park
+/// angle at ENABLE, a move; and no heap.
+void test_servo_sketch() {
+  static Bench bench;
+  auto& robot = sketch_servo::robot;
+  bench.attach(robot);
+  g_news = g_mallocs = 0;
+  g_counting = true;
+  sketch_servo::setup();
+  bench.run(1, sketch_servo::loop);
+  g_counting = false;
+  TEST_ASSERT_TRUE_MESSAGE(robot.ok(), robot.error());
+  TEST_ASSERT_EQUAL_MESSAGE(0, g_news + g_mallocs, "heap during setup()");
+  assertHas(bench.serial.take(), "# robosim: channel 0 = gripper (rc_servo)\n");
+
+  g_counting = true;
+  bench.serial.send("HELLO", kHello);
+  bench.serial.send("GET_CAPABILITIES");
+  bench.run(2, sketch_servo::loop);
+  const char* out = bench.serial.take();
+  assertCrcs(out);
+  assertHas(out,
+            "{\"ch\":0,\"motor\":[\"rc_servo\"],\"encoder\":[\"commanded\"],"
+            "\"control\":[\"position\",\"velocity\"],\"telemetry\":[\"pos\",\"vel\",\"err\","
+            "\"out\"],\"max_rate_hz\":1000}");  // no gains: the servo has its own loop
+#if ROBOSIM_GET_GAINS
+  assertHas(out, "\"get_gains\"");
+#endif
+#if ROBOSIM_TEST_MOVE
+  assertHas(out, "\"test_move\"");
+#endif
+
+  // The servo's settings: 500-2500 us over 180 degrees, park at 0.5 rad.
+  // A park outside the travel or a typo is refused.
+  bench.serial.send("CONFIGURE_JOINT",
+                    configure("{\"type\":\"rc_servo\",\"min_us\":500,\"max_us\":2500,"
+                              "\"range\":3.14159,\"park\":0.5}",
+                              "{\"type\":\"commanded\"}"));
+  bench.serial.send("CONFIGURE_JOINT", configure("{\"type\":\"rc_servo\",\"park\":2.0}", "{}"));
+  bench.serial.send("CONFIGURE_JOINT", configure("{\"type\":\"rc_servo\",\"min\":500}", "{}"));
+  bench.serial.send("ENABLE", ",\"ch\":0");
+  bench.run(5, sketch_servo::loop);
+  out = bench.serial.take();
+  assertHas(out, "\"re\":3,\"t\":\"ACK\"");
+  assertHas(out, "\"re\":4,\"t\":\"NACK\",\"code\":\"CONFIG\"");
+  assertHas(out, "\"re\":5,\"t\":\"NACK\",\"code\":\"CONFIG\"");
+  assertHas(out, "\"re\":6,\"t\":\"ACK\"");
+  TEST_ASSERT_TRUE(robot.joint(0).enabled());
+  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.5f, robot.joint(0).position());  // jumped to park
+
+  bench.serial.send("SET_POSITION", ",\"ch\":0,\"pos\":-1.0");
+  for (int i = 0; i < 10; ++i) {
+    bench.serial.send("HEARTBEAT");
+    bench.run(100, sketch_servo::loop);
+  }
+  const float pos = robot.joint(0).position();
+  bench.serial.send("STOP", ",\"mode\":\"disable\"");
+  bench.run(5, sketch_servo::loop);
+  g_counting = false;
+  out = bench.serial.take();
+  TEST_ASSERT_NULL_MESSAGE(strstr(out, "\"t\":\"NACK\""), out);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, -1.0f, pos);
+  TEST_ASSERT_FALSE(robot.joint(0).enabled());
+  TEST_ASSERT_EQUAL_MESSAGE(0, g_news + g_mallocs, "heap after setup()");
+}
+
+/// A joint encoder (.jointEncoder) and the PID's choice (.pidFollows), and
+/// what CAPABILITIES says about them.
+void test_joint_encoder_and_pid_follows() {
+  static easy::Robot robot;
+  static Bench bench;
+  bench.attach(robot);
+  TEST_ASSERT_TRUE(robot.addJoint("base", easy::StepDir(26, 27, 25), easy::As5047(5))
+                       .jointEncoder(easy::As5600())
+                       .pidFollows(easy::JOINT_ENCODER));
+  TEST_ASSERT_TRUE(robot.addJoint("arm", easy::PwmHBridge::inIn(18, 19).frequency(20000),
+                                  easy::Quadrature(32, 33, 1320))
+                       .jointEncoder(easy::Quadrature(34, 35, 4000)));
+  TEST_ASSERT_TRUE(robot.addEncoder("wheel", easy::As5600()));
+  TEST_ASSERT_TRUE_MESSAGE(robot.ok(), robot.error());
+  TEST_ASSERT_TRUE(robot.begin());
+  bench.serial.send("HELLO", kHello);
+  bench.serial.send("GET_CAPABILITIES");
+  bench.run(2, [] { robot.update(); });
+  const char* out = bench.serial.take();
+  assertCrcs(out);
+  assertHas(out, "{\"ch\":0,\"motor\":[\"stepper_closed_loop\"],\"encoder\":[\"as5047_spi\"]");
+  assertHas(out, "\"encoder2\":[\"as5600\"]");
+  assertHas(out, "{\"ch\":1,\"motor\":[\"dc\"],\"encoder\":[\"quadrature\"]");
+  assertHas(out, "\"encoder2\":[\"quadrature\"]");
+  assertHas(out, "\"telemetry\":[\"pos\",\"vel\",\"err\",\"out\",\"pos2\"]");
+  assertHas(out,
+            "{\"ch\":2,\"motor\":[\"none\"],\"encoder\":[\"as5600\"],\"control\":[],"
+            "\"telemetry\":[\"pos\",\"vel\"],\"max_rate_hz\":1000}");
+  assertHas(out, "\"dual_encoder\"");
+
+  // The magnetic encoder reads the simulated shaft through its raw angle:
+  // a move of 4 rad (more than half a turn) is counted across the wrap.
+  bench.serial.send("CONFIGURE_JOINT",
+                    configure("{\"type\":\"stepper_closed_loop\"}", "{\"type\":\"as5047_spi\"}"));
+  bench.serial.send("ENABLE", ",\"ch\":0");
+  bench.serial.send("SET_POSITION", ",\"ch\":0,\"pos\":2.5");
+  for (int i = 0; i < 20; ++i) {
+    bench.serial.send("HEARTBEAT");
+    bench.run(100, [] { robot.update(); });
+  }
+  out = bench.serial.take();
+  TEST_ASSERT_NULL_MESSAGE(strstr(out, "\"t\":\"NACK\""), out);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.5f, robot.joint(0).position());
+  TEST_ASSERT_EQUAL_STRING("", robot.joint(0).fault());
+
+  // The encoder-only joint can't be enabled.
+  bench.serial.send("ENABLE", ",\"ch\":2");
+  bench.run(2, [] { robot.update(); });
+  assertHas(bench.serial.take(), "\"t\":\"NACK\",\"code\":\"NO_MOTOR\"");
+  TEST_ASSERT_FALSE(robot.joint("wheel").enabled());
+}
+
+void test_phase7_refusals() {
+  using easy::As5047;
+  using easy::As5600;
+  using easy::PwmHBridge;
+  using easy::Quadrature;
+  using easy::Servo;
+  using easy::StepDir;
+
+  static easy::Robot r1;
+  TEST_ASSERT_FALSE(r1.addJoint("a", StepDir(1, 2), As5600()).pidFollows(easy::JOINT_ENCODER));
+  TEST_ASSERT_EQUAL_STRING("joint \"a\": pidFollows(JOINT_ENCODER) needs .jointEncoder(...) first",
+                           r1.error());
+  static easy::Robot r2;
+  TEST_ASSERT_FALSE(
+      r2.addJoint("a", StepDir(1, 2)).jointEncoder(As5600()).jointEncoder(As5047(4)));
+  TEST_ASSERT_EQUAL_STRING("joint \"a\": jointEncoder(): the joint has one already", r2.error());
+  static easy::Robot r3;
+  TEST_ASSERT_FALSE(r3.addJoint("g", Servo(13, 500, 2500, 180)).pidFollows(easy::MOTOR_ENCODER));
+  TEST_ASSERT_EQUAL_STRING("joint \"g\": pidFollows(): only for a stepper or DC motor joint",
+                           r3.error());
+  static easy::Robot r4;
+  const easy::CanBus can = easy::CanBus::twai(5, 4);
+  // An ODrive joint takes one too, after addJoint() or on the driver (as the
+  // hardware setup writes sketches), and so does a stepper.
+  TEST_ASSERT_TRUE(r4.addJoint("o", easy::ODrive(can, 2).currentLimit(3.0f)).jointEncoder(As5600()));
+  TEST_ASSERT_TRUE(
+      r4.addJoint("p", easy::ODrive(can, 3).currentLimit(3.0f).jointEncoder(As5047(4))));
+  TEST_ASSERT_TRUE(r4.addJoint("q", StepDir(1, 2).jointEncoder(As5600()), Quadrature(6, 7, 4000)));
+  TEST_ASSERT_FALSE(  // two joint encoders: on the driver and after addJoint()
+      r4.addJoint("r", StepDir(8, 9).jointEncoder(As5600()), Quadrature(10, 11, 4000))
+          .jointEncoder(As5047(12)));
+  static easy::Robot r5;
+  TEST_ASSERT_FALSE(r5.addJoint("s", Servo(13, 500, 2500, 180).park(100)));
+  TEST_ASSERT_EQUAL_STRING("joint \"s\": Servo: park() must be within the travel (+-range/2)",
+                           r5.error());
+  static easy::Robot r6;
+  TEST_ASSERT_FALSE(r6.addJoint("s", Servo(13, 2000, 1000, 90)));
+  TEST_ASSERT_EQUAL_STRING("joint \"s\": Servo: pulses must be 400 to 2600 us, min below max",
+                           r6.error());
+  static easy::Robot r7;
+  TEST_ASSERT_FALSE(r7.addJoint("d", PwmHBridge::inIn(18, 19).in2(21), Quadrature(1, 2, 100)));
+  TEST_ASSERT_EQUAL_STRING("joint \"d\": PwmHBridge::inIn already has IN2: no .in2()", r7.error());
+  static easy::Robot r8;
+  TEST_ASSERT_FALSE(r8.addJoint("d", PwmHBridge::inIn(18, 19).frequency(50), As5600()));
+  TEST_ASSERT_EQUAL_STRING("joint \"d\": PwmHBridge: frequency must be 100 to 40000 Hz",
+                           r8.error());
+  static easy::Robot r9;
+  TEST_ASSERT_FALSE(r9.addJoint("d", PwmHBridge(18, 19), As5047(18)));
+  TEST_ASSERT_EQUAL_STRING("joint \"d\": the same pin is used twice", r9.error());
+  static easy::Robot r10;
+  TEST_ASSERT_FALSE(r10.addEncoder("w", As5047(-1)));
+  TEST_ASSERT_EQUAL_STRING("joint \"w\": As5047: its CS pin is needed", r10.error());
+  static easy::Robot r11;
+  TEST_ASSERT_FALSE(r11.addJoint("a", StepDir(1, 2)).jointEncoder(Quadrature(3, 3, 100)));
+  TEST_ASSERT_EQUAL_STRING("joint \"a\": the same pin is used twice", r11.error());
+
+  // The settings parser: the servo's keys, the encoder-only kind's.
+  easy::detail::SettingsRequest r;
+  using easy::detail::parseSettings;
+  TEST_ASSERT_TRUE(parseSettings(easy::detail::kServo,
+                                 "{\"type\":\"rc_servo\",\"min_us\":600,\"max_us\":2400,"
+                                 "\"range\":3,\"park\":-0.2}",
+                                 "{\"type\":\"commanded\"}", &r));
+  TEST_ASSERT_TRUE(r.has_min_us && r.has_max_us && r.has_range && r.has_park);
+  TEST_ASSERT_EQUAL(600, r.min_us);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, 3.0f, r.range);
+  TEST_ASSERT_FLOAT_WITHIN(1e-6f, -0.2f, r.park);
+  TEST_ASSERT_FALSE(parseSettings(easy::detail::kServo, "{\"min_us\":100}", "", &r));
+  TEST_ASSERT_FALSE(parseSettings(easy::detail::kServo, "{\"range\":0}", "", &r));
+  TEST_ASSERT_FALSE(parseSettings(easy::detail::kServo, "{\"min_us\":1000.5}", "", &r));
+  TEST_ASSERT_FALSE(parseSettings(easy::detail::kServo, "", "{\"type\":\"quadrature\"}", &r));
+  TEST_ASSERT_FALSE(parseSettings(easy::detail::kDcQuadrature, "{\"park\":0}", "", &r));
+  const auto& only = easy::detail::encoderOnlyKind(easy::EncoderSpec::Kind::Quadrature);
+  TEST_ASSERT_TRUE(
+      parseSettings(only, "{\"type\":\"none\"}", "{\"type\":\"quadrature\",\"cpr\":2000}", &r));
+  TEST_ASSERT_FALSE(parseSettings(only, "{\"type\":\"dc\"}", "", &r));
+  const auto& as5600 = easy::detail::dcKind(easy::EncoderSpec::Kind::As5600);
+  TEST_ASSERT_TRUE(parseSettings(as5600, "{\"type\":\"dc\"}", "{\"type\":\"as5600\"}", &r));
+  TEST_ASSERT_FALSE(parseSettings(as5600, "", "{\"cpr\":4096}", &r));  // nothing to set
+}
+
 }  // namespace
 
 int main() {
@@ -680,5 +1019,10 @@ int main() {
   RUN_TEST(test_configure_joint_driver_settings);
   RUN_TEST(test_step_count_encoder);
   RUN_TEST(test_joint_reads);
+  RUN_TEST(test_servo_motor_pulses);
+  RUN_TEST(test_absolute_encoder);
+  RUN_TEST(test_servo_sketch);
+  RUN_TEST(test_joint_encoder_and_pid_follows);
+  RUN_TEST(test_phase7_refusals);
   return UNITY_END();
 }

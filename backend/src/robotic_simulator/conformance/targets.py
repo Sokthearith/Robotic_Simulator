@@ -42,7 +42,9 @@ from robotic_simulator.hardware.transports import (
     Transport,
 )
 
-MOTION_TYPES = frozenset({"ENABLE", "SET_POSITION", "SET_VELOCITY", "SET_ZERO", "CONFIGURE_JOINT"})
+MOTION_TYPES = frozenset(
+    {"ENABLE", "SET_POSITION", "SET_VELOCITY", "SET_ZERO", "CONFIGURE_JOINT", "TEST_MOVE"}
+)
 """What level ``protocol`` never sends: anything that powers or moves a motor,
 or changes how it would move (SAFETY.md §3: the bench checklist comes first)."""
 

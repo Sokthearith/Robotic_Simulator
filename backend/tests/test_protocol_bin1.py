@@ -506,8 +506,9 @@ def v0_decode() -> list:
 def test_every_v0_message_vector_has_a_bin1_twin_that_round_trips(v0_decode: list) -> None:
     pairs = vectors.host_messages_from_v0(v0_decode)
     accepted = [v for v in v0_decode if v.expected.startswith("msg ") and "\n" not in v.expected]
-    # All but the ones v0 itself can't send back unchanged (NaN inside "motor": 1 vector).
-    assert len(pairs) >= len(accepted) - 1 and len(pairs) > 800
+    # All but the ones v0 itself can't send back unchanged (NaN or Infinity inside a
+    # "motor" or "encoder" object: 3 vectors).
+    assert len(pairs) >= len(accepted) - 3 and len(pairs) > 800
     for message, expected in pairs:
         wire = bin1.encode(message)
         decoded = received(wire)

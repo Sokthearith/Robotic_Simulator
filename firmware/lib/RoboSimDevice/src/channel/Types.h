@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "../compat.h"
+#include "../config.h"
 
 namespace robosim {
 
@@ -41,7 +42,13 @@ enum class Result : uint8_t {
   Config,      ///< NACK CONFIG: bad configuration, or CONFIGURE_JOINT while enabled
   Invalid,     ///< NACK INVALID: not a finite number, or vel_max <= 0
   Faulted,     ///< NACK <fault code>: a fault is latched
+  NoMotor,       ///< NACK NO_MOTOR: an encoder-only channel (Phase 7, ADR-0026)
+  NotSupported,  ///< NACK NOT_SUPPORTED: this channel can't do that (Phase 7)
 };
+
+/// Which encoder the PID and the following-error check follow (CONFIGURE_JOINT
+/// `pid_source`, Phase 7, ADR-0025). Joint needs a joint encoder (encoder2).
+enum class PidSource : uint8_t { Motor, Joint };
 
 /// limits {min, max, vel, acc} from CONFIGURE_JOINT. The defaults are FakeDevice's.
 ///
@@ -104,11 +111,52 @@ struct ChannelState {
   bool enabled;
   bool homed;
   Fault fault;
+  /// false: an encoder-only channel (NullMotor, Phase 7, ADR-0026). ENABLE
+  /// for it alone is NACK NO_MOTOR; ENABLE for every channel skips it.
+  bool has_motor = true;
 };
 
 /// A value a channel streams in TELEMETRY (the protocol's `pos`, `vel`,
-/// `cur`, `err`, `out`; see Channel for what each one is).
-enum class Signal : uint8_t { Position, Velocity, Current, Error, Output };
+/// `cur`, `err`, `out`, `pos2`; see Channel for what each one is).
+/// Position2: the other encoder (Phase 7, ADR-0025); `pos` itself without one.
+enum class Signal : uint8_t { Position, Velocity, Current, Error, Output, Position2 };
+
+#if ROBOSIM_DUAL_ENCODER || ROBOSIM_TEST_MOVE
+/// CONFIGURE_JOINT's Phase 7 fields, checked by the device (IChannel::configureExtras).
+struct JointExtras {
+  /// `encoder2` given: use the joint encoder (ADR-0025).
+  bool encoder2 = false;
+  /// pos2 = joint encoder × ratio2 (its `ratio`, negated by `invert`). Finite, not 0.
+  float ratio2 = 1.0f;
+  /// `pid_source`: which encoder the PID and the following-error check follow.
+  PidSource pid_source = PidSource::Motor;
+  /// `test_move_max` (ADR-0029): the largest |travel| of a TEST_MOVE; 0: refused.
+  float test_move_max = 0.0f;
+};
+#endif
+
+#if ROBOSIM_TEST_MOVE
+/// How a TEST_MOVE ended (TEST_MOVE_DONE `end`).
+enum class TestMoveEnd : uint8_t {
+  Travel,   ///< an encoder moved |travel|
+  Timeout,  ///< timeout_ms passed first
+  Stopped,  ///< STOP, DISABLE, E-stop, the watchdog or a fault
+};
+
+/// A finished TEST_MOVE, for TEST_MOVE_DONE (IChannel::takeTestMoveDone).
+struct TestMoveResult {
+  TestMoveEnd end;
+  float moved;      ///< how far `pos` moved (channel units)
+  bool has_moved2;  ///< the channel uses a second encoder
+  float moved2;     ///< how far `pos2` moved
+  uint32_t ms;      ///< how long the motor ran
+};
+
+/// The device's own bounds on a TEST_MOVE, whatever the host asks (SAFETY):
+/// at most this duty (a fraction of the motor's output) and this long.
+constexpr float kTestMoveDutyCap = 0.3f;
+constexpr uint32_t kTestMoveMsCap = 2000;
+#endif
 
 /// The protocol's fault code (DEVICE_PROTOCOL.md §6), or nullptr for `None`.
 ROBOSIM_NO_SWITCH_TABLE inline const char* faultCode(Fault f) {

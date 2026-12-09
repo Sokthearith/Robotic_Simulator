@@ -7,6 +7,8 @@
 //     stall 1                     (stall 1 off)
 //     status
 //     help
+//     turn 1 0.5                  (Phase 7: turn a disabled channel's shaft by hand, rad;
+//                                  not in the help text, which stays FakeDevice's)
 //
 // Every non-empty line gets one reply line: "ok …" or "error: …".
 #pragma once
@@ -35,6 +37,8 @@ struct Hooks {
   /// the wire before its "ok" is printed, as with FakeDevice.
   void (*settle)(void* context);
   void* context;
+  /// "turn": moves a disabled channel's shaft by `rad` (false + error: refused).
+  bool (*turn)(void* context, size_t ch, double rad, std::string* error) = nullptr;
 };
 
 /// Run one command line. Returns false for an empty line (no reply), else

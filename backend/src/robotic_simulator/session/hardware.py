@@ -253,6 +253,32 @@ class SessionHardware:
             raise _profile_refused(problems)
         self.profile = renamed
 
+    def _refuse_servo_and_encoder_only(self, mapping: hwmap.RobotMapping) -> None:
+        """RC servo and encoder-only joints can't be enabled yet (Phase 7).
+
+        A servo jumps to its first command, so SAFETY.md rule 12 needs a warning
+        dialog before every enable; an encoder-only joint has no motor. Both come
+        with the motor lab and calibration follow-up; until then ``hw.enable``
+        refuses them in plain words, before anything is sent."""
+        if self.profile is None:
+            return
+        refused: list[str] = []
+        for c in mapping.channels:
+            d = self.profile.device(c.device)
+            cfg = d.channel(c.channel) if d is not None else None
+            motor = cfg.motor if cfg is not None else None
+            kind = motor.get("type") if isinstance(motor, dict) else getattr(motor, "type", None)
+            if kind in ("rc_servo", "none"):
+                refused.append(c.joint)
+        if refused:
+            raise SessionError(
+                "HW_NOT_READY",
+                f"{_listed(refused)}: RC servo and encoder-only joints can't be enabled yet",
+                hint="The servo warning dialog comes with the motor lab and calibration "
+                "follow-up; until then, map only motor-driven joints",
+                details=refused,
+            )
+
     def _profile_problems(self, device: str, channel: int) -> list[str]:
         """What the profile in use asks of this channel that the device doesn't list."""
         cfg = None
@@ -580,6 +606,7 @@ class SessionHardware:
         ]
         if problems:
             raise _profile_refused(problems)
+        self._refuse_servo_and_encoder_only(mapping)
         await self._check_homed(mapping, devices)
         q0 = await self._measured(model, mapping)
 

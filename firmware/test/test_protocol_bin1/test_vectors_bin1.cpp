@@ -98,7 +98,7 @@ void test_type_ids_match_the_spec() {
   }
   TEST_ASSERT_EQUAL_size_t(kHostTypeCount, hosts);
   char name[24];
-  for (unsigned id : {0x00u, 0x11u, 0x7Fu, 0x80u, 0x89u, 0xFFu}) {
+  for (unsigned id : {0x00u, 0x13u, 0x7Fu, 0x80u, 0x8Bu, 0xFFu}) {  // just past the last ids
     TEST_ASSERT_FALSE(bin1TypeName(static_cast<uint8_t>(id), name, sizeof(name)));
   }
 }

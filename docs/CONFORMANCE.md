@@ -100,9 +100,26 @@ motors when the tool goes quiet.
 | `protocol` (default) | `HELLO` within 50 ms; complete `HELLO_ACK` and `CAPABILITIES` (in several lines for many channels); an unknown version refused; heartbeats keep the watchdog quiet; silence trips it within `watchdog_ms` + 10 %, once; telemetry rate and fields; `HELLO` stops telemetry; STOP answered before 50 queued messages; bad lines (`INVALID`, `UNKNOWN_TYPE`, CRC errors) | never enabled, configured or moved |
 | `motion` | everything above, plus: moves reach the target at the configured speed; `vel_max`; STOP modes `decel`, `hold`, `disable`; STOP discards queued motion; `ack: false`; `SET_ZERO`; `LIMIT`, `CONFIG`, `NOT_ENABLED` refusals, compared exactly as sent; driving past a limit; the watchdog stopping a moving motor and latching | enabled and moved |
 
+**Phase 7 checks** (`p7.*`, DEVICE_PROTOCOL.md §9): run only on a device that
+lists the feature or has the channel; anything else shows `skip`.
+
+| Check | Level | What it checks |
+|---|---|---|
+| `p7.capabilities` | `protocol` | `dual_encoder` listed exactly when a channel has `encoder2`; such a channel reports `pos2`; an encoder-only channel has motor `["none"]` and no control modes |
+| `p7.get_gains` | `protocol` | `GET_GAINS` answers `GAINS` with the channel's gain names (`INVALID` without gains, `CONFIG` for no such channel); a `SET_GAINS` shows in the next `GAINS` (then put back) |
+| `p7.no_motor` | `motion` | an encoder-only channel: `ENABLE`, `SET_POSITION`, `SET_VELOCITY`, `TEST_MOVE` are `NO_MOTOR`; `ENABLE` for all leaves it disabled; it still measures |
+| `p7.test_move` | `motion` | `TEST_MOVE` bounds on the device: `CONFIG` without `test_move_max` or while enabled, `LIMIT` past it; a move ends by `travel` (within 0.05 rad), by `timeout`, and by `STOP` (`stopped`), with one `TEST_MOVE_DONE` each, and leaves the channel disabled |
+| `p7.servo` | `motion` | an RC servo: a `park` outside ±`range`/2 is `CONFIG`; `ENABLE` goes to `park`; a move arrives; `TEST_MOVE` is `NOT_SUPPORTED` |
+| `p7.dual_encoder` | `motion` | bad `encoder2` and `pid_source: joint` without one are `CONFIG`; `SET_ZERO` zeroes `pos` and `pos2`; with `pid_source` `motor` and `joint` a move arrives and `pos2` agrees with `pos` (`ratio` 1) |
+
+`TEST_MOVE` moves a motor: level `protocol` never sends it, like `ENABLE`.
+A board with encoder-only or servo channels may fail older motion checks
+that move channel 0 or 1 when one of those is such a channel: put the
+motor channels first.
+
 **The guarantee at level `protocol`:** every link the tool opens goes through a
 guard that refuses to send `ENABLE`, `SET_POSITION`, `SET_VELOCITY`,
-`SET_ZERO` or `CONFIGURE_JOINT`. A check that tried would fail, and nothing
+`SET_ZERO`, `CONFIGURE_JOINT` or `TEST_MOVE`. A check that tried would fail, and nothing
 would reach the board (`backend/tests/test_conformance_tool.py` checks this).
 
 **Skipped on a board:** some checks need a device *program* rather than a
@@ -143,7 +160,19 @@ TCP like a Wi-Fi board. Any program with FakeDevice's command line works: it
 takes `--pty` or `--tcp HOST:PORT`, `--channels N` and `--watchdog-ms MS`,
 prints the port or address as its first line, and answers the test hooks on
 stdin (`fault <CODE> <ch>`, `estop on|off`, `stall <ch> [on|off]`; see
-[DEVELOPMENT.md](DEVELOPMENT.md)). That's the quickest way to test a port of
+[DEVELOPMENT.md](DEVELOPMENT.md)). For the Phase 7 checks, start it with the
+Phase 7 options (FakeDevice and `native_device` both take them):
+
+```bash
+# every check, Phase 7 ones included, on two channels with joint encoders
+robotic-simulator conformance --level motion --allow-motion \
+  --spawn "firmware/.pio/build/native_device/program --phase7"
+# the servo and the encoder-only checks, on channel 1 of a 2-channel device
+robotic-simulator conformance --level motion --allow-motion --check p7.servo \
+  --spawn "firmware/.pio/build/native_device/program --servo 1"
+robotic-simulator conformance --level motion --allow-motion --check p7.no_motor \
+  --spawn "firmware/.pio/build/native_device/program --phase7 --encoder-only 1"
+``` That's the quickest way to test a port of
 the library before you have a board: build it for the PC first.
 
 ## For developers
@@ -153,7 +182,9 @@ the library before you have a board: build it for the PC first.
   `AssertionError`.
 - The pytest wrappers run every check, at both levels, against FakeDevice
   (`test_fake_device_conformance.py`) and `native_device`
-  (`test_firmware_native.py`), over a pseudo-terminal and TCP;
+  (`test_firmware_native.py`), over a pseudo-terminal and TCP; the `p7.*`
+  checks against both with the Phase 7 options (`test_conformance_p7.py`,
+  `test_firmware_p7.py`), in v0 and bin1;
   `device_conformance.py` holds the shared class. CI runs them in
   `.github/workflows/firmware.yml`, with the browser's hardware specs against
   `native_device` (`ROBOSIM_DEVICE_CMD`).

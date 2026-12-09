@@ -140,12 +140,20 @@ def summarize_message(msg: m.Message) -> str:
                 else f"{num(msg.pid.kp)},{num(msg.pid.ki)},{num(msg.pid.kd)},"
                 f"{opt(msg.pid.i_max, num)}"
             )
-            return (
+            text = (
                 f"{head} ch={msg.ch} motor={settings(msg.motor)} "
                 f"encoder={settings(msg.encoder)} "
                 f"limits={num(lim.min)},{num(lim.max)},{num(lim.vel)},{num(lim.acc)} "
                 f"pid={pid} stop={msg.stop_mode}"
             )
+            # Phase 7's fields (ADR-0025, ADR-0029), only when one is given.
+            if (msg.encoder2, msg.pid_source, msg.test_move_max) != (None, None, None):
+                enc2 = "-" if msg.encoder2 is None else settings(msg.encoder2)
+                text += (
+                    f" encoder2={enc2} pid_source={opt(msg.pid_source)} "
+                    f"test_move_max={opt(msg.test_move_max, num)}"
+                )
+            return text
         case m.Enable() | m.Disable() | m.GetFeedback() | m.ClearFault():
             return f"{head} ch={opt(msg.ch)}"
         case m.SetPosition():
@@ -163,6 +171,13 @@ def summarize_message(msg: m.Message) -> str:
             return f"{head} ch={msg.ch} pos={num(msg.pos)}"
         case m.SetEncoding():
             return f'{head} encoding="{esc(utf8(msg.encoding))}"'
+        case m.GetGains():
+            return f"{head} ch={msg.ch}"
+        case m.TestMove():
+            return (
+                f"{head} ch={msg.ch} travel={num(msg.travel)} duty={num(msg.duty)} "
+                f"timeout_ms={msg.timeout_ms}"
+            )
         case m.SetGains():
             # The entries the firmware keeps: "name"=value, ".." after a cut
             # name, "+N" for the entries past MAX_GAINS.
@@ -251,7 +266,7 @@ def maybe(rng: random.Random, value: object) -> object:
 
 
 def some_fields(rng: random.Random) -> list[str]:
-    pool = ["pos", "vel", "cur", "err", "out"]
+    pool = ["pos", "vel", "cur", "err", "out", "pos2"]
     return rng.sample(pool, rng.randint(1, len(pool)))
 
 
@@ -283,6 +298,19 @@ HOST_FACTORIES: dict[str, Callable[[random.Random, int], m.Message]] = {
         ),
         pid=maybe(r, m.PidGains(kp=r.uniform(0, 10), ki=0.5, kd=0.05, i_max=maybe(r, 1.0))),
         stop_mode=r.choice(["decel", "hold", "disable"]),
+        # Phase 7 (ADR-0025, ADR-0029)
+        encoder2=maybe(
+            r,
+            r.choice(
+                [
+                    {"type": "as5600", "ratio": 5.0, "invert": r.random() < 0.5},
+                    {"type": "quadrature", "cpr": 4000, "ratio": -0.2},
+                    {},
+                ]
+            ),
+        ),
+        pid_source=maybe(r, r.choice(["motor", "joint"])),
+        test_move_max=maybe(r, r.choice([0.2, 1.0, r.uniform(0.01, 3.0)])),
     ),
     "ENABLE": lambda r, s: m.Enable(s=s, ch=maybe(r, a_channel(r))),
     "DISABLE": lambda r, s: m.Disable(s=s, ch=maybe(r, a_channel(r))),
@@ -313,6 +341,15 @@ HOST_FACTORIES: dict[str, Callable[[random.Random, int], m.Message]] = {
     ),
     # ADR-0020: the firmware decodes it since P6-T13 (and NACKs an encoding it lacks).
     "SET_ENCODING": lambda r, s: m.SetEncoding(s=s, encoding=r.choice(["bin1", "json0", "bin2"])),
+    # Phase 7: ADR-0027 and ADR-0029.
+    "GET_GAINS": lambda r, s: m.GetGains(s=s, ch=a_channel(r)),
+    "TEST_MOVE": lambda r, s: m.TestMove(
+        s=s,
+        ch=a_channel(r),
+        travel=r.choice([0.2, -0.2, r.uniform(-3, 3) or 1.0, 1e-9]),
+        duty=r.choice([0.3, 0.05, r.uniform(0.001, 0.3)]),
+        timeout_ms=r.choice([1, 500, 2000, r.randint(1, 2000)]),
+    ),
 }
 
 # Host types the Python codec knows but the firmware decoder doesn't yet. They
@@ -696,6 +733,71 @@ RULE_PAYLOADS: list[str] = [
     '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100}',
     '{"v":0,"s":1,"t":"SET_TELEMETRY","fields":["pos"]}',
     '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":[' + ",".join(['"out"'] * 76) + "]}",
+    # --- Phase 7: CONFIGURE_JOINT's encoder2, pid_source, test_move_max ---
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"encoder2":{"type":"as5600","ratio":5},'
+    '"pid_source":"joint","test_move_max":0.2}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"encoder2":null,"pid_source":null,'
+    '"test_move_max":null}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid_source":"motor"}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid_source":"foo"}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid_source":"JOINT"}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"pid_source":1}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"test_move_max":0}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"test_move_max":-0.1}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"test_move_max":"0.2"}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"test_move_max":true}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"test_move_max":1e-300}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"encoder2":[]}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"encoder2":"as5600"}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"encoder2":{"a":1,"a":2}}',
+    '{"v":0,"s":1,"t":"CONFIGURE_JOINT","ch":0,"motor":{},"encoder":{},'
+    '"limits":{"min":0,"max":1,"vel":1,"acc":1},"encoder2":{"type":"as5600"},'
+    '"encoder2":{}}',
+    # --- Phase 7: GET_GAINS, TEST_MOVE ---
+    '{"v":0,"s":1,"t":"GET_GAINS","ch":0}',
+    '{"v":0,"s":1,"t":"GET_GAINS","ch":255}',
+    '{"v":0,"s":1,"t":"GET_GAINS"}',
+    '{"v":0,"s":1,"t":"GET_GAINS","ch":null}',
+    '{"v":0,"s":1,"t":"GET_GAINS","ch":0,"gains":{}}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":-0.2,"duty":0.3,"timeout_ms":2000}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":1,"duty":0.1,"timeout_ms":1}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.31,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.30000000000000004,"timeout_ms":5}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":-0.1,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":5e-324,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.1,"timeout_ms":0}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.1,"timeout_ms":2001}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.1,"timeout_ms":500.0}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.1,"timeout_ms":true}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.1,"timeout_ms":"500"}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0,"duty":0.1,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":-0.0,"duty":0.1,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":1e400,"duty":0.1,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":"0.2","duty":0.1,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":null,"duty":0.1,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"duty":0.1,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.1}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","travel":0.2,"duty":0.1,"timeout_ms":500}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.1,"timeout_ms":500,"x":1}',
+    '{"v":0,"s":1,"t":"TEST_MOVE","ch":1,"travel":0.2,"duty":0.1,"timeout_ms":99999999999999999999999}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos","pos2"]}',
+    '{"v":0,"s":1,"t":"SET_TELEMETRY","rate_hz":100,"fields":["pos3"]}',
     # --- STOP ---
     '{"v":0,"s":1,"t":"STOP"}',
     '{"v":0,"s":1,"t":"STOP","mode":"brake"}',
@@ -1021,6 +1123,12 @@ TELEMETRY_ENUM = {
     "cur": "TelemetryField::Cur",
     "err": "TelemetryField::Err",
     "out": "TelemetryField::Out",
+    "pos2": "TelemetryField::Pos2",
+}
+TEST_MOVE_END_ENUM = {
+    "travel": "TestMoveEnd::Travel",
+    "timeout": "TestMoveEnd::Timeout",
+    "stopped": "TestMoveEnd::Stopped",
 }
 STATE_ENUM = {
     "idle": "DeviceState::Idle",
@@ -1048,6 +1156,15 @@ class Cpp:
         values = ", ".join(cpp_string(utf8(s)) for s in items)
         self.lines.append(f"  static const char* const {name}[] = {{{values}}};")
         return f"StringList{{{name}, {len(items)}}}"
+
+    def array(self, items: list[str]) -> str:
+        """A ``const char* const[]`` of ``items``, by name (nullptr when empty)."""
+        if not items:
+            return "nullptr"
+        name = self.name("str")
+        values = ", ".join(cpp_string(utf8(s)) for s in items)
+        self.lines.append(f"  static const char* const {name}[] = {{{values}}};")
+        return name
 
     def optional_strings(self, items: list[str] | None) -> str:
         """None: a list the encoder leaves out (items nullptr); [] is written."""
@@ -1095,7 +1212,7 @@ def cpp_for(message: m.Message, seq: int) -> str:
                 rows.append(
                     f"{{{ch.ch}, {c.strings(ch.motor)}, {c.strings(ch.encoder)}, "
                     f"{c.strings(ch.control)}, {tel}, {len(ch.telemetry)}, {ch.max_rate_hz}, "
-                    f"{c.optional_strings(ch.gains)}}}"
+                    f"{c.optional_strings(ch.gains)}, {c.optional_strings(ch.encoder2)}}}"
                 )
             channels = "nullptr"
             if rows:
@@ -1179,6 +1296,35 @@ def cpp_for(message: m.Message, seq: int) -> str:
                 f"  x.cols = {cols};",
                 "  out.add(e, e.telemetry(x));",
             ]
+        case m.Gains():
+            names = list(message.gains)
+            values = "nullptr"
+            if names:
+                values = c.name("vals")
+                body.append(
+                    f"  static const double {values}[] = {{"
+                    + ", ".join(cpp_double(v) for v in message.gains.values())
+                    + "};"
+                )
+            body += [
+                "  Gains x{};",
+                f"  x.re = {message.re};",
+                f"  x.ch = {message.ch};",
+                f"  x.names = {c.array(names)};",
+                f"  x.values = {values};",
+                f"  x.count = {len(names)};",
+                "  out.add(e, e.gains(x));",
+            ]
+        case m.TestMoveDone():
+            body += [
+                "  TestMoveDone x{};",
+                f"  x.ch = {message.ch};",
+                f"  x.end = {TEST_MOVE_END_ENUM[message.end]};",
+                f"  x.moved = {cpp_double(message.moved)};",
+            ]
+            if message.moved2 is not None:
+                body += ["  x.has_moved2 = true;", f"  x.moved2 = {cpp_double(message.moved2)};"]
+            body += [f"  x.ms = {message.ms}u;", "  out.add(e, e.testMoveDone(x));"]
         case m.Fault():
             body.append("  Fault x{};")
             if message.ch is not None:
@@ -1263,6 +1409,7 @@ def channel_caps(rng: random.Random, ch: int) -> m.ChannelCapabilities:
                 [],
             ]
         ),
+        encoder2=rng.choice([None, None, ["as5600"], ["quadrature", "as5047_spi", "as5600"], []]),
     )
 
 
@@ -1326,6 +1473,29 @@ DEVICE_FACTORIES: dict[str, Callable[[random.Random], m.Message]] = {
     ),
     "FAULT": lambda r: m.Fault(
         s=0, ch=maybe(r, a_channel(r)), code=r.choice(m.FAULT_CODES), msg=a_text(r)
+    ),
+    # Phase 7: ADR-0027 and ADR-0029.
+    "GAINS": lambda r: m.Gains(
+        s=0,
+        re=a_seq(r),
+        ch=a_channel(r),
+        gains=r.choice(
+            [
+                {},
+                {"kp": 50.0, "ki": 0.0, "kd": 0.0},
+                {"kp": abs(device_float(r)), "i_max": r.uniform(0, 10)},
+                {"pos_gain": 20.0, "vel_gain": 1 / 6, "vel_integrator_gain": 1 / 3},
+                {"k\u00e9": 1.0, 'q"uote': 2.5},
+            ]
+        ),
+    ),
+    "TEST_MOVE_DONE": lambda r: m.TestMoveDone(
+        s=0,
+        ch=a_channel(r),
+        end=r.choice(["travel", "timeout", "stopped"]),
+        moved=device_float(r),
+        moved2=maybe(r, device_float(r)),
+        ms=r.choice([0, 812, 2000, r.randrange(2**32)]),
     ),
 }
 

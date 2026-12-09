@@ -14,6 +14,16 @@ struct MotorCapabilities {
   bool velocity_output = false;
   /// `current()` reads a real sensor.
   bool current_sense = false;
+  /// true: `u` is a position (rad or m) the motor goes to by itself, an RC
+  /// servo (Phase 7, ADR-0026). The channel's controller passes the setpoint
+  /// through (PassThroughController), and the channel never sends 0 to stop
+  /// it (that would be a jump to the middle).
+  bool position_output = false;
+  /// false: there is no motor (NullMotor, max_output 0): an encoder-only
+  /// channel. ENABLE, motion and TEST_MOVE are refused with NO_MOTOR
+  /// (ADR-0026). A function, not a field: a smaller struct keeps the Mega's
+  /// RAM budget (avr-gcc copies it from RAM).
+  bool present() const { return max_output > 0.0f; }
 };
 
 class IMotor {

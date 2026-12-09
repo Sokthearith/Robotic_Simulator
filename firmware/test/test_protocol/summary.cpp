@@ -231,6 +231,15 @@ std::string summarize(const Json0Decoder& decoder, DecodeEvent event) {
         text += " pid=-";
       }
       text += std::string(" stop=") + stopModeName(c.stop_mode);
+      // Phase 7's fields, only when one is given (as the Python summary).
+      if (c.has_encoder2 || c.pid_source != PidSourceField::Absent || c.has_test_move_max) {
+        text += " encoder2=" + (c.has_encoder2 ? canonicalJson(c.encoder2()) : std::string("-"));
+        text += std::string(" pid_source=") +
+                (c.pid_source == PidSourceField::Motor   ? "motor"
+                 : c.pid_source == PidSourceField::Joint ? "joint"
+                                                         : "-");
+        text += " test_move_max=" + (c.has_test_move_max ? num(c.test_move_max) : std::string("-"));
+      }
       break;
     }
     case HostType::Enable:
@@ -290,6 +299,15 @@ std::string summarize(const Json0Decoder& decoder, DecodeEvent event) {
       text += " encoding=\"" +
               escapeBytes(m.set_encoding.encoding, m.set_encoding.encoding_len) + "\"";
       break;
+    case HostType::GetGains:
+      text += " ch=" + std::to_string(m.get_gains.ch);
+      break;
+    case HostType::TestMove: {
+      const TestMoveMessage& t = m.test_move;
+      text += " ch=" + std::to_string(t.ch) + " travel=" + num(t.travel) + " duty=" + num(t.duty) +
+              " timeout_ms=" + std::to_string(t.timeout_ms);
+      break;
+    }
     case HostType::GetCapabilities:
     case HostType::GetStatus:
     case HostType::Heartbeat:

@@ -16,6 +16,17 @@ namespace {
 
 constexpr const char* kDeviceName = "robosim-easy";
 constexpr const char* kFirmwareVersion = "0.1.0";  // library.json, library.properties
+/// CAPABILITIES `features` (the device adds "pid_tuning" and "dual_encoder"
+/// by itself when a channel has gains / a joint encoder).
+const char* const kFeatures[] = {
+    "set_zero",
+#if ROBOSIM_GET_GAINS
+    "get_gains",
+#endif
+#if ROBOSIM_TEST_MOVE
+    "test_move",
+#endif
+};
 constexpr uint64_t kTickUs = 1000;                  // the control rate: 1 kHz
 constexpr float kTickS = 0.001f;
 constexpr int kMaxCatchUpTicks = 100;  // after a stall, don't replay more than 100 ms
@@ -54,6 +65,15 @@ const char* Joint::fault() const {
 
 // ---- Robot: setup -------------------------------------------------------------------
 
+namespace {
+
+/// A driver's own .jointEncoder(e) (`StepDir(...).jointEncoder(As5600())`).
+JointSetup withJointEncoder(const JointSetup& setup, const JointEncoderOption& option) {
+  return option.set ? setup.jointEncoder(option.spec) : setup;
+}
+
+}  // namespace
+
 Robot::Robot() : device_(kDeviceName, detail::kBoardName, kFirmwareVersion) {
   for (size_t i = 0; i < kMaxJoints; ++i) {
     joints_[i].robot_ = this;
@@ -74,45 +94,94 @@ Robot::~Robot() {
   }
 }
 
-bool Robot::addJoint(const char* name, const StepDir& driver) {
+JointSetup Robot::addJoint(const char* name, const StepDir& driver) {
   if (!admit(name)) {
-    return false;
+    return JointSetup(this, count_, false);
   }
   const char* error = nullptr;
   detail::JointParts* parts =
       detail::buildStepDir(joint_mem_[count_].bytes, driver, nullptr, &error);
-  return added(name, parts, error);
+  return withJointEncoder(added(name, parts, error), driver.joint_encoder_);
 }
 
-bool Robot::addJoint(const char* name, const StepDir& driver, const Quadrature& encoder) {
+JointSetup Robot::addJoint(const char* name, const StepDir& driver, const EncoderSpec& encoder) {
   if (!admit(name)) {
-    return false;
+    return JointSetup(this, count_, false);
   }
   const char* error = nullptr;
   detail::JointParts* parts =
       detail::buildStepDir(joint_mem_[count_].bytes, driver, &encoder, &error);
-  return added(name, parts, error);
+  return withJointEncoder(added(name, parts, error), driver.joint_encoder_);
 }
 
-bool Robot::addJoint(const char* name, const PwmHBridge& driver, const Quadrature& encoder) {
+JointSetup Robot::addJoint(const char* name, const PwmHBridge& driver,
+                           const EncoderSpec& encoder) {
   if (!admit(name)) {
-    return false;
+    return JointSetup(this, count_, false);
   }
   const char* error = nullptr;
   detail::JointParts* parts =
       detail::buildPwmHBridge(joint_mem_[count_].bytes, driver, encoder, &error);
-  return added(name, parts, error);
+  return withJointEncoder(added(name, parts, error), driver.joint_encoder_);
 }
 
-bool Robot::addJoint(const char* name, const ODrive& driver) {
+JointSetup Robot::addJoint(const char* name, const ODrive& driver) {
   if (!admit(name)) {
-    return false;
+    return JointSetup(this, count_, false);
   }
   const char* error = nullptr;
   detail::CanBusParts* bus = busFor(driver.bus, &error);
   detail::JointParts* parts =
       bus ? detail::buildODrive(joint_mem_[count_].bytes, *bus, driver, &error) : nullptr;
+  return withJointEncoder(added(name, parts, error), driver.joint_encoder_);
+}
+
+JointSetup Robot::addJoint(const char* name, const Servo& driver) {
+  if (!admit(name)) {
+    return JointSetup(this, count_, false);
+  }
+  const char* error = nullptr;
+  detail::JointParts* parts = detail::buildServo(joint_mem_[count_].bytes, driver, &error);
+  return withJointEncoder(added(name, parts, error), driver.joint_encoder_);
+}
+
+JointSetup Robot::addEncoder(const char* name, const EncoderSpec& encoder) {
+  if (!admit(name)) {
+    return JointSetup(this, count_, false);
+  }
+  const char* error = nullptr;
+  detail::JointParts* parts =
+      detail::buildEncoderOnly(joint_mem_[count_].bytes, encoder, &error);
   return added(name, parts, error);
+}
+
+JointSetup JointSetup::jointEncoder(const EncoderSpec& encoder) const {
+  if (!ok_) {
+    return *this;  // the joint itself failed: that reason stays
+  }
+  const char* error = nullptr;
+  detail::JointParts* parts = robot_->partsAt(index_);
+  const bool ok = !robot_->started_ && parts->addJointEncoder(encoder, &error);
+  return robot_->stepped(index_, ok, ok ? nullptr : error);
+}
+
+JointSetup JointSetup::pidFollows(PidFollows source) const {
+  if (!ok_) {
+    return *this;
+  }
+  const char* error = nullptr;
+  detail::JointParts* parts = robot_->partsAt(index_);
+  const bool ok = !robot_->started_ && parts->pidFollows(source, &error);
+  return robot_->stepped(index_, ok, ok ? nullptr : error);
+}
+
+JointSetup Robot::stepped(size_t index, bool ok, const char* error) {
+  if (!ok) {
+    fail(started_ ? "jointEncoder() / pidFollows() after the robot started: call them in setup()"
+                  : (error ? error : "refused"),
+         joints_[index].name_);
+  }
+  return JointSetup(this, index, ok);
 }
 
 bool Robot::admit(const char* name) {
@@ -137,15 +206,15 @@ bool Robot::admit(const char* name) {
   return true;
 }
 
-bool Robot::added(const char* name, detail::JointParts* parts, const char* error) {
+JointSetup Robot::added(const char* name, detail::JointParts* parts, const char* error) {
   if (parts == nullptr) {
     fail(error ? error : "the driver couldn't be built", name);
-    return false;
+    return JointSetup(this, count_, false);
   }
   joints_[count_].name_ = name;
   joints_[count_].parts_ = parts;
   ++count_;
-  return true;
+  return JointSetup(this, count_ - 1, true);
 }
 
 detail::CanBusParts* Robot::busFor(const CanBus& d, const char** error) {
@@ -254,6 +323,7 @@ bool Robot::jointsReady() {
 }
 
 bool Robot::start() {
+  device_.setFeatures({kFeatures, static_cast<uint8_t>(sizeof(kFeatures) / sizeof(kFeatures[0]))});
   for (size_t i = 0; i < count_; ++i) {
     if (!device_.addChannel(joints_[i].parts_->channel(), joints_[i].parts_->info())) {
       fail("the device refused the channel", joints_[i].name_);

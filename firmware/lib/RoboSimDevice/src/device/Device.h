@@ -145,6 +145,12 @@ class RoboSimDevice {
   /// Whether SET_GAINS is answered: `features` lists "pid_tuning", given or
   /// added because a channel lists `gains`.
   bool pidTuning() const;
+  /// Whether `features` lists "dual_encoder", given or added because a
+  /// channel lists `encoder2` (Phase 7, ROBOSIM_DUAL_ENCODER).
+  bool dualEncoder() const;
+  /// Whether the `features` given to setFeatures() list `feature`
+  /// ("get_gains" and "test_move" turn GET_GAINS and TEST_MOVE on).
+  bool hasFeature(const char* feature) const;
   /// The E-stop input as of the last poll().
   bool estopActive() const { return estop_; }
   /// idle / enabled / fault / estop, as STATUS reports it.
@@ -188,6 +194,8 @@ class RoboSimDevice {
   void onSetZero(const protocol::HostMessage& m);
   void onSetGains(const protocol::HostMessage& m);
   void onSetEncoding(const protocol::HostMessage& m);
+  void onGetGains(const protocol::HostMessage& m);
+  void onTestMove(const protocol::HostMessage& m);
 
   // Encoding (ADR-0020)
   void useEncoding(protocol::Encoding encoding);
@@ -200,6 +208,8 @@ class RoboSimDevice {
   // Periodic work
   void checkEstop();
   void reportChannelFaults();
+  /// TEST_MOVE_DONE for each TEST_MOVE that ended (Phase 7), after the FAULTs.
+  void reportTestMoves();
   void checkWatchdog();
   void sendTelemetry();
   void setTelemetry(uint32_t rate_hz, const protocol::TelemetryField* fields, uint8_t count);

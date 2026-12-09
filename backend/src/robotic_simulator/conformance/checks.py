@@ -54,7 +54,7 @@ from robotic_simulator.conformance.hosts import (
     nacked,
     until,
 )
-from robotic_simulator.conformance.targets import Device, MotionGuard, Target
+from robotic_simulator.conformance.targets import Device, MotionGuard, Target, Unavailable
 from robotic_simulator.hardware.devices.client import DeviceClient, DeviceInfo, Nacked
 from robotic_simulator.hardware.protocol import bin1
 from robotic_simulator.hardware.protocol import messages as m
@@ -1076,6 +1076,254 @@ async def estop(ctx: Context) -> None:
         await client.request(m.ClearFault)
         await client.request(m.Enable)
         assert (await client.status()).state == "enabled"
+
+
+# --------------------------------------------------------------------------
+# Phase 7 (ADR-0025, -0026, -0027, -0029): checked only on a device that lists
+# the feature or has the channel; otherwise skipped.
+P7_FEATURES = ("dual_encoder", "get_gains", "test_move")
+TEST_MOVE_MAX = 0.2
+"""rad: the ``test_move_max`` the checks configure."""
+TEST_MOVE_OVERSHOOT = 0.05
+"""rad: how far past ``|travel|`` a test move may read when it ends (a tick of
+travel and the coasting after the motor is cut)."""
+
+
+def _needs(ctx: Context, feature: str) -> None:
+    if feature not in ctx.caps.features:
+        raise Unavailable(f"the device doesn't list {feature}")
+
+
+def _channels_with(ctx: Context, test: Callable[[m.ChannelCapabilities], bool]) -> list[int]:
+    return [row.ch for row in ctx.caps.channels if test(row)]
+
+
+def _drivable(row: m.ChannelCapabilities) -> bool:
+    """A channel whose motor the board drives itself (a test move can run)."""
+    return bool(row.motor) and row.motor[0] not in ("none", "rc_servo", "odrive_can")
+
+
+@check(
+    "p7.capabilities",
+    "protocol",
+    "Phase 7 capabilities agree: dual_encoder with a channel's encoder2, "
+    "and pos2 in that channel's telemetry",
+)
+async def p7_capabilities(ctx: Context) -> None:
+    caps = ctx.caps
+    if not set(P7_FEATURES) & set(caps.features) and not any(
+        row.encoder2 or "none" in row.motor or "rc_servo" in row.motor for row in caps.channels
+    ):
+        raise Unavailable("the device has no Phase 7 feature")
+    dual = [row.ch for row in caps.channels if row.encoder2]
+    assert ("dual_encoder" in caps.features) == bool(dual), (
+        f"features {caps.features} but channels {dual} have an encoder2"
+    )
+    for row in caps.channels:
+        if row.encoder2:
+            assert "pos2" in row.telemetry, f"channel {row.ch} has encoder2 but no pos2 telemetry"
+        if "none" in row.motor:
+            assert row.motor == ["none"], f"channel {row.ch}: motor {row.motor}"
+            assert row.control == [], f"channel {row.ch} has no motor but control {row.control}"
+
+
+@check(
+    "p7.get_gains",
+    "protocol",
+    "GET_GAINS answers GAINS with the channel's gain names, and SET_GAINS shows in it",
+)
+async def p7_get_gains(ctx: Context) -> None:
+    _needs(ctx, "get_gains")
+    async with ctx.client() as (client, _):
+        await nacked("CONFIG", client.request(m.GetGains, ch=ctx.hello.channels))
+        for row in ctx.caps.channels:
+            if not row.gains:
+                await nacked("INVALID", client.request(m.GetGains, ch=row.ch))
+                continue
+            reply = await client.request(m.GetGains, ch=row.ch)
+            assert isinstance(reply, m.Gains) and reply.ch == row.ch, reply
+            assert set(reply.gains) <= set(row.gains), f"{reply.gains} vs names {row.gains}"
+            assert "kp" in reply.gains or "kp" not in row.gains, reply.gains
+        rows = _channels_with(ctx, lambda r: bool(r.gains) and "kp" in (r.gains or []))
+        if rows and "pid_tuning" in ctx.caps.features:
+            ch = rows[0]
+            before = await client.get_gains(ch)
+            kp = before["kp"] + 0.5
+            await client.request(m.SetGains, ch=ch, gains={"kp": kp})
+            try:
+                after = await client.get_gains(ch)
+                assert approx(after["kp"], kp, rel=1e-5), f"kp {after['kp']} after SET_GAINS {kp}"
+            finally:
+                await client.request(m.SetGains, ch=ch, gains={"kp": before["kp"]})
+
+
+@check(
+    "p7.no_motor",
+    "motion",
+    "An encoder-only channel (motor none) refuses ENABLE, motion and TEST_MOVE with "
+    "NO_MOTOR; ENABLE for every channel leaves it out",
+)
+async def p7_no_motor(ctx: Context) -> None:
+    chans = _channels_with(ctx, lambda r: r.motor == ["none"])
+    if not chans:
+        raise Unavailable("no channel without a motor")
+    ch = chans[0]
+    async with ctx.client() as (client, _):
+        await ctx.configure(client, ch)
+        await nacked("NO_MOTOR", client.request(m.Enable, ch=ch))
+        await nacked("NO_MOTOR", client.request(m.SetPosition, ch=ch, pos=0.0))
+        await nacked("NO_MOTOR", client.request(m.SetVelocity, ch=ch, vel=0.1))
+        if "test_move" in ctx.caps.features:
+            await nacked(
+                "NO_MOTOR",
+                client.request(m.TestMove, ch=ch, travel=0.1, duty=0.1, timeout_ms=100),
+            )
+        await client.request(m.Enable)
+        status = await client.status()
+        assert not status.channels[ch].enabled, f"ENABLE enabled channel {ch}: {status}"
+        assert status.channels[ch].fault is None, status
+        pos = (await feedback(client, ch)).pos  # it still measures
+        assert math.isfinite(pos)
+
+
+@check(
+    "p7.test_move",
+    "motion",
+    "TEST_MOVE is bounded on the device: only disabled, at most test_move_max (LIMIT), "
+    "ends by travel, timeout or STOP with one TEST_MOVE_DONE, and leaves it disabled",
+)
+async def p7_test_move(ctx: Context) -> None:
+    _needs(ctx, "test_move")
+    chans = _channels_with(ctx, _drivable)
+    if not chans:
+        raise Unavailable("no channel whose motor the board drives")
+    ch = chans[0]
+    async with ctx.client() as (client, _):
+        await ctx.configure(client, ch)  # no test_move_max: refused
+        await nacked(
+            "CONFIG", client.request(m.TestMove, ch=ch, travel=0.1, duty=0.1, timeout_ms=100)
+        )
+        await ctx.configure(client, ch, test_move_max=TEST_MOVE_MAX)
+        await nacked(
+            "LIMIT",
+            client.request(
+                m.TestMove, ch=ch, travel=-(TEST_MOVE_MAX + 0.05), duty=0.1, timeout_ms=100
+            ),
+        )
+        await client.request(m.Enable, ch=ch)
+        await nacked(
+            "CONFIG", client.request(m.TestMove, ch=ch, travel=0.1, duty=0.1, timeout_ms=100)
+        )
+        await client.request(m.Disable, ch=ch)
+        await ctx.at_rest(lambda c: feedback(client, c), ch)
+
+        start = (await feedback(client, ch)).pos
+        try:
+            done = await client.test_move(ch, 0.1, 0.3, 2000)
+        except Nacked as err:
+            if err.code == "NOT_SUPPORTED":
+                raise Unavailable(f"channel {ch} can't run a test move") from err
+            raise
+        assert done.ch == ch and done.end == "travel", done
+        moved = max(abs(done.moved), abs(done.moved2 or 0.0))
+        assert 0.1 <= moved + 1e-6, f"ended by travel after {moved} rad (travel 0.1)"
+        assert abs(done.moved) <= 0.1 + TEST_MOVE_OVERSHOOT, f"moved {done.moved} (travel 0.1)"
+        assert done.ms <= 2000, done
+        status = await client.status()
+        assert not status.channels[ch].enabled, f"still enabled after the test move: {status}"
+        # ``moved`` is the reading when the motor was cut; a free motor coasts on a bit.
+        await ctx.at_rest(lambda c: feedback(client, c), ch)
+        total = (await feedback(client, ch)).pos - start
+        assert total * done.moved > 0, f"reported moved {done.moved}, read {total} at rest"
+
+        done = await client.test_move(ch, -0.2, 0.01, 40)  # too slow to get there
+        assert done.end == "timeout" and abs(done.moved) < 0.2, done
+        assert 30 <= done.ms <= 200, f"a 40 ms test move ran {done.ms} ms"
+
+        waiting = asyncio.ensure_future(client.test_move(ch, 0.2, 0.01, 2000))
+        await asyncio.sleep(0.05)
+        await client.stop(ch, "decel")  # any STOP ends it
+        done = await asyncio.wait_for(waiting, 1.0)
+        assert done.end == "stopped" and done.ms < 1000, done
+        assert not (await client.status()).channels[ch].enabled
+
+
+@check(
+    "p7.servo",
+    "motion",
+    "An RC servo (rc_servo) goes to its park angle on ENABLE, follows a move, and "
+    "refuses TEST_MOVE with NOT_SUPPORTED",
+)
+async def p7_servo(ctx: Context) -> None:
+    chans = _channels_with(ctx, lambda r: r.motor == ["rc_servo"])
+    if not chans:
+        raise Unavailable("no RC servo channel")
+    ch = chans[0]
+    servo = {"type": "rc_servo", "min_us": 1000, "max_us": 2000, "range": math.pi, "park": 0.25}
+    async with ctx.client() as (client, _):
+        await nacked("CONFIG", ctx.configure(client, ch, motor={**servo, "park": 2.0}))
+        await ctx.configure(client, ch, motor=servo)
+        await client.request(m.Enable, ch=ch)
+        pos = (await feedback(client, ch)).pos
+        assert abs(pos - 0.25) < 1e-3, f"read {pos} after ENABLE, park 0.25"
+        await client.request(m.SetPosition, ch=ch, pos=-0.5)
+
+        async def arrived() -> bool:
+            return abs((await feedback(client, ch)).pos + 0.5) < 1e-3
+
+        await until(arrived, 1.5)
+        await client.request(m.Disable, ch=ch)
+        if "test_move" in ctx.caps.features:
+            await nacked(
+                "NOT_SUPPORTED",
+                client.request(m.TestMove, ch=ch, travel=0.1, duty=0.1, timeout_ms=100),
+            )
+
+
+@check(
+    "p7.dual_encoder",
+    "motion",
+    "A joint encoder (encoder2): pos2 in telemetry, SET_ZERO zeroes both, "
+    "pid_source joint follows it, and bad encoder2 settings are CONFIG",
+)
+async def p7_dual_encoder(ctx: Context) -> None:
+    _needs(ctx, "dual_encoder")
+    chans = _channels_with(ctx, lambda r: bool(r.encoder2) and _drivable(r))
+    if not chans:
+        raise Unavailable("no driven channel with an encoder2")
+    ch = chans[0]
+    row = ctx.caps.channels[ch]
+    assert row.encoder2 is not None
+    enc2 = {"type": row.encoder2[0], "ratio": 1.0}
+    async with ctx.client() as (client, events):
+        await nacked("CONFIG", ctx.configure(client, ch, pid_source="joint"))  # no encoder2
+        await nacked("CONFIG", ctx.configure(client, ch, encoder2={"type": "no_such_encoder"}))
+        await nacked("CONFIG", ctx.configure(client, ch, encoder2={**enc2, "ratio": 0}))
+        await ctx.configure(client, ch, encoder2=enc2)
+        await ctx.at_rest(lambda c: feedback(client, c), ch)
+        await client.request(m.SetZero, ch=ch, pos=0.3)
+        rate = min(100, ctx.caps.max_telemetry_hz)
+        start = len(events.telemetry)
+        await client.request(m.SetTelemetry, rate_hz=rate, fields=["pos", "pos2"])
+        await until(lambda: len(events.telemetry) > start, 1.0)
+        pos, pos2 = events.telemetry[-1][1].d[ch]
+        assert abs(pos - 0.3) < 1e-2 and abs(pos2 - 0.3) < 1e-2, f"pos {pos}, pos2 {pos2}"
+
+        for source in ("motor", "joint"):
+            await ctx.configure(client, ch, encoder2=enc2, pid_source=source)
+            await client.request(m.Enable, ch=ch)
+            target = 0.8 if source == "motor" else 0.3
+
+            async def arrived(target: float = target) -> bool:
+                return abs((await feedback(client, ch)).pos - target) < 5e-3
+
+            await client.request(m.SetPosition, ch=ch, pos=target)
+            await until(arrived, 2.0)
+            await asyncio.sleep(0.05)
+            pos, pos2 = events.telemetry[-1][1].d[ch]
+            assert abs(pos2 - pos) < 2e-2, f"pid_source {source}: pos {pos}, pos2 {pos2}"
+            await client.request(m.Disable, ch=ch)
+        assert not events.faults, events.faults
 
 
 __all__ = [

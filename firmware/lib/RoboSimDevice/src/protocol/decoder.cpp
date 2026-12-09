@@ -93,7 +93,11 @@ bool readTelemetryField(const char* p, size_t v, TelemetryField* out) {
   if (kindAt(p, v) != Kind::String) return false;
   static const TelemetryField kFields[] = {TelemetryField::Pos, TelemetryField::Vel,
                                           TelemetryField::Cur, TelemetryField::Err,
-                                          TelemetryField::Out};
+                                          TelemetryField::Out,
+#if ROBOSIM_DUAL_ENCODER
+                                          TelemetryField::Pos2,
+#endif
+  };
   for (TelemetryField field : kFields) {
     if (stringIs(p, v, telemetryFieldName(field))) {
       *out = field;
@@ -298,7 +302,8 @@ DecodeEvent Json0Decoder::decodeLine(const char* line, size_t length) {
   if (has_t_string) {
     for (size_t k = 0; k < kHostTypeCount && !known; ++k) {
       const HostType type = static_cast<HostType>(k);
-      if (stringIs(p, t_at, hostTypeName(type))) {
+      const char* name = hostTypeName(type);  // nullptr: left out of this build
+      if (name != nullptr && stringIs(p, t_at, name)) {
         known = true;
         memset(&message_, 0, sizeof(message_));
         message_.type = type;
@@ -375,6 +380,33 @@ bool Json0Decoder::readFields(const char* p, size_t object, size_t end) {
                                return c.has_pid = readPid(p, v, end, &c.pid);
                              }
                              if (stringIs(p, k, "stop_mode")) return readStopMode(p, v, &c.stop_mode);
+#if ROBOSIM_DUAL_ENCODER
+                             if (stringIs(p, k, "encoder2")) {  // dict[str, Any] | None
+                               if (kindAt(p, v) == Kind::Null) return true;
+                               return c.has_encoder2 =
+                                          copySettings(p, v, end, &c, &used, &c.encoder2_offset,
+                                                       &c.encoder2_len);
+                             }
+                             if (stringIs(p, k, "pid_source")) {  // "motor" | "joint" | None
+                               if (kindAt(p, v) == Kind::Null) return true;
+                               if (kindAt(p, v) != Kind::String) return false;
+                               if (stringIs(p, v, "motor")) {
+                                 c.pid_source = PidSourceField::Motor;
+                               } else if (stringIs(p, v, "joint")) {
+                                 c.pid_source = PidSourceField::Joint;
+                               } else {
+                                 return false;
+                               }
+                               return true;
+                             }
+#endif
+#if ROBOSIM_TEST_MOVE
+                             if (stringIs(p, k, "test_move_max")) {  // float > 0 | None
+                               if (kindAt(p, v) == Kind::Null) return true;
+                               return c.has_test_move_max =
+                                          readNumber(p, v, &c.test_move_max) && c.test_move_max > 0;
+                             }
+#endif
                              return false;
                            }) &&
              has_ch && has_motor && has_encoder && has_limits;
@@ -516,6 +548,55 @@ bool Json0Decoder::readFields(const char* p, size_t object, size_t end) {
                              return has_encoding = n >= 1;  // min_length=1
                            }) &&
              has_encoding;
+    }
+
+    case HostType::GetGains: {
+#if !ROBOSIM_GET_GAINS
+      return false;  // left out of this build (hostTypeName: nullptr)
+#else
+      bool has_ch = false;
+      return forEachMember(p, object, end,
+                           [&](size_t k, size_t v) {
+                             if (isEnvelope(p, k)) return true;
+                             if (stringIs(p, k, "ch")) {
+                               return has_ch = readChannel(p, v, &m.get_gains.ch);
+                             }
+                             return false;
+                           }) &&
+             has_ch;
+#endif
+    }
+
+    case HostType::TestMove: {
+#if !ROBOSIM_TEST_MOVE
+      return false;  // left out of this build (hostTypeName: nullptr)
+#else
+      TestMoveMessage& tm = m.test_move;
+      bool has_ch = false, has_travel = false, has_duty = false, has_timeout = false;
+      return forEachMember(p, object, end,
+                           [&](size_t k, size_t v) {
+                             if (isEnvelope(p, k)) return true;
+                             if (stringIs(p, k, "ch")) return has_ch = readChannel(p, v, &tm.ch);
+                             if (stringIs(p, k, "travel")) {
+                               return has_travel = readNumber(p, v, &tm.travel);
+                             }
+                             if (stringIs(p, k, "duty")) {
+                               return has_duty = readNumber(p, v, &tm.duty) && tm.duty > 0 &&
+                                                 tm.duty <= kTestMoveMaxDuty;
+                             }
+                             if (stringIs(p, k, "timeout_ms")) {
+                               int64_t ms = 0;
+                               if (kindAt(p, v) != Kind::Int || !json::toInt64(p, v, &ms) ||
+                                   ms < 1 || ms > static_cast<int64_t>(kTestMoveMaxMs)) {
+                                 return false;
+                               }
+                               tm.timeout_ms = static_cast<uint32_t>(ms);
+                               return has_timeout = true;
+                             }
+                             return false;
+                           }) &&
+             has_ch && has_travel && has_duty && has_timeout && tm.travel != 0;
+#endif
     }
 
     case HostType::SetZero: {

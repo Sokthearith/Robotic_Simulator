@@ -91,8 +91,25 @@ class SimODriveParts : public JointParts {
       : sim_(bus.sim(), d.node_id, driveConfig(), drivePlant()),
         channel_(bus.bus(), d.node_id, channelConfig(d)) {}
   IChannel& channel() override { return channel_; }
-  ChannelInfo info() override { return channel_.channelInfo(); }
+  ChannelInfo info() override {
+    ChannelInfo i = channel_.channelInfo();
+    addJointEncoderInfo(i);
+    return i;
+  }
   bool ready() override { return channel_.online(); }
+
+ protected:
+#if ROBOSIM_DUAL_ENCODER
+  bool takesJointEncoder() override { return true; }
+  void attachJointEncoder(IEncoder* encoder) override { channel_.setJointEncoder(encoder); }
+  /// The joint encoder reads the simulated drive's motor angle (turns → rad).
+  IEncoder* buildJointEncoder(EncoderBox& box, const EncoderSpec& e) override {
+    return buildEncoder(box, e, &driveAngle, &sim_);
+  }
+  static float driveAngle(const void* drive) {
+    return static_cast<const SimODrive*>(drive)->position() * kTwoPi;
+  }
+#endif
 
  private:
   static SimODrive::Config driveConfig() {
@@ -151,8 +168,21 @@ class ODriveParts : public JointParts {
  public:
   ODriveParts(ICanBus& bus, const ODrive& d) : channel_(bus, d.node_id, odriveConfig(d)) {}
   IChannel& channel() override { return channel_; }
-  ChannelInfo info() override { return channel_.channelInfo(); }
+  ChannelInfo info() override {
+    ChannelInfo i = channel_.channelInfo();
+    addJointEncoderInfo(i);
+    return i;
+  }
   bool ready() override { return channel_.online(); }
+
+ protected:
+#if ROBOSIM_DUAL_ENCODER
+  bool takesJointEncoder() override { return true; }
+  void attachJointEncoder(IEncoder* encoder) override { channel_.setJointEncoder(encoder); }
+  IEncoder* buildJointEncoder(EncoderBox& box, const EncoderSpec& e) override {
+    return buildEncoder(box, e, nullptr, nullptr);
+  }
+#endif
 
  private:
   EasyODriveChannel channel_;

@@ -62,7 +62,7 @@ def _maybe(rng: random.Random, value: object) -> object:
 
 
 def _fields(rng: random.Random) -> list[str]:
-    pool = ["pos", "vel", "cur", "err", "out"]
+    pool = ["pos", "vel", "cur", "err", "out", "pos2"]
     return rng.sample(pool, rng.randint(1, len(pool)))
 
 
@@ -105,6 +105,14 @@ FACTORIES: dict[str, Callable[[random.Random, int], Message]] = {
         gains={k: abs(_f(r)) for k in r.sample(["kp", "ki", "kd", "i_max"], r.randint(1, 4))},
     ),
     "SET_ENCODING": lambda r, s: m.SetEncoding(s=s, encoding=r.choice(["bin1", "json0"])),
+    "GET_GAINS": lambda r, s: m.GetGains(s=s, ch=_ch(r)),
+    "TEST_MOVE": lambda r, s: m.TestMove(
+        s=s,
+        ch=_ch(r),
+        travel=r.choice([-1, 1]) * r.uniform(0.01, 1.0),
+        duty=r.uniform(0.01, 0.3),
+        timeout_ms=r.randint(1, 2000),
+    ),
     "HELLO_ACK": lambda r, s: m.HelloAck(
         s=s,
         re=_seq(r),
@@ -165,6 +173,17 @@ FACTORIES: dict[str, Callable[[random.Random, int], Message]] = {
     ),
     "FAULT": lambda r, s: m.Fault(
         s=s, ch=_maybe(r, _ch(r)), code=r.choice(m.FAULT_CODES), msg=_word(r)
+    ),
+    "GAINS": lambda r, s: m.Gains(
+        s=s, re=_seq(r), ch=_ch(r), gains={k: abs(_f(r)) for k in ["kp", "ki", "kd"]}
+    ),
+    "TEST_MOVE_DONE": lambda r, s: m.TestMoveDone(
+        s=s,
+        ch=_ch(r),
+        end=r.choice(["travel", "timeout", "stopped"]),
+        moved=_f(r),
+        moved2=_maybe(r, _f(r)),
+        ms=r.randint(0, 2000),
     ),
 }
 

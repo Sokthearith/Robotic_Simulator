@@ -23,6 +23,15 @@ namespace {
 
 const char* const kDefaultFeatures[] = {"set_zero"};
 const char* const kPidTuning = "pid_tuning";
+#if ROBOSIM_DUAL_ENCODER
+const char* const kDualEncoder = "dual_encoder";
+#endif
+#if ROBOSIM_GET_GAINS
+const char* const kGetGains = "get_gains";
+#endif
+#if ROBOSIM_TEST_MOVE
+const char* const kTestMove = "test_move";
+#endif
 
 constexpr const char* kUnsupportedVersion = "UNSUPPORTED_VERSION";
 constexpr const char* kUnknownType = "UNKNOWN_TYPE";
@@ -124,6 +133,8 @@ bool isMotionFor(const HostMessage& q, bool all, uint8_t ch) {
       return all || q.set_velocity.ch == ch;
     case HostType::Enable:
       return all || !q.enable.present || q.enable.ch == ch;
+    case HostType::TestMove:
+      return all || q.test_move.ch == ch;
     default:
       return false;
   }
@@ -194,7 +205,8 @@ static_assert(static_cast<int>(Signal::Position) == static_cast<int>(TelemetryFi
                   static_cast<int>(Signal::Velocity) == static_cast<int>(TelemetryField::Vel) &&
                   static_cast<int>(Signal::Current) == static_cast<int>(TelemetryField::Cur) &&
                   static_cast<int>(Signal::Error) == static_cast<int>(TelemetryField::Err) &&
-                  static_cast<int>(Signal::Output) == static_cast<int>(TelemetryField::Out),
+                  static_cast<int>(Signal::Output) == static_cast<int>(TelemetryField::Out) &&
+                  static_cast<int>(Signal::Position2) == static_cast<int>(TelemetryField::Pos2),
               "Signal and TelemetryField must list the values in the same order");
 
 /// Telemetry values with 6 decimals, as FakeDevice sends them (shorter lines).
@@ -230,6 +242,9 @@ bool RoboSimDevice::addChannel(IChannel& channel, const ChannelInfo& info) {
   channels_[count_].channel = &channel;
   channels_[count_].info = info;
   if (info.gains.count == 0) channels_[count_].info.gains = {nullptr, 0};  // no `gains`
+#if ROBOSIM_DUAL_ENCODER
+  if (info.encoder2.count == 0) channels_[count_].info.encoder2 = {nullptr, 0};  // no `encoder2`
+#endif
   ++count_;
   return true;
 }
@@ -241,6 +256,18 @@ bool RoboSimDevice::pidTuning() const {
   }
   return false;
 }
+
+bool RoboSimDevice::dualEncoder() const {
+#if ROBOSIM_DUAL_ENCODER
+  if (listHas(features_, kDualEncoder)) return true;
+  for (size_t i = 0; i < count_; ++i) {
+    if (channels_[i].info.encoder2.count > 0) return true;
+  }
+#endif
+  return false;
+}
+
+bool RoboSimDevice::hasFeature(const char* feature) const { return listHas(features_, feature); }
 
 void RoboSimDevice::setWatchdogMs(uint32_t ms) {
   if (!begun_ && ms > 0) watchdog_ms_ = ms;
@@ -302,6 +329,7 @@ void RoboSimDevice::poll() {
   readInput();
   handleQueued();
   reportChannelFaults();
+  reportTestMoves();
   checkWatchdog();
   sendTelemetry();
 }
@@ -452,6 +480,10 @@ void RoboSimDevice::handle(const HostMessage& m) {
       return onSetGains(m);
     case HostType::SetEncoding:
       return onSetEncoding(m);  // not queued (onMessage); here for completeness
+    case HostType::GetGains:
+      return onGetGains(m);
+    case HostType::TestMove:
+      return onTestMove(m);
   }
 }
 
@@ -496,15 +528,26 @@ void RoboSimDevice::onGetCapabilities(const HostMessage& m) {
     c.telemetry_count = info.telemetry_count;
     c.max_rate_hz = info.max_rate_hz;
     c.gains = info.gains;  // items nullptr when it has none: left out
+#if ROBOSIM_DUAL_ENCODER
+    c.encoder2 = info.encoder2;  // the same
+#endif
   }
-  // `features`, with "pid_tuning" added when a channel lists gains (§4).
+  // `features`, with "pid_tuning" added when a channel lists gains (§4), and
+  // "dual_encoder" when one lists encoder2 (Phase 7).
   const char* features[kMaxFeatures];
-  protocol::StringList feature_list = features_;
-  if (pidTuning() && !listHas(features_, kPidTuning) && features_.count < kMaxFeatures) {
-    for (uint8_t i = 0; i < features_.count; ++i) features[i] = features_.items[i];
-    features[features_.count] = kPidTuning;
-    feature_list = {features, static_cast<uint8_t>(features_.count + 1)};
+  uint8_t n_features = 0;
+  for (uint8_t i = 0; i < features_.count && n_features < kMaxFeatures; ++i) {
+    features[n_features++] = features_.items[i];
   }
+  if (pidTuning() && !listHas(features_, kPidTuning) && n_features < kMaxFeatures) {
+    features[n_features++] = kPidTuning;
+  }
+#if ROBOSIM_DUAL_ENCODER
+  if (dualEncoder() && !listHas(features_, kDualEncoder) && n_features < kMaxFeatures) {
+    features[n_features++] = kDualEncoder;
+  }
+#endif
+  const protocol::StringList feature_list = {features, n_features};
   protocol::Capabilities caps = {};
   caps.re = m.s;
   caps.channels = rows;
@@ -562,13 +605,52 @@ void RoboSimDevice::onConfigureJoint(const HostMessage& m) {
     gains.i_max = cj.pid.has_i_max ? static_cast<float>(cj.pid.i_max) : INFINITY;
   }
   const StopMode stop_mode = toChannelMode(cj.stop_mode);
+  const unsigned ch = cj.ch;
 
   const char* refused = nullptr;
+#if ROBOSIM_DUAL_ENCODER || ROBOSIM_TEST_MOVE
+  // Phase 7's fields: checked here, before anything is applied.
+  JointExtras extras;
+  bool not_supported = false;
+#if ROBOSIM_DUAL_ENCODER
+  if (cj.has_encoder2) {
+    extras.encoder2 = true;
+    const char* e2 = cj.encoder2();
+    double ratio = 1.0;
+    bool invert = false;
+    if (slot.info.encoder2.count == 0) {
+      refused = formatText(msg, TEXT("channel %u has no joint encoder (encoder2)"), ch);
+    } else if (!typeSupported(e2, slot.info.encoder2)) {
+      refused = formatText(msg, TEXT("channel %u doesn't support this encoder2 type"), ch);
+    } else if ((protocol::hasSetting(e2, "ratio") && !protocol::settingNumber(e2, "ratio", &ratio)) ||
+               ratio == 0.0 || !isfinite(static_cast<float>(ratio)) ||
+               (protocol::hasSetting(e2, "invert") && !protocol::settingBool(e2, "invert", &invert))) {
+      refused = text(msg, TEXT("encoder2: ratio must be a number other than 0, invert true or false"));
+    }
+    extras.ratio2 = static_cast<float>(invert ? -ratio : ratio);
+  }
+  if (refused == nullptr && cj.pid_source == protocol::PidSourceField::Joint) {
+    if (!cj.has_encoder2) {
+      refused = text(msg, TEXT("pid_source joint needs encoder2"));
+    }
+    extras.pid_source = PidSource::Joint;
+  }
+#endif
+#if ROBOSIM_TEST_MOVE
+  if (cj.has_test_move_max) {
+    extras.test_move_max = static_cast<float>(cj.test_move_max);
+    if (!isfinite(extras.test_move_max) || !(extras.test_move_max > 0.0f)) {
+      refused = text(msg, TEXT("test_move_max out of range"));
+    }
+  }
+#endif
+#endif
   {
     BoardLock lock(*board_);
     IChannel& c = *slot.channel;
-    const unsigned ch = cj.ch;
-    if (c.state().enabled) {
+    if (refused != nullptr) {
+      // a Phase 7 field, above
+    } else if (c.state().enabled) {
       refused = formatText(msg, TEXT("disable channel %u before configuring it"), ch);
     } else if (!typeSupported(cj.motor(), slot.info.motor)) {
       refused = formatText(msg, TEXT("channel %u doesn't support this motor type"), ch);
@@ -582,16 +664,41 @@ void RoboSimDevice::onConfigureJoint(const HostMessage& m) {
       refused = why != nullptr
                     ? formatText(msg, TEXT("channel %u: %s"), ch, why)
                     : formatText(msg, TEXT("channel %u's drivers refused these settings"), ch);
+#if ROBOSIM_DUAL_ENCODER
+    } else if (cj.has_encoder2 && slot.info.settings != nullptr &&
+               !slot.info.settings->configureJointEncoder(cj.encoder2())) {
+      const char* why = slot.info.settings->refusal();
+      refused = why != nullptr ? formatText(msg, TEXT("channel %u: %s"), ch, why)
+                               : formatText(msg, TEXT("channel %u refused this encoder2"), ch);
+#endif
     } else {
-      const Result r = c.configure(limits, cj.has_pid ? &gains : nullptr, stop_mode);
-      if (r != Result::Ok) refused = text(msg, TEXT("invalid configuration"));
+#if ROBOSIM_DUAL_ENCODER || ROBOSIM_TEST_MOVE
+      const Result extra = c.configureExtras(extras);
+      if (extra == Result::NotSupported) {
+        not_supported = true;
+        refused = formatText(msg, TEXT("channel %u can't use encoder2 or pid_source this way"), ch);
+      } else if (extra != Result::Ok) {
+        refused = formatText(msg, TEXT("channel %u refused encoder2, pid_source or test_move_max"), ch);
+      }
+#endif
+      if (refused == nullptr) {
+        const Result r = c.configure(limits, cj.has_pid ? &gains : nullptr, stop_mode);
+        if (r != Result::Ok) refused = text(msg, TEXT("invalid configuration"));
+      }
     }
   }
-  if (refused != nullptr) {
-    sendNack(m.s, kConfig, refused);
-  } else {
+  if (refused == nullptr) {
     sendAck(m.s);
+    return;
   }
+#if ROBOSIM_DUAL_ENCODER || ROBOSIM_TEST_MOVE
+  if (not_supported) {
+    char code[16];
+    sendNack(m.s, text(code, TEXT("NOT_SUPPORTED")), refused);
+    return;
+  }
+#endif
+  sendNack(m.s, kConfig, refused);
 }
 
 void RoboSimDevice::onEnable(const HostMessage& m) {
@@ -609,15 +716,26 @@ void RoboSimDevice::onEnable(const HostMessage& m) {
   Result check = Result::Ok;
   char why[kMsgSize];
   why[0] = '\0';
+  uint8_t skip = 0;  // bit i: channel i has no motor (encoder only): ENABLE leaves it
+  static_assert(kMaxChannels <= 8, "skip is one byte");
   {
     BoardLock lock(*board_);
+    for (size_t i = first; i < last; ++i) {
+      if (!channels_[i].channel->state().has_motor) skip |= static_cast<uint8_t>(1u << i);
+    }
+    if (target.present && skip != 0) {
+      check = Result::NoMotor;  // ENABLE for an encoder-only channel (Phase 7)
+      faulted = target.ch;
+    }
     // All or nothing: refuse if any of them has a latched fault (FakeDevice).
-    for (size_t i = first; i < last && fault == Fault::None; ++i) {
+    for (size_t i = first; i < last && fault == Fault::None && check == Result::Ok; ++i) {
+      if (skip & (1u << i)) continue;
       fault = channels_[i].channel->state().fault;
       faulted = i;
     }
     // Then the channels' own checks (an ODrive that doesn't answer, ...).
     for (size_t i = first; i < last && fault == Fault::None && check == Result::Ok; ++i) {
+      if (skip & (1u << i)) continue;
       IChannel& c = *channels_[i].channel;
       check = c.checkEnable();
       if (check != Result::Ok) {
@@ -629,7 +747,9 @@ void RoboSimDevice::onEnable(const HostMessage& m) {
       }
     }
     if (fault == Fault::None && check == Result::Ok) {
-      for (size_t i = first; i < last; ++i) channels_[i].channel->enable();
+      for (size_t i = first; i < last; ++i) {
+        if (!(skip & (1u << i))) channels_[i].channel->enable();
+      }
     }
   }
   if (check != Result::Ok && why[0] != '\0') {
@@ -854,6 +974,108 @@ void RoboSimDevice::onSetGains(const HostMessage& m) {
   }
 }
 
+void RoboSimDevice::onGetGains(const HostMessage& m) {
+  // Phase 7 (ADR-0027): the channel's gains now, by its `gains` names.
+  char msg[kMsgSize];
+#if ROBOSIM_GET_GAINS
+  if (!hasFeature(kGetGains)) {
+    sendNack(m.s, kUnknownType, text(msg, TEXT("this device can't read gains (no get_gains)")));
+    return;
+  }
+  const uint8_t ch = m.get_gains.ch;
+  if (!validChannel(m.s, ch)) return;
+  const protocol::StringList& names = channels_[ch].info.gains;
+  if (names.count == 0) {
+    sendNack(m.s, kInvalid,
+             formatText(msg, TEXT("channel %u has no gains"), static_cast<unsigned>(ch)));
+    return;
+  }
+  const char* kept[protocol::kMaxGains];
+  double values[protocol::kMaxGains];
+  uint8_t n = 0;
+  {
+    BoardLock lock(*board_);
+    const IChannel& c = *channels_[ch].channel;
+    for (uint8_t i = 0; i < names.count && n < protocol::kMaxGains; ++i) {
+      float v = 0.0f;
+      // A gain without a finite value (an unbounded i_max) is left out.
+      if (c.gain(names.items[i], &v) && isfinite(v) && v >= 0.0f) {
+        kept[n] = names.items[i];
+        values[n] = v;
+        ++n;
+      }
+    }
+  }
+  protocol::Gains g = {};
+  g.re = m.s;
+  g.ch = ch;
+  g.names = kept;
+  g.values = values;
+  g.count = n;
+  send(encoder_.gains(g));
+#else
+  sendNack(m.s, kUnknownType, text(msg, TEXT("unknown message type GET_GAINS")));
+#endif
+}
+
+void RoboSimDevice::onTestMove(const HostMessage& m) {
+  // Phase 7 (ADR-0029): ACK when it starts, TEST_MOVE_DONE when it ends.
+  char msg[kMsgSize];
+#if ROBOSIM_TEST_MOVE
+  if (!hasFeature(kTestMove)) {
+    sendNack(m.s, kUnknownType, text(msg, TEXT("this device can't do TEST_MOVE (no test_move)")));
+    return;
+  }
+  const protocol::TestMoveMessage& tm = m.test_move;
+  if (!validChannel(m.s, tm.ch)) return;
+  if (estop_) {
+    sendNack(m.s, kEstop, text(msg, TEXT("the E-stop input is active")));
+    return;
+  }
+  Result r;
+  Fault fault;
+  {
+    BoardLock lock(*board_);
+    IChannel& c = *channels_[tm.ch].channel;
+    r = c.testMove(tm.travel, static_cast<float>(tm.duty), tm.timeout_ms);
+    fault = c.state().fault;
+  }
+  if (r == Result::Config) {
+    sendNack(m.s, kConfig,
+             formatText(msg, TEXT("channel %u: disable it, and set test_move_max first"),
+                        static_cast<unsigned>(tm.ch)));
+    return;
+  }
+  sendResult(m.s, r, tm.ch, fault, TEXT("|travel| is over the channel's test_move_max"));
+#else
+  sendNack(m.s, kUnknownType, text(msg, TEXT("unknown message type TEST_MOVE")));
+#endif
+}
+
+void RoboSimDevice::reportTestMoves() {
+#if ROBOSIM_TEST_MOVE
+  protocol::TestMoveDone done[kMaxChannels];
+  size_t n = 0;
+  {
+    BoardLock lock(*board_);
+    for (size_t i = 0; i < count_; ++i) {
+      TestMoveResult r;
+      if (!channels_[i].channel->takeTestMoveDone(r)) continue;
+      protocol::TestMoveDone& d = done[n++];
+      d.ch = static_cast<uint8_t>(i);
+      d.end = r.end == TestMoveEnd::Travel    ? protocol::TestMoveEnd::Travel
+              : r.end == TestMoveEnd::Timeout ? protocol::TestMoveEnd::Timeout
+                                              : protocol::TestMoveEnd::Stopped;
+      d.moved = round6(r.moved);
+      d.has_moved2 = r.has_moved2;
+      d.moved2 = round6(r.moved2);
+      d.ms = r.ms;
+    }
+  }
+  for (size_t i = 0; i < n; ++i) send(encoder_.testMoveDone(done[i]));
+#endif
+}
+
 void RoboSimDevice::onSetEncoding(const HostMessage& m) {
   // ADR-0020: ACK in the encoding in use, then both sides use the new one.
   const protocol::SetEncodingMessage& se = m.set_encoding;
@@ -1072,6 +1294,18 @@ void RoboSimDevice::sendResult(uint16_t re, Result r, size_t ch, Fault fault,
     case Result::Invalid:
       sendNack(re, kInvalid, text(msg, TEXT("not a finite number")));
       return;
+    case Result::NoMotor: {
+      char code[16];  // the codes too: in flash on AVR
+      sendNack(re, text(code, TEXT("NO_MOTOR")),
+               formatText(msg, TEXT("channel %u has no motor (encoder only)"), c));
+      return;
+    }
+    case Result::NotSupported: {
+      char code[16];
+      sendNack(re, text(code, TEXT("NOT_SUPPORTED")),
+               formatText(msg, TEXT("channel %u can't do that"), c));
+      return;
+    }
     case Result::Faulted: {
       const char* code = faultCode(fault);
       if (code == nullptr) code = kConfig;  // can't happen: Faulted means a fault is latched

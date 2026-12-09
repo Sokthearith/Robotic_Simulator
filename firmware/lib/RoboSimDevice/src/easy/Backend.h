@@ -7,7 +7,8 @@
 // once, so their pins are safe (driver off) from addJoint() on (SAFETY.md
 // rule 1).
 //
-//   PlatformEsp32.cpp / PlatformNative.cpp   buildStepDir, buildPwmHBridge, the control task
+//   PlatformEsp32.cpp / PlatformNative.cpp   buildStepDir, buildPwmHBridge, buildServo,
+//                                            buildEncoderOnly, the control task
 //   ODriveBinding.cpp                        buildCanBus, buildODrive (ODriveChannel)
 #pragma once
 
@@ -31,10 +32,19 @@ class CanBusParts {
   virtual void beforeTick(float dt) { (void)dt; }
 };
 
-JointParts* buildStepDir(void* mem, const StepDir& driver, const Quadrature* encoder,
+JointParts* buildStepDir(void* mem, const StepDir& driver, const EncoderSpec* encoder,
                          const char** error);
-JointParts* buildPwmHBridge(void* mem, const PwmHBridge& driver, const Quadrature& encoder,
+JointParts* buildPwmHBridge(void* mem, const PwmHBridge& driver, const EncoderSpec& encoder,
                             const char** error);
+/// An RC servo (Phase 7): its pulses start only at ENABLE.
+JointParts* buildServo(void* mem, const Servo& driver, const char** error);
+/// An encoder with no motor (Phase 7): motor type "none".
+JointParts* buildEncoderOnly(void* mem, const EncoderSpec& encoder, const char** error);
+
+/// The encoder `e` built in `box` (an ODrive joint's joint encoder). On the
+/// PC build it reads `angle(source)` (rad); on a board the real part.
+IEncoder* buildEncoder(EncoderBox& box, const EncoderSpec& e, float (*angle)(const void*),
+                       const void* source);
 
 /// Build and begin the bus `d` in `mem` (sizes::kCanBusBytes).
 CanBusParts* buildCanBus(void* mem, const CanBus& d, const char** error);

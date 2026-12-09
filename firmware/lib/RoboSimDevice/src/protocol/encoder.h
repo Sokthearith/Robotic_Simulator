@@ -44,6 +44,7 @@ class JsonWriter {
   void beginArray();
   void endArray();
   void key(const char* name);  // a plain ASCII name, written as is
+  void stringKey(const char* utf8);  // any name, escaped like string()
   void string(const char* utf8);
   void integer(uint64_t value);
   void number(double value);
@@ -89,6 +90,13 @@ class Json0Encoder {
   size_t feedback(const Feedback& m);
   size_t telemetry(const Telemetry& m);
   size_t fault(const Fault& m);
+  // Phase 7: GAINS (ADR-0027) and TEST_MOVE_DONE (ADR-0029).
+#if ROBOSIM_GET_GAINS
+  size_t gains(const Gains& m);
+#endif
+#if ROBOSIM_TEST_MOVE
+  size_t testMoveDone(const TestMoveDone& m);
+#endif
 
   // json0 (v0 lines, the default) or bin1 frames, from the next call on.
   // Without ROBOSIM_BIN1, Bin1 is ignored.

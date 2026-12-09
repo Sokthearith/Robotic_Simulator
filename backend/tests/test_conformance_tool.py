@@ -136,7 +136,9 @@ async def test_the_guard_refuses_motion_at_level_protocol_and_sends_nothing() ->
 async def test_level_protocol_sends_no_motion_and_passes_on_fake_device() -> None:
     sent: list[str] = []
     report = await run(SpawnTarget.fake("pty"), "protocol", sent=sent)
-    assert report.ok and report.summary.failed == 0 and report.summary.skipped == 0
+    assert report.ok and report.summary.failed == 0
+    # only Phase 7 checks skip: the default FakeDevice doesn't list those features
+    assert all(c.result == "pass" or c.id.startswith("p7.") for c in report.checks)
     assert [c.id for c in report.checks] == [c.id for c in checks_for("protocol")]
     assert not MOTION_TYPES & set(sent), sorted(MOTION_TYPES & set(sent))
     assert {"HELLO", "GET_CAPABILITIES", "HEARTBEAT", "STOP", "SET_TELEMETRY"} <= set(sent)
@@ -205,7 +207,9 @@ def test_fake_passes_level_motion_and_writes_a_valid_report(tmp_path: Path) -> N
     assert report.device is not None and report.device.uid == "FAKE0001"
     assert report.device.capabilities["watchdog_ms"] == 250
     assert [c.id for c in report.checks] == [c.id for c in CHECKS]
-    assert all(c.result == "pass" and c.seconds > 0 for c in report.checks)
+    assert all(
+        (c.result == "pass" or c.id.startswith("p7.")) and c.seconds > 0 for c in report.checks
+    )
     data = json.loads(path.read_text())
     schema = json.loads(SCHEMA.read_text())
     assert set(schema["required"]) <= set(data) <= set(schema["properties"])
@@ -225,7 +229,8 @@ def test_native_device_passes_both_levels_over_both_links(level: str, link: str)
     argv = ["--spawn", str(NATIVE), "--link", link, "--level", level]
     code, out = cli(*argv, *(["--allow-motion"] if level == "motion" else []))
     assert code == 0, out
-    assert "robosim-native" in out and "0 failed, 0 skipped" in out
+    # Phase 7 checks skip on a build without those features (they list them)
+    assert "robosim-native" in out and " 0 failed," in out
 
 
 def test_an_unreachable_device_fails_with_a_plain_reason(tmp_path: Path) -> None:
@@ -289,7 +294,9 @@ async def test_a_board_like_device_passes_and_skips_what_needs_a_program(link: s
             report = await run(target, "motion", allow_motion=True)
             failed = [(c.id, c.message) for c in report.checks if c.result == "fail"]
             assert report.ok, failed
-            skipped = {c.id for c in report.checks if c.result == "skip"}
+            skipped = {
+                c.id for c in report.checks if c.result == "skip" and not c.id.startswith("p7.")
+            }
             assert skipped == {c.id for c in CHECKS if c.hooks or c.fresh}
     finally:
         await device.stop()

@@ -57,7 +57,9 @@ def odrive_command() -> list[str]:
 async def test_check(check: Check, link: str) -> None:
     target = SpawnTarget(odrive_command(), link, channels=2)
     result = await run_check(check, target, allow_motion=True)
-    assert result.result == "pass", f"{check.id}: {check.title}\n{result.message}"
+    # Phase 7 checks skip when the ODrive build doesn't list the feature
+    ok = result.result == "pass" or (check.id.startswith("p7.") and result.result == "skip")
+    assert ok, f"{check.id}: {check.title}\n{result.message}"
 
 
 @needs_firmware

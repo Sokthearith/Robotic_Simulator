@@ -14,6 +14,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../config.h"
+
 namespace robosim {
 namespace protocol {
 
@@ -24,7 +26,8 @@ constexpr size_t kMaxLine = kMaxPayload + 6;  // + "*XXXX\r": the longest line t
 // ---- Shared enums ------------------------------------------------------------
 
 enum class StopMode : uint8_t { Decel, Hold, Disable };
-enum class TelemetryField : uint8_t { Pos, Vel, Cur, Err, Out };
+// Pos2: the second (joint) encoder (Phase 7, ADR-0025; ROBOSIM_DUAL_ENCODER).
+enum class TelemetryField : uint8_t { Pos, Vel, Cur, Err, Out, Pos2 };
 enum class DeviceState : uint8_t { Idle, Enabled, Fault, Estop };
 
 const char* stopModeName(StopMode mode);
@@ -50,10 +53,14 @@ enum class HostType : uint8_t {
   SetZero,
   SetGains,
   SetEncoding,  // ADR-0020: switch the link to bin1 (or back to json0)
+  GetGains,     // Phase 7, ADR-0027 (ROBOSIM_GET_GAINS)
+  TestMove,     // Phase 7, ADR-0029 (ROBOSIM_TEST_MOVE)
 };
-constexpr size_t kHostTypeCount = 16;
+constexpr size_t kHostTypeCount = 18;
 
-// The wire name, e.g. "SET_POSITION".
+// The wire name, e.g. "SET_POSITION"; nullptr for a type this build leaves
+// out (GET_GAINS without ROBOSIM_GET_GAINS, TEST_MOVE without
+// ROBOSIM_TEST_MOVE): the decoder then drops it as an unknown type.
 const char* hostTypeName(HostType type);
 
 // `ch` when it is optional (ENABLE, DISABLE, GET_FEEDBACK, STOP, CLEAR_FAULT).
@@ -95,12 +102,28 @@ constexpr size_t kConfigureJointOverhead =
     1;
 constexpr size_t kMaxDriverSettings = kMaxPayload - kConfigureJointOverhead + 2;
 
+// CONFIGURE_JOINT's `pid_source` (Phase 7, ADR-0025).
+enum class PidSourceField : uint8_t { Absent, Motor, Joint };
+
 struct ConfigureJointMessage {
   uint8_t ch;
   JointLimits limits;
   bool has_pid;
   PidGains pid;
   StopMode stop_mode;  // "decel" when omitted
+#if ROBOSIM_DUAL_ENCODER
+  // `encoder2` (an object, or absent/null) and `pid_source` (Phase 7, ADR-0025).
+  // The settings buffer holds encoder2 too: its key costs more bytes of the
+  // line ("encoder2":) than the NUL it needs, so the three objects still fit.
+  bool has_encoder2;
+  uint16_t encoder2_offset;
+  uint16_t encoder2_len;
+  PidSourceField pid_source;
+#endif
+#if ROBOSIM_TEST_MOVE
+  bool has_test_move_max;  // `test_move_max` (Phase 7, ADR-0029): > 0
+  double test_move_max;
+#endif
   // The "motor" and "encoder" objects as the host sent them (valid JSON,
   // NUL-terminated), e.g. {"type":"as5047_spi","cpr":16384}.
   // Read them with settingNumber() / settingString() from protocol/decoder.h.
@@ -112,6 +135,9 @@ struct ConfigureJointMessage {
 
   const char* motor() const { return settings + motor_offset; }
   const char* encoder() const { return settings + encoder_offset; }
+#if ROBOSIM_DUAL_ENCODER
+  const char* encoder2() const { return has_encoder2 ? settings + encoder2_offset : nullptr; }
+#endif
 };
 
 struct SetPositionMessage {
@@ -185,6 +211,25 @@ struct SetEncodingMessage {
   bool cut;                             // the name was longer than kMaxEncodingName bytes
 };
 
+// GET_GAINS {ch} (Phase 7, ADR-0027).
+struct GetGainsMessage {
+  uint8_t ch;
+};
+
+// TEST_MOVE {ch, travel, duty, timeout_ms} (Phase 7, ADR-0029). The decoder
+// checks what Python checks: travel finite and not 0, 0 < duty <= 0.3,
+// timeout_ms an integer 1 .. 2000. The channel checks |travel| against its
+// test_move_max.
+constexpr double kTestMoveMaxDuty = 0.3;
+constexpr uint32_t kTestMoveMaxMs = 2000;
+
+struct TestMoveMessage {
+  uint8_t ch;
+  double travel;  // channel units, signed
+  double duty;    // 0 < duty <= kTestMoveMaxDuty
+  uint32_t timeout_ms;  // 1 .. kTestMoveMaxMs
+};
+
 struct HostMessage {
   HostType type;
   uint16_t s;
@@ -202,6 +247,8 @@ struct HostMessage {
     SetZeroMessage set_zero;
     SetGainsMessage set_gains;
     SetEncodingMessage set_encoding;
+    GetGainsMessage get_gains;
+    TestMoveMessage test_move;
   };
   // GET_CAPABILITIES, GET_STATUS and HEARTBEAT have no fields.
 };
@@ -237,6 +284,7 @@ struct ChannelCapabilities {
   uint8_t telemetry_count;
   uint32_t max_rate_hz;  // > 0
   StringList gains = {nullptr, 0};  // SET_GAINS names (ADR-0011); items nullptr: left out
+  StringList encoder2 = {nullptr, 0};  // joint encoder types (Phase 7); items nullptr: left out
 };
 
 struct Capabilities {
@@ -287,6 +335,31 @@ struct Fault {
   uint8_t ch;
   const char* code;  // e.g. "WATCHDOG" (DEVICE_PROTOCOL §6)
   const char* msg;   // nullptr is sent as ""
+};
+
+// GAINS {re, ch, gains: {name: value}} (Phase 7, ADR-0027): `count` names
+// and values, in that order. Values must be finite and >= 0.
+struct Gains {
+  uint16_t re;
+  uint8_t ch;
+  const char* const* names;
+  const double* values;
+  uint8_t count;
+};
+
+// TEST_MOVE_DONE {ch, end, moved, moved2?, ms} (Phase 7, ADR-0029).
+enum class TestMoveEnd : uint8_t { Travel, Timeout, Stopped };
+#if ROBOSIM_TEST_MOVE
+const char* testMoveEndName(TestMoveEnd end);
+#endif  // "travel", "timeout", "stopped"
+
+struct TestMoveDone {
+  uint8_t ch;
+  TestMoveEnd end;
+  double moved;
+  bool has_moved2;
+  double moved2;
+  uint32_t ms;
 };
 
 // ---- Sequence numbers --------------------------------------------------------

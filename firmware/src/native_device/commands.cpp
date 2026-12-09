@@ -1,6 +1,7 @@
 #include "commands.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <vector>
 
@@ -169,6 +170,20 @@ bool runCommand(Hooks& h, const std::string& line, std::string* reply) {
       *reply += " ch" + std::to_string(i) + "=" + (c.enabled ? "enabled" : "disabled");
       if (c.fault != Fault::None) *reply += std::string(",") + robosim::faultCode(c.fault);
     }
+    return true;
+  }
+  if (cmd == "turn" && n == 2 && h.turn != nullptr) {
+    size_t ch = 0;
+    if (!channelArg(h, args[0], &ch, reply)) return true;
+    char* end = nullptr;
+    const double rad = strtod(args[1].c_str(), &end);
+    if (end == args[1].c_str() || *end != '\0' || !(rad == rad) || rad > 1e6 || rad < -1e6) {
+      *reply = "error: turn takes an angle in rad, got " + args[1];
+      return true;
+    }
+    if (!h.turn(h.context, ch, rad, reply)) return true;
+    h.settle(h.context);
+    *reply = "ok turn ch " + std::to_string(ch);
     return true;
   }
   if (cmd == "help") {

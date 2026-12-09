@@ -41,6 +41,29 @@
 #define ROBOSIM_MAX_TELEMETRY_FIELDS 16
 #endif
 
+/// Phase 7 (ADR-0025): a second (joint) encoder per channel: CONFIGURE_JOINT's
+/// `encoder2` and `pid_source`, the telemetry field `pos2`, CAPABILITIES'
+/// `encoder2` and the feature "dual_encoder". On by default; off on the
+/// Arduino Mega (platformio.ini), whose RAM budget has no room for it.
+#ifndef ROBOSIM_DUAL_ENCODER
+#define ROBOSIM_DUAL_ENCODER 1
+#endif
+
+/// Phase 7 (ADR-0029): TEST_MOVE, the bounded open-loop direction test, its
+/// TEST_MOVE_DONE and CONFIGURE_JOINT's `test_move_max`. The device answers
+/// it when its `features` list "test_move" (RoboSimDevice::setFeatures). On
+/// by default; off on the Arduino Mega (its RAM budget), which then answers
+/// TEST_MOVE with NACK UNKNOWN_TYPE.
+#ifndef ROBOSIM_TEST_MOVE
+#define ROBOSIM_TEST_MOVE 1
+#endif
+
+/// Phase 7 (ADR-0027): GET_GAINS → GAINS, the channel's live gains. Answered
+/// when `features` lists "get_gains". On by default; off on the Arduino Mega.
+#ifndef ROBOSIM_GET_GAINS
+#define ROBOSIM_GET_GAINS 1
+#endif
+
 /// Keep the NACK and FAULT texts (about 1 KB) in flash. Only for AVR, where
 /// avr-gcc otherwise copies every string literal into RAM at start-up; the
 /// texts on the wire are the same either way. On by default there.

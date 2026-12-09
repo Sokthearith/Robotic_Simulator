@@ -154,6 +154,21 @@ runs, type test hooks into it:
 
 Stop it with Ctrl-C.
 
+**Phase 7 options.** Without them the program is exactly the device it has
+always been (`features` `["set_zero"]`).
+
+| Option | What changes |
+|---|---|
+| `--phase7` | `features` gain `get_gains` and `test_move` (the device adds `pid_tuning` and `dual_encoder`); every simulated channel has live PID gains and a joint encoder (`encoder2`: `quadrature`, `as5047_spi`, `as5600`; telemetry field `pos2`) |
+| `--servo CH` | channel `CH` is an RC servo (`rc_servo` + `commanded`, position control only); repeatable; implies `--phase7` |
+| `--encoder-only CH` | channel `CH` has no motor (`none`): `ENABLE` and motion are `NACK NO_MOTOR`; repeatable; implies `--phase7` |
+
+One more stdin line, left out of `help` (its text is FakeDevice's):
+`turn 2 0.5` turns disabled channel 2's shaft by 0.5 rad by hand, as you would
+turn an encoder-only joint. The Phase 7 checks run on
+`--phase7 --encoder-only 2 --servo 3 --channels 4`
+(`backend/tests/test_firmware_p7.py`).
+
 **The conformance checks.** The device checks (handshake, watchdog, STOP
 first, limits, faults, telemetry rate…) live in
 `backend/src/robotic_simulator/conformance/` and run against FakeDevice *and*
@@ -235,6 +250,14 @@ build_flags =
 | `ROBOSIM_MAX_CHANNELS` | Channels the device can hold (at most 7: `STATUS` must fit one line) | 7 | 2 | about 100 B each |
 | `ROBOSIM_MAX_TELEMETRY_FIELDS` | `SET_TELEMETRY` fields kept; sets the telemetry buffer (channels × fields values) | 16 | 16 | 8 B per value (4 B on AVR) |
 | `ROBOSIM_TEXTS_IN_FLASH` | Keep the `NACK` and `FAULT` texts in flash instead of RAM | off | on (AVR only) | saves about 1 KB of RAM |
+| `ROBOSIM_DUAL_ENCODER` | Phase 7: a joint encoder per channel (`encoder2`, `pid_source`, `pos2`, `dual_encoder`) | 1 | 0 | a few hundred bytes of RAM |
+| `ROBOSIM_TEST_MOVE` | Phase 7: `TEST_MOVE` and `TEST_MOVE_DONE`, `test_move_max` | 1 | 0 | about 60 B per channel |
+| `ROBOSIM_GET_GAINS` | Phase 7: `GET_GAINS` → `GAINS` | 1 | 0 | code and texts |
+
+A device built without one of the Phase 7 parts answers its message with
+`NACK UNKNOWN_TYPE`, as any device whose `features` don't list it. With the
+parts in, the device still answers `GET_GAINS` and `TEST_MOVE` only when the
+sketch's `setFeatures()` lists `get_gains` / `test_move`.
 
 Each one is checked when you compile (`static_assert`): a value out of range
 stops the build with a message that says why. With the defaults the device

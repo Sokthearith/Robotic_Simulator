@@ -3,7 +3,11 @@
 //
 //     StepDir(26, 27, 25)                     STEP, DIR, EN pins (a stepper driver)
 //     PwmHBridge(18, 19)                      PWM, DIR pins (a DC motor driver)
+//     PwmHBridge::inIn(18, 19).frequency(20000)  IN1, IN2 both PWM (DRV8871, BTS7960...)
+//     Servo(13, 500, 2500, 180)               an RC servo: signal pin, pulse range, travel (°)
 //     Quadrature(32, 33, 4000)                A, B pins, counts per turn (after x4)
+//     As5047(5)                               an AS5047 magnetic encoder on SPI: its CS pin
+//     As5600()                                an AS5600 magnetic encoder on I2C (SDA 21, SCL 22)
 //     CanBus::twai(5, 4, 250000)              the ESP32's own CAN + a transceiver
 //     CanBus::mcp2515(5, 250000, 8000000)     an MCP2515 SPI module: CS, bit/s, crystal
 //     ODrive(can, 2)                          an ODrive axis on that bus, CAN node 2
@@ -24,6 +28,87 @@
 
 namespace robosim {
 namespace easy {
+
+/// An A/B incremental encoder. `cpr` is counts per motor turn after x4
+/// decoding (a 1000-line encoder: 4000). The hardware profile's
+/// CONFIGURE_JOINT may replace it.
+struct Quadrature {
+  int a_pin;
+  int b_pin;
+  uint32_t cpr;
+  bool invert = false;
+  bool pullups_ = true;  ///< the ESP32's internal pull-ups (open-collector outputs)
+
+  constexpr Quadrature(int a, int b, uint32_t counts_per_rev)
+      : a_pin(a), b_pin(b), cpr(counts_per_rev) {}
+
+  /// Count the other way (A and B swapped).
+  constexpr Quadrature reversed() const {
+    Quadrature d = *this;
+    d.invert = !d.invert;
+    return d;
+  }
+  /// No internal pull-ups (the encoder drives its outputs high itself).
+  constexpr Quadrature noPullups() const {
+    Quadrature d = *this;
+    d.pullups_ = false;
+    return d;
+  }
+};
+
+/// An AS5047P / AS5047D / AS5048A magnetic encoder on the SPI bus (SCK 18,
+/// MISO 19, MOSI 23 on an ESP32 DevKit), with its own CS pin: 16384 counts
+/// per turn, absolute within a turn. Several share the bus, one CS each.
+struct As5047 {
+  int cs_pin;
+  bool invert = false;
+
+  constexpr explicit As5047(int cs) : cs_pin(cs) {}
+  /// Count the other way.
+  constexpr As5047 reversed() const {
+    As5047 d = *this;
+    d.invert = !d.invert;
+    return d;
+  }
+};
+
+/// An AS5600 magnetic encoder on the I2C bus (SDA 21, SCL 22 on an ESP32
+/// DevKit): 4096 counts per turn, absolute within a turn. Its address is
+/// fixed: one per bus.
+struct As5600 {
+  bool invert = false;
+
+  constexpr As5600() {}
+  /// Count the other way.
+  constexpr As5600 reversed() const {
+    As5600 d = *this;
+    d.invert = !d.invert;
+    return d;
+  }
+};
+
+/// Any of the encoders above: what addJoint(), addEncoder() and
+/// .jointEncoder() take. Written as the encoder itself, e.g. As5600().
+struct EncoderSpec {
+  enum class Kind : uint8_t { Quadrature, As5047, As5600 };
+  Kind kind;
+  Quadrature quadrature;  ///< Kind::Quadrature only
+  int cs_pin = -1;        ///< Kind::As5047 only
+  bool invert = false;    ///< As5047, As5600 (Quadrature keeps its own)
+
+  constexpr EncoderSpec(const Quadrature& q) : kind(Kind::Quadrature), quadrature(q) {}
+  constexpr EncoderSpec(const As5047& e)
+      : kind(Kind::As5047), quadrature(-1, -1, 0), cs_pin(e.cs_pin), invert(e.invert) {}
+  constexpr EncoderSpec(const As5600& e)
+      : kind(Kind::As5600), quadrature(-1, -1, 0), invert(e.invert) {}
+};
+
+/// A joint encoder given on the driver, `StepDir(...).jointEncoder(As5600())`:
+/// the same as `.jointEncoder(...)` after addJoint() (Phase 7, ADR-0025).
+struct JointEncoderOption {
+  bool set = false;
+  EncoderSpec spec = EncoderSpec(Quadrature(-1, -1, 0));
+};
 
 /// A step/dir stepper driver (A4988, DRV8825, TMC2209 in step/dir mode...).
 /// `enable` is the driver's EN pin, or -1 when it has none.
@@ -62,6 +147,16 @@ struct StepDir {
     return d;
   }
 
+  /// A second encoder, on the joint after the gearbox (Quadrature, As5047 or
+  /// As5600): the same as .jointEncoder(...) on what addJoint() returns.
+  constexpr StepDir jointEncoder(const EncoderSpec& encoder) const {
+    StepDir d = *this;
+    d.joint_encoder_.set = true;
+    d.joint_encoder_.spec = encoder;
+    return d;
+  }
+  JointEncoderOption joint_encoder_;
+
  private:
   constexpr StepDir with(uint32_t StepDir::*field, uint32_t n) const {
     StepDir d = *this;
@@ -70,20 +165,38 @@ struct StepDir {
   }
 };
 
-/// A brushed DC motor through an H-bridge. Two wirings:
+/// A brushed DC motor through an H-bridge. Three wirings:
 /// - PWM + DIR (Cytron MD10C, DRV8838): `PwmHBridge(pwm, dir)`;
-/// - PWM + IN1 + IN2 (L298N, TB6612FNG): `PwmHBridge(pwm, in1).in2(pin)`.
+/// - PWM + IN1 + IN2 (L298N, TB6612FNG): `PwmHBridge(pwm, in1).in2(pin)`;
+/// - dual PWM, IN1 + IN2 both PWM (DRV8871, BTS7960 RPWM/LPWM, L298N with
+///   ENA jumpered): `PwmHBridge::inIn(in1, in2)`. Only one input ever carries
+///   the duty; both go to 0 on a direction change.
 /// A DC motor needs an encoder: addJoint(name, PwmHBridge(...), Quadrature(...)).
 struct PwmHBridge {
-  int pwm_pin;
-  int dir_pin;  ///< DIR, or IN1 when in2_pin is set
+  int pwm_pin;  ///< PWM; IN1 for inIn()
+  int dir_pin;  ///< DIR, or IN1 when in2_pin is set; IN2 for inIn()
   int in2_pin = -1;
   int enable_pin = -1;
   bool enable_active_high = true;
   bool invert = false;
+  bool in_in = false;
   float deadband_ = 0.0f;
+  uint32_t frequency_hz_ = 0;  ///< 0: the board's default (1 kHz on an ESP32)
 
   constexpr PwmHBridge(int pwm, int dir) : pwm_pin(pwm), dir_pin(dir) {}
+
+  /// A dual-PWM bridge: IN1 and IN2 are both PWM pins.
+  static constexpr PwmHBridge inIn(int in1, int in2) {
+    PwmHBridge d(in1, in2);
+    d.in_in = true;
+    return d;
+  }
+  /// The PWM frequency (Hz, 100 .. 40000). 20000 is above hearing: no whine.
+  constexpr PwmHBridge frequency(uint32_t hz) const {
+    PwmHBridge d = *this;
+    d.frequency_hz_ = hz;
+    return d;
+  }
 
   /// The bridge's second input (IN2); the DIR pin is then IN1.
   constexpr PwmHBridge in2(int pin) const {
@@ -110,33 +223,60 @@ struct PwmHBridge {
     d.deadband_ = effort;
     return d;
   }
+  /// A second encoder, on the joint after the gearbox (Quadrature, As5047 or
+  /// As5600): the same as .jointEncoder(...) on what addJoint() returns.
+  constexpr PwmHBridge jointEncoder(const EncoderSpec& encoder) const {
+    PwmHBridge d = *this;
+    d.joint_encoder_.set = true;
+    d.joint_encoder_.spec = encoder;
+    return d;
+  }
+  JointEncoderOption joint_encoder_;
 };
 
-/// An A/B incremental encoder. `cpr` is counts per motor turn after x4
-/// decoding (a 1000-line encoder: 4000). The hardware profile's
-/// CONFIGURE_JOINT may replace it.
-struct Quadrature {
-  int a_pin;
-  int b_pin;
-  uint32_t cpr;
-  bool invert = false;
-  bool pullups_ = true;  ///< the ESP32's internal pull-ups (open-collector outputs)
+/// An RC (hobby) servo on one signal pin. It runs its own position loop: the
+/// board sends a 50 Hz pulse, `min_us` .. `max_us` across `range_deg` degrees
+/// of travel, the middle pulse at angle 0 (the servo's middle). Its position
+/// is the angle last commanded (the board can't measure it; add
+/// .jointEncoder(...) for a real one). It starts at angle 0 when enabled,
+/// or at .park(deg). No pulses while disabled: the servo goes limp.
+/// Power it from its own 5-6 V supply, never from the board; join the grounds.
+/// (A sketch that also includes the Arduino Servo library: write
+/// robosim::easy::Servo for this one.)
+struct Servo {
+  int pin;
+  int min_us;
+  int max_us;
+  float range_deg;
+  float park_deg_ = 0.0f;
 
-  constexpr Quadrature(int a, int b, uint32_t counts_per_rev)
-      : a_pin(a), b_pin(b), cpr(counts_per_rev) {}
+  constexpr Servo(int signal_pin, int min_pulse_us = 1000, int max_pulse_us = 2000,
+                  float travel_deg = 90.0f)
+      : pin(signal_pin), min_us(min_pulse_us), max_us(max_pulse_us), range_deg(travel_deg) {}
 
-  /// Count the other way (A and B swapped).
-  constexpr Quadrature reversed() const {
-    Quadrature d = *this;
-    d.invert = !d.invert;
+  /// Where it goes at every ENABLE (degrees from the middle). The hardware
+  /// profile's CONFIGURE_JOINT may replace it ("park", in rad).
+  constexpr Servo park(float deg) const {
+    Servo d = *this;
+    d.park_deg_ = deg;
     return d;
   }
-  /// No internal pull-ups (the encoder drives its outputs high itself).
-  constexpr Quadrature noPullups() const {
-    Quadrature d = *this;
-    d.pullups_ = false;
+  /// A second encoder, on the joint after the gearbox (Quadrature, As5047 or
+  /// As5600): the same as .jointEncoder(...) on what addJoint() returns.
+  constexpr Servo jointEncoder(const EncoderSpec& encoder) const {
+    Servo d = *this;
+    d.joint_encoder_.set = true;
+    d.joint_encoder_.spec = encoder;
     return d;
   }
+  JointEncoderOption joint_encoder_;
+};
+
+/// Which encoder a joint's PID loop follows (.pidFollows()), until the
+/// hardware profile's CONFIGURE_JOINT says otherwise (`pid_source`).
+enum PidFollows : uint8_t {
+  MOTOR_ENCODER = 0,  ///< the encoder given to addJoint() (the default)
+  JOINT_ENCODER = 1,  ///< the one given to .jointEncoder(): through any backlash
 };
 
 /// A CAN bus. One per board is the usual case; ODrive(can, node) puts axes on it.
@@ -197,6 +337,15 @@ struct ODrive {
     d.current_limit_set = true;
     return d;
   }
+  /// A second encoder, on the joint after the gearbox (Quadrature, As5047 or
+  /// As5600): the same as .jointEncoder(...) on what addJoint() returns.
+  constexpr ODrive jointEncoder(const EncoderSpec& encoder) const {
+    ODrive d = *this;
+    d.joint_encoder_.set = true;
+    d.joint_encoder_.spec = encoder;
+    return d;
+  }
+  JointEncoderOption joint_encoder_;
 };
 
 }  // namespace easy

@@ -65,10 +65,14 @@ constexpr uint8_t kTypeNack = 0x85;
 constexpr uint8_t kTypeFeedback = 0x86;
 constexpr uint8_t kTypeTelemetry = 0x87;
 constexpr uint8_t kTypeFault = 0x88;
+constexpr uint8_t kTypeGains = 0x89;         // Phase 7, ADR-0027
+constexpr uint8_t kTypeTestMoveDone = 0x8A;  // Phase 7, ADR-0029
 
-/// The bin1 type id of a host message (0x01 HELLO ... 0x10 SET_ENCODING).
+/// The bin1 type id of a host message (0x01 HELLO ... 0x10 SET_ENCODING,
+/// 0x11 GET_GAINS, 0x12 TEST_MOVE).
 constexpr uint8_t bin1TypeId(HostType type) { return static_cast<uint8_t>(type) + 1; }
-/// The host message with that type id; false for any other id.
+/// The host message with that type id; false for any other id (and for a
+/// type this build leaves out, as hostTypeName() says).
 bool hostTypeFromId(uint8_t id, HostType* out);
 /// Whether a host message has a fixed layout (else it carries a JSON object).
 bool isFastHostType(HostType type);

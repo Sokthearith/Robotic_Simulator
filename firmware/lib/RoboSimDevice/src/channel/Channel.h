@@ -18,6 +18,21 @@
 //     → disable, latch FOLLOWING_ERROR;
 // - an unhealthy encoder (checked enabled or not) → disable, latch ENCODER.
 //
+// Phase 7 (each behind its config.h switch):
+// - a second encoder on the joint (ROBOSIM_DUAL_ENCODER, ADR-0025):
+//   setJointEncoder(), CONFIGURE_JOINT's encoder2 {ratio, invert} and
+//   pid_source. `pos` is the encoder the PID follows (and the following-error
+//   check), `pos2` the other one; without a joint encoder in use pos2 = pos.
+//   SET_ZERO sets both to the new position;
+// - a motor that isn't there (NullMotor: ENABLE and motion → NoMotor) or that
+//   takes a position (an RC servo, MotorCapabilities::position_output, with a
+//   PassThroughController): never commanded 0 to stop, and ENABLE powers it
+//   before reading where it is (it jumps to its park angle);
+// - TEST_MOVE (ROBOSIM_TEST_MOVE, ADR-0029): open loop at duty × the motor's
+//   output (a velocity motor: × limits.vel), until an encoder moved |travel|,
+//   the timeout, or any stop, then disabled. Bounded here, whatever the host:
+//   |travel| <= test_move_max, duty <= 0.3, at most 2 s.
+//
 // It implements IChannel, the interface RoboSimDevice drives channels
 // through; the methods below keep their own names, so code that holds a
 // Channel works as before.
@@ -26,6 +41,7 @@
 #include <stdint.h>
 
 #include "../compat.h"
+#include "../config.h"
 
 #include "IChannel.h"
 #include "IController.h"
@@ -60,6 +76,28 @@ class Channel : public IChannel {
   Result configure(const Limits& limits, StopMode stop_mode);
   /// IChannel's form: `pid` nullptr keeps the current gains.
   Result configure(const Limits& limits, const PidGains* pid, StopMode stop_mode) override;
+#if ROBOSIM_DUAL_ENCODER
+  /// Phase 7 (ADR-0025): a second encoder, on the joint (nullptr: none).
+  /// Before begin(). Its position() is in joint units; the channel reports it
+  /// as `pos2` in channel units (× CONFIGURE_JOINT's encoder2 `ratio`, sign
+  /// flipped by its `invert`). The ChannelInfo should list its type in `encoder2`.
+  void setJointEncoder(IEncoder* encoder);
+  IEncoder* jointEncoder() const { return encoder2_; }
+  /// Which encoder the PID follows until CONFIGURE_JOINT says (`pid_source`).
+  /// Joint needs a joint encoder. Refused (false) while enabled.
+  bool setPidSource(PidSource source);
+  PidSource pidSource() const { return pid_source_; }
+  /// The joint encoder is in use: set, and not left out by the last
+  /// CONFIGURE_JOINT (no `encoder2`).
+  bool jointEncoderInUse() const { return use2_; }
+#endif
+#if ROBOSIM_DUAL_ENCODER || ROBOSIM_TEST_MOVE
+  /// CONFIGURE_JOINT's encoder2, pid_source and test_move_max (IChannel).
+  /// Config while enabled, for an encoder2 without a joint encoder, a ratio
+  /// that isn't finite or is 0, or pid_source joint without encoder2;
+  /// NotSupported for pid_source joint on an RC servo.
+  Result configureExtras(const JointExtras& extras) override;
+#endif
   /// The following-error threshold (> 0). Not in protocol v0: a board setting.
   void setFollowingErrorLimit(float limit) { following_limit_ = limit; }
   float followingErrorLimit() const { return following_limit_; }
@@ -110,10 +148,27 @@ class Channel : public IChannel {
   /// clamped to the new i_max; the trajectory, the target and any latched
   /// fault are untouched. CONFIGURE_JOINT's `pid` replaces them all again.
   Result setGains(const GainSetting* gains, uint8_t count) override;
+#if ROBOSIM_GET_GAINS
+  /// GET_GAINS: kp, ki, kd, i_max (infinite when unbounded) as they are now.
+  bool gain(const char* name, float* value) const override;
+#endif
+
+#if ROBOSIM_TEST_MOVE
+  // --- TEST_MOVE (ADR-0029) ----------------------------------------------------
+  Result testMove(double travel, float duty, uint32_t timeout_ms) override;
+  bool takeTestMoveDone(TestMoveResult& result) override;
+  bool testMoveRunning() const { return tm_running_; }
+  float testMoveMax() const { return test_move_max_; }
+#endif
+
+  /// ENABLE's channel checks: NoMotor without a motor, Config during a TEST_MOVE.
+  Result checkEnable() override;
 
   // --- state -----------------------------------------------------------------
   bool enabled() const { return enabled_; }
-  bool canMove() const { return enabled_ && fault_ == Fault::None && !needs_enable_; }
+  bool canMove() const {
+    return enabled_ && fault_ == Fault::None && !needs_enable_ && !testMoveActive();
+  }
   bool needsEnable() const { return needs_enable_; }
   bool homed() const { return homed_; }
   Fault fault() const { return fault_; }
@@ -121,11 +176,22 @@ class Channel : public IChannel {
   StopMode stopMode() const { return stop_mode_; }
   const PidGains& gains() const { return gains_; }
   TrajectoryMode mode() const { return traj_.mode(); }
-  ChannelState state() const override { return {enabled_, homed_, fault_}; }
+  ChannelState state() const override {
+    return {enabled_, homed_, fault_, motor_.capabilities().present()};
+  }
 
   // --- telemetry (as of the last update) ------------------------------------
-  /// Measured position (rad or m), after SET_ZERO.
+  /// Measured position (rad or m), after SET_ZERO: the encoder the PID follows.
   float position() const { return pos_; }
+  /// `pos2`: the other encoder (the joint encoder, or the motor's when the PID
+  /// follows the joint); pos itself without a joint encoder in use.
+  float position2() const {
+#if ROBOSIM_DUAL_ENCODER
+    return pos2_;
+#else
+    return pos_;
+#endif
+  }
   /// Measured velocity.
   float velocity() const { return vel_; }
   /// err: trajectory setpoint − measured position (FakeDevice's `err`).
@@ -145,6 +211,19 @@ class Channel : public IChannel {
 
  private:
   void measure();
+  /// The position the following-error check compares with the setpoint.
+  float followedPosition(const MotorCapabilities& caps) const;
+  bool testMoveActive() const {
+#if ROBOSIM_TEST_MOVE
+    return tm_running_;
+#else
+    return false;
+#endif
+  }
+#if ROBOSIM_TEST_MOVE
+  void stepTestMove(float dt);
+  void finishTestMove(TestMoveEnd end);
+#endif
   void latch(Fault code);
   void doFaultAction(Fault code);
   void setLimits(const Limits& limits);
@@ -173,6 +252,26 @@ class Channel : public IChannel {
   bool enabled_ = false;
   bool needs_enable_ = false;
   bool homed_ = false;
+#if ROBOSIM_DUAL_ENCODER
+  IEncoder* encoder2_ = nullptr;
+  PidSource pid_source_ = PidSource::Motor;
+  bool use2_ = false;     ///< the joint encoder is in use
+  float scale2_ = 1.0f;   ///< pos2 = joint encoder × scale2_ + offset2_ (ratio, sign: invert)
+  float offset2_ = 0.0f;  ///< SET_ZERO, for the joint encoder
+  float pos2_ = 0.0f;     ///< the other encoder (see position2())
+#endif
+#if ROBOSIM_TEST_MOVE
+  float test_move_max_ = 0.0f;  ///< CONFIGURE_JOINT test_move_max; 0: TEST_MOVE refused
+  bool tm_running_ = false;
+  bool tm_done_ = false;        ///< tm_result_ not taken yet
+  float tm_u_ = 0.0f;           ///< the open-loop output
+  float tm_travel_ = 0.0f;      ///< |travel|
+  float tm_timeout_s_ = 0.0f;
+  float tm_elapsed_s_ = 0.0f;
+  float tm_start_ = 0.0f;       ///< pos at the start
+  float tm_start2_ = 0.0f;      ///< pos2 at the start
+  TestMoveResult tm_result_{};
+#endif
 };
 
 namespace detail {

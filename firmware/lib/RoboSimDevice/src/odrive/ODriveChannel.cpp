@@ -19,10 +19,11 @@ const char* const kMotors[] = {"odrive_can"};
 const char* const kEncoders[] = {"odrive"};
 const char* const kControl[] = {"position", "velocity"};
 const protocol::TelemetryField kTelemetry[] = {
-    protocol::TelemetryField::Pos,
-    protocol::TelemetryField::Vel,
-    protocol::TelemetryField::Err,
+    protocol::TelemetryField::Pos, protocol::TelemetryField::Vel, protocol::TelemetryField::Err,
     protocol::TelemetryField::Cur,
+#if ROBOSIM_DUAL_ENCODER
+    protocol::TelemetryField::Pos2,  // listed with a joint encoder (setJointEncoder)
+#endif
 };
 
 /// The ODrive's own loop rate, reported as the channel's max_rate_hz.
@@ -210,6 +211,9 @@ ChannelInfo ODriveChannel::channelInfo() {
   info.control = {kControl, 2};
   info.telemetry = kTelemetry;
   info.telemetry_count = 4;
+#if ROBOSIM_DUAL_ENCODER
+  if (encoder2_ != nullptr) info.telemetry_count = 5;
+#endif
   info.max_rate_hz = kODriveLoopHz;
   info.settings = &node_check_;
   info.gains = {kGainNames, kGainCount};
@@ -226,7 +230,10 @@ bool ODriveChannel::begin() {
   enabled_ = false;
   phase_ = Phase::Off;
   enable_step_ = kEnableSteps;
-  const bool ok = bus_ != nullptr && index_ >= 0 && bus_->begin();
+  bool ok = bus_ != nullptr && index_ >= 0 && bus_->begin();
+#if ROBOSIM_DUAL_ENCODER
+  if (encoder2_ != nullptr) ok = encoder2_->begin() && ok;
+#endif
   sendIdle();  // whatever an earlier run left the axis in (SAFETY.md rule 1)
   measure();
   traj_.reset(pos_);
@@ -242,6 +249,49 @@ Result ODriveChannel::configure(const Limits& limits, const PidGains* /*pid*/,
   stop_mode_ = stop_mode;
   return Result::Ok;
 }
+
+#if ROBOSIM_GET_GAINS
+bool ODriveChannel::gain(const char* name, float* value) const {
+  for (uint8_t k = 0; k < kGainCount; ++k) {
+    if (name != nullptr && strcmp(name, kGainNames[k]) == 0) {
+      if (!known_[k]) return false;  // a placeholder, not the drive's value
+      *value = gains_[k];
+      return true;
+    }
+  }
+  return false;
+}
+#endif
+
+#if ROBOSIM_DUAL_ENCODER || ROBOSIM_TEST_MOVE
+Result ODriveChannel::configureExtras(const JointExtras& extras) {
+  if (enabled_) return Result::Config;
+  if (extras.pid_source == PidSource::Joint) return Result::NotSupported;
+#if ROBOSIM_DUAL_ENCODER
+  if (extras.encoder2 && encoder2_ == nullptr) return Result::Config;
+  if (extras.encoder2 && (!isfinite(extras.ratio2) || extras.ratio2 == 0.0f)) {
+    return Result::Config;
+  }
+  const float scale = extras.encoder2 ? extras.ratio2 : 1.0f;
+  if (extras.encoder2 != use2_ || scale != scale2_) offset2_ = 0.0f;
+  use2_ = extras.encoder2;
+  scale2_ = scale;
+  measure();
+#else
+  if (extras.encoder2) return Result::NotSupported;
+#endif
+  return Result::Ok;  // test_move_max: TEST_MOVE stays NotSupported here
+}
+#endif
+
+#if ROBOSIM_DUAL_ENCODER
+void ODriveChannel::setJointEncoder(IEncoder* encoder) {
+  encoder2_ = encoder;
+  use2_ = encoder != nullptr;
+  scale2_ = 1.0f;
+  offset2_ = 0.0f;
+}
+#endif
 
 void ODriveChannel::setLimits(const Limits& limits) {
   limits_ = limits;
@@ -473,6 +523,12 @@ Result ODriveChannel::setZero(float pos) {
   const float shift = pos - pos_;
   offset_ += shift;
   pos_ += shift;
+#if ROBOSIM_DUAL_ENCODER
+  if (use2_) {  // the joint encoder reads `pos` too
+    offset2_ += pos - pos2_;
+    pos2_ = pos;
+  }
+#endif
   traj_.shift(shift);  // the ODrive's own position (hold_turns_) doesn't change
   homed_ = true;
   return Result::Ok;
@@ -548,8 +604,14 @@ void ODriveChannel::update(float dt) {
   grow(since_estimate_us_, step_us);
   grow(since_enable_us_, step_us);
 
+#if ROBOSIM_DUAL_ENCODER
+  if (encoder2_ != nullptr) encoder2_->update(dt);
+#endif
   measure();
   checkDrive();
+#if ROBOSIM_DUAL_ENCODER
+  if (use2_ && !encoder2_->healthy()) raiseFault(Fault::Encoder);
+#endif
 
   if (enabled_) {
     traj_.step(dt, loop_.vel, loop_.acc);
@@ -581,6 +643,9 @@ void ODriveChannel::update(float dt) {
 }
 
 void ODriveChannel::measure() {
+#if ROBOSIM_DUAL_ENCODER
+  if (use2_) pos2_ = encoder2_->position() * scale2_ + offset2_;
+#endif
   if (!est_seen_) {
     pos_ = offset_;
     vel_ = 0.0f;
@@ -810,6 +875,12 @@ float ODriveChannel::telemetry(Signal signal) const {
       return error();
     case Signal::Output:
       break;  // the ODrive doesn't report its output as a fraction: not listed
+    case Signal::Position2:
+#if ROBOSIM_DUAL_ENCODER
+      return position2();
+#else
+      return position();
+#endif
   }
   return 0.0f;
 }
