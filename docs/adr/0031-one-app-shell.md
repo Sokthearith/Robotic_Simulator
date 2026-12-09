@@ -1,6 +1,6 @@
 # ADR-0031: One app with four places (the Studio UI)
 
-- **Status:** Proposed
+- **Status:** Accepted (owner, 2026-12-09)
 - **Date:** 2026-12-09
 - **Deciders:** project owner
 

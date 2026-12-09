@@ -1,6 +1,6 @@
 # 🎨 Phase 8: The new UI (Studio)
 
-> **Status: 📋 planned.** The owner picked a **new design** in the
+> **Status: 🟡 in progress (S1 started 2026-12-09).** The owner picked a **new design** in the
 > **Studio** direction on 2026-12-09. Short on purpose: simplest version,
 > two builders at a time, each runs only its own tests, the full suite once
 > at the end (owner's rules).
@@ -18,7 +18,7 @@
 - **Safe:** STOP and the Simulate/Hardware switch are always in the top bar;
   *Enable motors* next to them in hardware mode (SAFETY.md unchanged).
 
-## Layout ([ADR-0031](adr/0031-one-app-shell.md), Proposed)
+## Layout ([ADR-0031](adr/0031-one-app-shell.md), Accepted)
 
 One app, four places in a left rail; the right panel changes with the place.
 
