@@ -166,11 +166,15 @@ describe('the options', () => {
     expect(jointPinRoles(CATALOG, s.joints[0]!).map((r) => r.role)).toEqual(['step', 'dir', 'en', 'enc_a', 'enc_b']);
   });
 
-  it('move a joint off a channel the device does not have', () => {
+  it('move a joint off a channel the device does not have, and unwire it when no channel is free', () => {
     const devices = live({ capabilities: fakeCaps(1) });
     let s = initialState(CATALOG, 'two_link_arm', TWO_LINK);
     s = linkDevice(CATALOG, s, 'b1', 'dev1', devices);
-    expect(s.joints.map((j) => j.channel)).toEqual([0, 0]); // the check says the channel is taken twice
+    // Never two joints on one channel: that profile wouldn't load (no check, no wiring).
+    expect(s.joints.map((j) => [j.board, j.channel])).toEqual([
+      ['b1', 0],
+      [null, 1],
+    ]);
   });
 
   it('follow devices as they come and go, unless the user picked the catalog', () => {

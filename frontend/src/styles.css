@@ -402,11 +402,22 @@
   }
 }
 
-/* Hardware mode adds Enable motors and STOP to the top bar: below 1536 px it
-   drops the subtitle, the theme button's text and the latency and IK error
-   readouts (the status bar shows the link instead). */
+/* Hardware mode adds Enable motors and STOP to the top bar (STOP also shows
+   in Simulate mode while a device is connected): below 1536 px it drops the
+   subtitle, the theme button's text and the latency and IK error readouts
+   (the status bar shows the link instead). */
 @media (max-width: 1535px) {
-  [data-mode='hardware'] .hw-compact {
+  [data-mode='hardware'] .hw-compact,
+  html:has(#btn-stop:not([hidden])) .hw-compact {
+    display: none;
+  }
+}
+
+/* Below 1440 px the top bar doesn't fit in either mode: drop the subtitle,
+   the theme button's text and the latency readout (the robot picker is
+   width-capped too; its tooltip has the full name). */
+@media (max-width: 1439px) {
+  .narrow-compact {
     display: none;
   }
 }

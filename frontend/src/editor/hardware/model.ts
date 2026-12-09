@@ -673,8 +673,18 @@ export function linkDevice(
     live,
   );
   for (const joint of next.joints.filter((j) => j.board === key)) {
-    const channel = channels.includes(joint.channel) ? joint.channel : freeChannel(next, key, live, joint.joint);
-    next = setJointChannel(catalog, next, joint.joint, channel, live);
+    if (channels.includes(joint.channel)) {
+      next = setJointChannel(catalog, next, joint.joint, joint.channel, live);
+      continue;
+    }
+    const used = new Set(next.joints.filter((j) => j.board === key && j.joint !== joint.joint).map((j) => j.channel));
+    const free = channels.find((c) => !used.has(c));
+    // A device with fewer channels than joints: the rest stay unwired (as in initialState),
+    // never two joints on one channel (the profile wouldn't load).
+    next =
+      free === undefined
+        ? updateJoint(next, joint.joint, { board: null })
+        : setJointChannel(catalog, next, joint.joint, free, live);
   }
   return next;
 }

@@ -56,6 +56,13 @@ export class Ui {
         return opt;
       }),
     );
+    this.showRobotTitle();
+  }
+
+  /** The picker is width-capped (a long robot title would push the top bar off screen): the full title is its tooltip. */
+  showRobotTitle(): void {
+    const opt = this.robotSelect.selectedOptions[0];
+    this.robotSelect.title = opt ? opt.text : '';
   }
 
   setTheme(dark: boolean): void {

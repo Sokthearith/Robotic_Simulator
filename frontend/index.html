@@ -20,8 +20,9 @@
               <span aria-hidden="true">●</span> <span id="mode-badge">Simulation</span>
             </span>
           </h1>
-          <!-- hw-compact: hidden in hardware mode below 1536 px, where Enable motors and STOP need the room. -->
-          <p class="hw-compact text-xs text-muted">World frame: Z up, X right, Y away from you (metres)</p>
+          <!-- hw-compact: hidden in hardware mode below 1536 px, where Enable motors and STOP need the room;
+               narrow-compact: hidden in every mode below 1440 px. -->
+          <p class="hw-compact narrow-compact text-xs text-muted">World frame: Z up, X right, Y away from you (metres)</p>
           <!-- Phase 6 builds the page (ADR-0016); the link is here from P5-T1 so Phase 6 never edits this file. -->
           <a id="link-editor" href="/editor.html" class="hw-compact inline-flex items-center gap-1 text-xs font-semibold text-primary underline-offset-2 hover:underline">
             <i data-lucide="pencil-ruler" class="h-3.5 w-3.5" aria-hidden="true"></i> Robot editor
@@ -70,7 +71,7 @@
           class="panel flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 transition-transform hover:scale-105 active:scale-95">
           <span id="theme-icon-sun" class="text-warn"><i data-lucide="sun" class="icon"></i></span>
           <span id="theme-icon-moon" class="hidden text-primary"><i data-lucide="moon" class="icon"></i></span>
-          <span id="theme-text" class="hw-compact text-xs font-bold">Light mode</span>
+          <span id="theme-text" class="hw-compact narrow-compact text-xs font-bold">Light mode</span>
         </button>
 
         <div class="panel flex items-center gap-4 rounded-xl px-4 py-2">
@@ -79,10 +80,10 @@
             <span class="text-xs font-semibold">Robot</span>
           </label>
           <select id="select-robot-type"
-            class="cursor-pointer rounded-lg border border-primary/40 bg-surface-2 px-3 py-1.5 text-xs font-bold text-primary focus:outline-none"></select>
+            class="max-w-44 cursor-pointer truncate rounded-lg border border-primary/40 bg-surface-2 px-3 py-1.5 text-xs font-bold text-primary focus:outline-none"></select>
           <!-- Fixed-width readouts: they change every frame while the robot moves, and the top bar is
                right-aligned, so a growing number would shove every panel to its left. -->
-          <div class="hw-compact border-l border-line pl-4 text-xs text-muted">
+          <div class="hw-compact narrow-compact border-l border-line pl-4 text-xs text-muted">
             Latency <span id="hud-latency" class="num inline-block min-w-[8ch] text-right font-bold text-primary">-- ms</span>
           </div>
           <div class="hw-compact border-l border-line pl-4 text-xs text-muted">

@@ -80,10 +80,13 @@ status:   ● Hardware · Motors on · speed 25 % · link 4 ms · telemetry 100 
           (+ "Position data is late" when the telemetry is stale)
 ```
 
-Until the top bar is reorganised (§2), hardware mode below 1536px wide makes
+Until the top bar is reorganised (§2), hardware mode below 1536px wide (and
+Simulate mode while a device is connected, since STOP shows then too) makes
 room for *Enable motors* and STOP by hiding the title's subtitle, the theme
 button's text (it keeps its `aria-label` and tooltip) and the latency and IK
-error readouts (`.hw-compact` in `styles.css`).
+error readouts (`.hw-compact` in `styles.css`). Below 1440px the subtitle, the
+theme text and the latency readout hide in every mode (`.narrow-compact`), and
+the robot picker is capped in width with the full name as its tooltip.
 
 ---
 

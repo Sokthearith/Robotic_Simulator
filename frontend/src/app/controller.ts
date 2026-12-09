@@ -147,6 +147,7 @@ export class App {
   async setRobot(name: string): Promise<void> {
     this.robot = name;
     this.ui.robotSelect.value = name;
+    this.ui.showRobotTitle();
     let model = this.models.get(name);
     if (!model) {
       model = await fetchRobotModel(name);
