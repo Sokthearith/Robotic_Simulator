@@ -127,7 +127,7 @@ areas, the simplest version of each; cosmetic extras skipped.
 | G. Motor lab + calibration wizard; SAFETY.md rules 11 and 12 ([ADR-0027](adr/0027-settings-saved-to-the-profile.md), [0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | ✅ (🟡 not on hardware; HT-32…HT-38) |
 | Power-on pose zeroing (v7.4) | Not adopted ([ADR-0028](adr/0028-no-power-on-pose-zeroing.md), SAFETY.md rule 8) |
 
-## Phase 8: The new UI (Studio) · ✅ done ([plan](PLAN-phase-8.md))
+## Phase 8: The new UI (Studio) · ✅ done (2026-12-09)
 
 The owner picked a new design in the **Studio** direction (2026-12-09): one
 app with four places (Build, Simulate, Hardware, Lab), dark by default with
@@ -155,6 +155,8 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 | 3 | Project license: MIT or Apache-2.0 (software), and CERN-OHL for the PCB? | Before the first public release | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
 
-Every settled decision has its own record in [adr/](adr/) (0001–0030). The
+Every settled decision has its own record in [adr/](adr/) (0001–0031). The
 detailed plans of the closed Phases 1.5–6 were removed on 2026-12-08 once
 their status was recorded above; git history keeps them (commit `cadd8f5`).
+The Phase 8 plan and its hand-off checklist were removed on 2026-12-09 the same
+way; the design itself is in [UI_DESIGN.md](UI_DESIGN.md).

@@ -4,7 +4,8 @@
 .tg-dock {
   --tg-height: 340px;
   position: absolute;
-  /* Between the left panel (1rem + 24rem) and the HUD (20rem + 1rem), above the status bar. */
+  /* Fallback position; the Studio shell places the dock (styles.css `.stage .tg-dock`,
+     shell/places/lab.css). */
   left: 26rem;
   right: 22rem;
   bottom: 3rem;

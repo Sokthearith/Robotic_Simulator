@@ -11,7 +11,7 @@ Pick the path that fits you.
 ## 🧑‍💻 I want to contribute
 1. [Project Specification](PROJECT_SPEC.md): goals and requirements
 2. [Architecture](ARCHITECTURE.md): how the pieces fit
-3. [Roadmap](ROADMAP.md) → [Phase 7 plan](PLAN-phase-7.md) (🟡 closed in simulation with all areas A–G; bench tests HT-30…HT-39 are open). Phases 1.5–6 are closed; their status is in the roadmap
+3. [Roadmap](ROADMAP.md) → [Phase 7 plan](PLAN-phase-7.md) (🟡 closed in simulation with all areas A–G; bench tests HT-30…HT-39 are open). Phases 1.5–6 and Phase 8 (the Studio UI) are closed; their status is in the roadmap
 4. [Development Guide](DEVELOPMENT.md): setup, tests, conventions
 5. [Decision Records](adr/): why things are the way they are
 
@@ -43,7 +43,6 @@ Pick the path that fits you.
 | [PROJECT_SPEC](PROJECT_SPEC.md) | Stable | Goals, scope, requirements |
 | [ARCHITECTURE](ARCHITECTURE.md) | Design | Layers, modules, data flow, extension points |
 | [ROADMAP](ROADMAP.md) | Living | Phases, feature status, open decisions |
-| [PLAN-phase-8](PLAN-phase-8.md) | ✅ Done | The new UI in the Studio direction: one app, four places (Build, Simulate, Hardware, Lab) |
 | [PLAN-phase-7](PLAN-phase-7.md) | 🟡 Closed in simulation; lab + calibration follow-up | Parity with the owner's v7.4 prototype: motion and programs (simulator), robot builder, Simulation 2.0, hardware setup v2 with a wiring diagram, dual encoders, RC servos, motor lab, calibration wizard |
 | [ROBOT_DESCRIPTION](ROBOT_DESCRIPTION.md) | 0.1, ✅ loader (Phase 1.5 Step 2); D-H, meshes, URDF (Phase 6) | Robot file format |
 | [ROBOT_EDITOR](ROBOT_EDITOR.md) | ✅ (Phase 6) | Build a robot in the browser: D-H table, 3D preview, kinematic diagram, URDF |

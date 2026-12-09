@@ -159,7 +159,7 @@ Still no board needed: the simulated device has motors you can drive.
    the IK target only checks whether a point is reachable.
 2. Press **Enable motors** (green, next to STOP). The status bar says
    *Motors on · speed 25 %*. First moves are slow (25 %) for safety; the
-   **Speed limit** slider in the left panel raises or lowers it (5–100 %).
+   **Speed limit** slider in the right-hand panel raises or lowers it (5–100 %).
 3. Move the **IK target** sliders, or switch to **Move joints (FK)** and drag
    a joint slider. Two robots appear: the **solid** one is where the motors
    really are (measured), the **see-through** one is where they are going
@@ -214,8 +214,8 @@ shaking past its target. You can try it with a simulated motor.
    ```
 
    It prints an address like `127.0.0.1:41234`.
-2. Press **Advanced** in the top bar (the chart icon). Open **Tuning** on the
-   right and press **Connect a device**. In the wizard open **Network
+2. Press **Advanced** in the top bar (the chart icon), then open **Lab** in the
+   left rail: the **Tuning** panel is on the right. Press **Connect a device**. In the wizard open **Network
    (Wi-Fi)**, type the address and port it printed, connect and map the joints.
 3. Click **Hardware**, then **Enable motors**.
 4. **Set the starting gains.** The panel shows the gains your board lists

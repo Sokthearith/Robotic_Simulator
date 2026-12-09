@@ -2,8 +2,8 @@
 
 Read [`docs/README.md`](docs/README.md) first. The project goals are in
 [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and the status of every phase is in
-[`docs/ROADMAP.md`](docs/ROADMAP.md) (Phases 1.5–6 are closed; the owner decides
-what comes next).
+[`docs/ROADMAP.md`](docs/ROADMAP.md) (Phases 1.5–6 and 8 are closed; Phase 7 is done
+in simulation with its bench tests open; the owner decides what comes next).
 
 ## Ground rules
 

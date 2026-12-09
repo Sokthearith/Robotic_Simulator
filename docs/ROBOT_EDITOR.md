@@ -16,9 +16,10 @@ one from parts in the **Builder**, or type each joint's Denavit–Hartenberg
 (D-H) row in the **Robot** tab, watch the robot change in 3D, and save it. Your robot then appears in
 the simulator's robot list, where you can move it by dragging the IK target.
 
-Open it from the simulator's header (**Robot editor**), or go to
-<http://localhost:8000/editor.html> (with `npm run dev`:
-<http://localhost:5173/editor.html>).
+Open **Build** in the app's left rail, or go to
+<http://localhost:8000/#/build> (with `npm run dev`:
+<http://localhost:5173/#/build>). Old `/editor.html` links still work: they
+redirect there.
 
 ---
 
@@ -178,7 +179,7 @@ that row, add a joint after it or remove the last one.
 
 | Part | Where | Notes |
 |---|---|---|
-| Page shell, tabs, shared state | `frontend/editor.html`, `src/editor/main.ts`, `src/editor/selection.ts` | P6-T1 |
+| Mount in the Build place, tabs, shared state | `src/editor/mount.ts`, `src/editor/selection.ts` (`frontend/editor.html` only redirects to `/#/build`) | P6-T1, Phase 8 |
 | Builder | `src/editor/builder/` | P7-T13: `model.ts` (pure edits on the draft, `History`), `views.ts` (build list, panels), `stats.ts`, `sync.ts` (newest request wins), `shell.ts` (the view; opens and saves through the table's `TableApi`) |
 | Joint table, files, guard | `src/editor/table/` | `draft.ts` (pure edits on the draft), `units.ts`, `session.ts` (unsaved changes), `files.ts`, `dialogs.ts`, `index.ts` (the view) |
 | 3D preview | `src/editor/preview/` | `sync.ts` (one preview request at a time, newest wins), `skeleton.ts` (what to draw, pure), `draw.ts` (three.js), `index.ts`; reuses `viewer/scene.ts` |

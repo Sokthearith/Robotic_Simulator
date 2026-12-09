@@ -504,7 +504,7 @@ mesh shape gets), so they draw once the imported robot is saved (§13).
 
 ## 13. Robots made in the robot editor (✅ Phase 6)
 
-The robot editor (`/editor.html`, ✅ P6-T6 and P6-T7, walk-through in
+The robot editor (the **Build** place, `/#/build`, ✅ P6-T6 and P6-T7, walk-through in
 [ROBOT_EDITOR.md](ROBOT_EDITOR.md),
 [ADR-0016](adr/0016-robot-editor-ui.md)) saves robot files in the **user data
 folder** ([ADR-0019](adr/0019-editor-files-and-hardware-setup.md)), not in the

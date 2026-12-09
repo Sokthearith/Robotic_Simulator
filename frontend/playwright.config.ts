@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 // Starts the Python backend and the Vite dev server, then runs the browser
@@ -10,6 +12,9 @@ const backendCmd = process.env.ROBOTIC_SIMULATOR_CMD ?? 'robotic-simulator';
 // dev server reads the same variables (vite.config.ts).
 const backendPort = process.env.BACKEND_PORT ?? '8000';
 const uiPort = process.env.UI_PORT ?? '5173';
+// Profiles, robots and drafts the tests save go to a throwaway folder, not the
+// user's ~/.robotic_simulator (a backend you already run keeps its own folder).
+const dataHome = join(tmpdir(), `robotic-simulator-e2e-${backendPort}`);
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -41,11 +46,13 @@ export default defineConfig({
     {
       command: `${backendCmd} --no-browser --port ${backendPort}`,
       url: `http://127.0.0.1:${backendPort}/api/robots`,
+      env: { ROBOTIC_SIMULATOR_HOME: dataHome },
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
     {
-      command: 'npm run dev -- --strictPort --bypass-lock', // two runs at once on different ports (Vite's lock would refuse the second)
+      // --bypass-lock: two runs at once on different ports (Vite's lock would refuse the second).
+      command: 'npm run dev -- --strictPort --bypass-lock',
       url: `http://localhost:${uiPort}`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

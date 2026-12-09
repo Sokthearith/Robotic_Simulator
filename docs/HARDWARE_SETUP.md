@@ -39,9 +39,9 @@ flowchart LR
 
 ## Use the setup page
 
-1. Start the app and open **`/editor.html`** (the *Robot editor* link in the
-   main app). Pick or open your robot.
-2. Open the **Hardware** tab. Fill in the board card: board, link and, for
+1. Start the app and pick your robot. Open the **Hardware** place in the
+   left rail and press **Open the hardware setup** (or go to `/#/hardware/setup`).
+2. The setup opens on the view. Fill in the board card: board, link and, for
    CAN, the back end, bit rate, crystal and pins (**Add another board** if
    your robot has more than one).
 3. Fill in a card per joint: board and channel, then **architecture**

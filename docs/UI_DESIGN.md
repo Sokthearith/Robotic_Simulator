@@ -4,26 +4,11 @@
 > without reading anything. Advanced tools appear only when someone asks for
 > them.
 >
-> Status: 🟡 **Phase 8 in progress.** S1 (2026-12-09) built the **Studio**
-> shell: one app with four places, the design tokens for both themes, the top
-> bar, rail, context panel, status bar, hash routes, *Next step* hints, ⓘ
-> tooltips and the help popover (`frontend/index.html`, `src/styles.css`,
-> `src/shell/`; checked in `tests/e2e/shell.spec.ts`). The feature panels were
-> moved into their places with their old look; S2 (Build, Simulate) and S3
-> (Hardware, Lab) restyle them ([PLAN-phase-8.md](PLAN-phase-8.md),
-> [PHASE8-CHECKLIST.md](PHASE8-CHECKLIST.md)). Decision:
-> [ADR-0031](adr/0031-one-app-shell.md). S2 (2026-12-09) restyled Build (a
-> sticky sub-nav, flat cards, in-app *Open it in the simulator*) and Simulate
-> (collapsible sections), and the theme choice is remembered
-> (`src/shell/places/build.css`, `simulate.css`, `src/ui/sim/sections.ts`,
-> `src/ui/theme.ts`; checked in `app.spec.ts`, `editor*.spec.ts`). S3
-> (2026-12-09) restyled Hardware (device cards, the steps before *Enable
-> motors*, the hardware setup at `#/hardware/setup`) and Lab (the tuning panel
-> in the panel's flow, the dock across the bottom of the view), and shows why
-> the motors can't be enabled on every place that can enable them
-> (`src/shell/hardwarePlace.ts`, `src/ui/readiness.ts`,
-> `src/shell/places/hardware.css`, `lab.css`; checked in
-> `hardware-place.spec.ts`).
+> Status: ✅ **Phase 8 done (2026-12-09).** One app with four places
+> ([ADR-0031](adr/0031-one-app-shell.md)): the shell, tokens, hints and routes
+> are in `frontend/index.html`, `src/styles.css` and `src/shell/`; each place
+> has its own styles in `src/shell/places/`. Checked in `shell.spec.ts`,
+> `app.spec.ts`, `editor*.spec.ts` and `hardware-place.spec.ts`.
 
 ---
 

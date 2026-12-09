@@ -8,12 +8,12 @@ An open-source, beginner-friendly robotics platform: 3D visualization,
 kinematics, simulation and hardware control in one local app.
 
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
-![Phase](https://img.shields.io/badge/phase-7%20v7.4%20parity-4F46E5)
+![Phase](https://img.shields.io/badge/phase-8%20Studio%20UI%20done-4F46E5)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/frontend-Vite%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Three.js](https://img.shields.io/badge/3D-Three.js-000000?logo=threedotjs)
 
-![The v4 prototype: a 6-DOF arm and a SCARA robot](docs/assets/v4-folded-poses.png)
+![The Studio UI: a 6-DOF arm in the Simulate place](docs/assets/studio-simulate.png)
 
 [Getting Started](docs/GETTING_STARTED.md) ·
 [Docs](docs/README.md) ·
@@ -66,7 +66,7 @@ flowchart LR
 | Device conformance tool (`robotic-simulator conformance`) | ✅ test your own board ([how](docs/CONFORMANCE.md)) |
 | ESP32 → CAN → MKS ODrive Mini, and a simple Arduino API | 🟡 tested against a simulated ODrive; bench tests pending ([wiring](docs/boards/esp32-can-odrive.md), [Arduino API](docs/ARDUINO_API.md)) |
 | Telemetry graphs, PID tuning, step response, CSV, system identification | ✅ in Advanced mode, on the simulated device; 🟡 real boards pending |
-| Robot editor (`/editor.html`): D-H table, 3D preview, kinematic diagram | ✅ build or change a robot in the browser ([how](docs/ROBOT_EDITOR.md)) |
+| Robot editor (the **Build** place, `/#/build`): builder, D-H table, 3D preview, kinematic diagram | ✅ build or change a robot in the browser ([how](docs/ROBOT_EDITOR.md)) |
 | URDF import and export, GLB meshes | ✅ in the editor and the robot file |
 | Hardware setup per joint: board, CAN, pins, encoder, gear ratio; sketch generator | ✅ in the editor's Hardware tab ([how](docs/HARDWARE_SETUP.md)); 🟡 a generated sketch on a real board (HT-20) pending |
 | More robots: D-H 6-DOF, Cartesian gantry, `dclab_arm` (like the owner's bench) | ✅ in `robots/` |
