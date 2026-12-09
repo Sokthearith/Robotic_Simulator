@@ -12,7 +12,7 @@ flowchart LR
     P3 --> P4["4 · Universal hardware<br/>🟡 done in simulation"]
     P4 --> P5["5 · Control & analysis<br/>+ ODrive CAN · 🟡 done in simulation"]
     P4 --> P6["6 · Robot editor · URDF · GLB<br/>🟡 done in simulation"]
-    P5 --> P7["7 · v7.4 parity<br/>📋 planned"]
+    P5 --> P7["7 · v7.4 parity<br/>🟡 done in simulation"]
     P6 --> P7
     style P7 fill:#4F46E5,color:#fff
 ```
@@ -106,7 +106,7 @@ hardware work starts.
 | More robots: `dh_6dof`, `cartesian_gantry`, `dclab_arm` | ✅ P6-T11; 🟡 `dclab_arm` on the real arm: HT-21 |
 | Binary protocol v1 (`bin1`): COBS frames, fixed structs for the fast messages, v0 fallback ([ADR-0020](adr/0020-binary-protocol-v1.md)) | 🟡 host side (P6-T12) and firmware (P6-T13), tested on the PC: 22.2 % of a 921,600 baud link for 2 channels × 3 fields at 500 Hz (v0: 73 %); not flashed yet, bench test HT-22 pending |
 
-## Phase 7: Parity with the owner's v7.4 prototype · 🟡 in progress ([detailed plan](PLAN-phase-7.md))
+## Phase 7: Parity with the owner's v7.4 prototype · 🟡 done in simulation; lab + calibration follow-up ([detailed plan](PLAN-phase-7.md))
 
 Brings the owner's v7.4 prototype (`legacy/v7.4/`, reference only) into our
 architecture: math in Python, loops on the device, settings in the profile.
@@ -117,13 +117,13 @@ areas, the simplest version of each; cosmetic extras skipped.
 | Area | Status |
 |---|---|
 | Contracts: WebSocket/REST stubs, `robot-description/0.2`, `hardware-profile/0.2`, `program-0.1` | ✅ P7-T1 |
-| A. Motion: joint and linear moves, programs (**simulator only**), tool jog, workspace ([ADR-0030](adr/0030-motion-programs-in-the-backend.md)) | 🚧 |
-| B. Model 0.2: mounts, mimic joints, capsule collision, STL/OBJ import ([ADR-0021](adr/0021-mesh-formats-and-collision-capsules.md), [0022](adr/0022-mimic-joints.md), [0024](adr/0024-robot-mounts.md)) | 🚧 |
-| C. Simulation 2.0 UI: program panel, charts, jog, workspace cloud, views, drag target | 🚧 |
-| D. Robot builder in the editor ([ADR-0023](adr/0023-robot-builder-in-the-editor.md)) | 📋 after B |
-| E. Hardware setup v2: driver catalog, checks, wiring diagram, sketches | 🚧 |
-| F. Protocol + firmware: second encoder, RC servo, encoder-only, `GET_GAINS`, `TEST_MOVE` ([ADR-0025](adr/0025-dual-encoders-per-joint.md), [0026](adr/0026-rc-servo-and-encoder-only-channels.md)) | 🚧 |
-| G. Motor lab + calibration wizard; SAFETY.md rules 11 and 12 ([ADR-0027](adr/0027-settings-saved-to-the-profile.md), [0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | 📋 after F |
+| A. Motion: joint and linear moves, programs (**simulator only**), tool jog, workspace ([ADR-0030](adr/0030-motion-programs-in-the-backend.md)) | ✅ |
+| B. Model 0.2: mounts, mimic joints, capsule collision, STL/OBJ import ([ADR-0021](adr/0021-mesh-formats-and-collision-capsules.md), [0022](adr/0022-mimic-joints.md), [0024](adr/0024-robot-mounts.md)) | ✅ |
+| C. Simulation 2.0 UI: program panel, charts, jog, workspace cloud, views, drag target | ✅ |
+| D. Robot builder in the editor ([ADR-0023](adr/0023-robot-builder-in-the-editor.md)) | ✅ |
+| E. Hardware setup v2: driver catalog, checks, wiring diagram, sketches | ✅ (🟡 not flashed) |
+| F. Protocol + firmware: second encoder, RC servo, encoder-only, `GET_GAINS`, `TEST_MOVE` ([ADR-0025](adr/0025-dual-encoders-per-joint.md), [0026](adr/0026-rc-servo-and-encoder-only-channels.md)) | ✅ (🟡 not flashed) |
+| G. Motor lab + calibration wizard; SAFETY.md rules 11 and 12 ([ADR-0027](adr/0027-settings-saved-to-the-profile.md), [0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | 📋 follow-up (owner, 2026-12-09); until then `hw.enable` refuses servo and encoder-only joints |
 | Power-on pose zeroing (v7.4) | Not adopted ([ADR-0028](adr/0028-no-power-on-pose-zeroing.md), SAFETY.md rule 8) |
 
 ## Future · 🔮

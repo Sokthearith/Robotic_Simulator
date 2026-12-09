@@ -470,6 +470,22 @@ editor's Hardware tab ([HARDWARE_SETUP.md](HARDWARE_SETUP.md)).
 | HT-21 | `dclab_arm` with the saved profile: enable, jog each joint ±5°, the model follows the encoders. **Before a motor turns:** check each joint's `direction` and `zero_offset` against the real arm (the robot file ships `direction: 1`, `zero_offset: 0`) | HT-20 |
 | HT-22 | The owner's ESP32 + ODrive bench over USB at 921,600 baud in `bin1`: 500 Hz × 2 channels × `pos`, `vel`, `err` for 60 s with no dropped frames; unplug the USB cable mid-stream, the motors stop within `watchdog_ms`, reconnect starts in v0 | P5 HT-10 |
 
+## 🧩 Phase 7: new drivers and encoders
+
+These use the driver catalog and sketch generator of Phase 7
+([HARDWARE_SETUP.md](HARDWARE_SETUP.md)). Same rules as above: motor off
+the mechanism, low current, E-stop in reach.
+
+| ID | Test | Needs |
+|---|---|---|
+| HT-30 | A dual-PWM DC driver (`in_in`): a TB6612FNG and a BTS7960 (with a level shifter) on an ESP32, from the generated sketch; enable, jog ±5°, a step test, ten direction changes with no driver fault. The hardware setup refuses the BTS7960 without the level shifter | a generated sketch |
+| HT-31 | An AS5047 (SPI) and an AS5600 (I2C) on an ESP32: the direction is right, note the noise at rest | a generated sketch |
+| HT-39 | A generated sketch per driver you own, flashed on your ESP32 boards: `robotic-simulator conformance --serial PORT` at level `protocol` passes | HT-30 |
+
+The second-encoder, RC servo, encoder-only, calibration and lab tests
+(HT-32…HT-38) come with the motor lab and calibration follow-up: the app
+doesn't drive those features yet.
+
 ---
 
 ## ✅ After all six pass

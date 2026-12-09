@@ -1,6 +1,6 @@
 # 🧩 Phase 7: Parity with the owner's v7.4 prototype
 
-> **Status: 🟡 in progress.** Rewritten short on 2026-12-08 at the owner's
+> **Status: 🟡 closed in simulation (2026-12-09); area G is a follow-up.** Rewritten short on 2026-12-08 at the owner's
 > request: "you don't have to follow everything, you can do better… do not
 > overcomplicate it." The UI built here is plain and working; the owner
 > plans a **new UI after Phase 7**.
@@ -82,6 +82,29 @@ joint · HT-36 calibration wizard on the bench · HT-37 auto-tune with the
 E-stop in hand · HT-38 lab patterns and STOP · HT-39 a generated sketch per
 driver on the owner's ESP32 boards.
 
-## Results
+## Results (2026-12-09)
 
-*(Filled in at phase close.)*
+Closed at the owner's word ("you can close it for now… do it later") with
+areas A–F done in simulation; **area G (motor lab + calibration wizard) is
+a follow-up**. Tests were cut to each area's own checks (owner: "cut the
+tests, just make it faster"); the full suite ran once at close.
+
+| Area | Result |
+|---|---|
+| A. Motion | ✅ joint and linear moves, programs (simulator only, `SIM_ONLY` on hardware), tool jog, workspace, CSV |
+| B. Model 0.2 | ✅ mounts, mimic joints, capsules, STL/OBJ → GLB; 0.1 files and every v4 golden unchanged |
+| C. Simulation 2.0 UI | ✅ program panel, charts, jog, cloud, views, PNG, drag target (`sim2.spec.ts`) |
+| D. Robot builder | ✅ templates, build list, undo/redo, stats, *Try in the simulator*; 4 new robots |
+| E. Hardware setup v2 | ✅ driver catalog, pair/supply/logic checks, wiring SVG, sketches per driver; bench sketch unchanged |
+| F. Protocol + firmware | ✅ `encoder2`/`pos2`, `rc_servo`, `none`, `GET_GAINS`, `TEST_MOVE` (bounded on the device), AS5047/AS5600, dual-PWM; FakeDevice gearbox/backlash/miswired; 252 native tests; Mega 75.0 % RAM. 🟡 not flashed |
+| G. Lab + calibration | 📋 follow-up: session wiring (servo enable dialog, encoder-only joints, gains save), motor lab, calibration wizard, SAFETY.md rules 11 and 12 |
+
+**Until G lands**, `hw.enable` refuses RC servo and encoder-only joints in
+plain words (no servo dialog yet, SAFETY.md rule 12), and nothing in the app
+sends `TEST_MOVE`. Known gaps from F: the firmware's line-size check assumes
+≤ 5 telemetry fields; the joint encoder's cpr isn't taken from the profile;
+`native_easy` answers `TEST_MOVE` with `NOT_SUPPORTED`; an ODrive refuses
+`pid_source: joint`.
+
+Bench tests now: HT-30, HT-31, HT-39 ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+HT-32…HT-38 come with G.
