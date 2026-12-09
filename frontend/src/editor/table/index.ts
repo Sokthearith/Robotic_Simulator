@@ -742,7 +742,7 @@ class JointTable implements TableApi {
       name = await askSaveName({ suggested, builtin, mine });
       if (name === null) return { error: null };
     }
-    const named: EditorDraft = { ...draft, name };
+    const named: EditorDraft = { ...draft, name, ...copyTitle(draft, name, this.robots) };
     try {
       await saveRobot(name, named);
     } catch (err) {
@@ -861,4 +861,17 @@ function details(summary: string, lines: readonly string[]): HTMLDetailsElement 
 function message(err: unknown): string {
   if (err instanceof RestError) return err.message;
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * A copy saved under a new name keeps its source's title only if the user
+ * changed it: an unchanged title gets the new name, so the robot picker can
+ * tell the two apart (``Two-Link Planar Arm (my_arm)``).
+ */
+function copyTitle(draft: EditorDraft, name: string, robots: readonly RobotSummary[]): { title?: string } {
+  const current = typeof draft['name'] === 'string' ? draft['name'] : '';
+  const title = typeof draft['title'] === 'string' ? draft['title'] : '';
+  if (!current || current === name || !title) return {};
+  const source = robots.find((r) => r.name === current);
+  return source && source.title === title ? { title: `${title} (${name})` } : {};
 }
