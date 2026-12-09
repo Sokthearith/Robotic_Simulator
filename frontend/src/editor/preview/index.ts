@@ -20,7 +20,7 @@ import type { EditorState } from '../selection';
 import { el, icon, uid } from '../table/dom';
 import { homePose, jointDisplay, jointRange, jointSi, movingJoints, type JointFile } from '../table/draft';
 import { SkeletonView, type DrawnInfo } from './draw';
-import { buildParts } from './parts';
+import { buildMeshes, buildParts } from './parts';
 import { buildSkeleton, reach } from './skeleton';
 import { PreviewSync, sweepPose } from './sync';
 
@@ -66,6 +66,9 @@ class PreviewPane {
   private joints: JointFile[] = [];
   private jointsKey = '';
   private stale = false;
+  /** The mesh visuals drawn (paths) and their robot: reloaded only when these change. */
+  private meshKey = '';
+  private meshRobot: string | null = null;
   private sweepStart = 0;
   /** Zoom to the next good pose (set when another robot is opened). */
   private frameNext = true;
@@ -195,7 +198,16 @@ class PreviewPane {
     const skeleton = buildSkeleton(draft, reply);
     this.stale = skeleton === null;
     this.view.draw(skeleton);
-    if (skeleton) this.view.drawParts(buildParts(draft, reply));
+    if (skeleton) {
+      this.view.drawParts(buildParts(draft, reply));
+      const meshes = buildMeshes(draft, reply);
+      const robot = typeof draft['name'] === 'string' && draft['name'] ? draft['name'] : null;
+      if (meshes.map((m) => m.path).join('|') !== this.meshKey || robot !== this.meshRobot) {
+        this.meshKey = meshes.map((m) => m.path).join('|');
+        this.meshRobot = robot;
+        this.view.drawMeshes(robot, meshes);
+      } else this.view.moveMeshes(meshes);
+    }
     this.view.select(this.state.selection.get()?.name ?? null);
     if (skeleton === null) {
       this.showNote('The robot has problems (see the table), so the preview shows its last good shape.');

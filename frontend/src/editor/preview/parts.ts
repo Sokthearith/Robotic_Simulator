@@ -4,7 +4,9 @@
  * backend posed it (`POST /api/editor/preview`). Placing a shape in its link
  * is what any viewer does with a link frame: the frames themselves come from
  * the backend (ADR-0001). Pure: no DOM, no three.js, so the unit tests check
- * it as it is; `draw.ts` turns each into a simple mesh.
+ * it as it is; `draw.ts` draws each with the simulator's detailed part
+ * geometry (`viewer/cad/`), and each `{shape: mesh}` visual (a URDF or STEP
+ * import's GLB) from the robot's saved meshes.
  */
 import type { EditorDraft, EditorPreview } from '../../api/messages';
 import { parseQuantity } from '../table/units';
@@ -26,6 +28,22 @@ export interface PreviewPart {
   matrix: number[];
   /** `#rrggbb`, from the part's material. */
   color: string;
+  /** The part's own params (kind-specific; the viewer reads what it knows). */
+  params: Record<string, number | string | boolean | number[]>;
+  finish: 'metallic' | 'matte' | 'gloss' | null;
+}
+
+/** A `{shape: mesh}` visual: a GLB next to the saved robot file. */
+export interface PreviewMesh {
+  link: string;
+  name: string;
+  /** The path inside the robot's `meshes/` folder (the shape's `uri` without `meshes/`). */
+  path: string;
+  scale: [number, number, number];
+  /** World pose, row-major 4x4. */
+  matrix: number[];
+  /** `#rrggbb` when the shape names a material; else the GLB's own colours. */
+  color: string | null;
 }
 
 type Rec = Record<string, unknown>;
@@ -85,6 +103,53 @@ export function buildParts(draft: EditorDraft, reply: EditorPreview | null): Pre
         size: [positive(size[0], 0.1), positive(size[1], 0.04), positive(size[2], 0.02)],
         matrix: multiply(frame, originMatrix(shape['origin'])),
         color: colour(shape['material']),
+        params: partParams(params),
+        finish: FINISHES.has(String(shape['finish'])) ? (shape['finish'] as PreviewPart['finish']) : null,
+      });
+    }
+  }
+  return out;
+}
+
+const FINISHES = new Set(['metallic', 'matte', 'gloss']);
+
+function partParams(params: Rec): PreviewPart['params'] {
+  const out: PreviewPart['params'] = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+    else if (typeof value === 'string') out[key] = parseQuantity(value, 'length') ?? value;
+    else if (Array.isArray(value)) out[key] = value.map((v) => parseQuantity(v, 'length') ?? 0);
+  }
+  return out;
+}
+
+/** Every mesh visual of the draft, posed by `reply` (empty while the draft has problems). */
+export function buildMeshes(draft: EditorDraft, reply: EditorPreview | null): PreviewMesh[] {
+  if (!reply || !reply.frames.length) return [];
+  const frames = new Map<string, Matrix>(reply.frames.map((f) => [f.name, f.matrix]));
+  const materials = isRecord(draft['materials']) ? draft['materials'] : {};
+  const out: PreviewMesh[] = [];
+  for (const link of Array.isArray(draft['links']) ? (draft['links'] as Rec[]) : []) {
+    const frame = frames.get(String(link['name']));
+    if (!frame) continue;
+    for (const shape of Array.isArray(link['visuals']) ? (link['visuals'] as unknown[]) : []) {
+      if (!isRecord(shape) || shape['shape'] !== 'mesh' || typeof shape['uri'] !== 'string') continue;
+      const uri = shape['uri'];
+      const raw = shape['scale'];
+      const scale: [number, number, number] =
+        typeof raw === 'number'
+          ? [raw, raw, raw]
+          : Array.isArray(raw)
+            ? [Number(raw[0] ?? 1), Number(raw[1] ?? 1), Number(raw[2] ?? 1)]
+            : [1, 1, 1];
+      const m = typeof shape['material'] === 'string' ? materials[shape['material']] : undefined;
+      out.push({
+        link: String(link['name']),
+        name: String(shape['name'] ?? uri),
+        path: uri.startsWith('meshes/') ? uri.slice('meshes/'.length) : uri,
+        scale,
+        matrix: multiply(frame, originMatrix(shape['origin'])),
+        color: isRecord(m) && typeof m['color'] === 'string' ? m['color'] : null,
       });
     }
   }

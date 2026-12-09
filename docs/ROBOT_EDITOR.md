@@ -211,7 +211,7 @@ that row, add a joint after it or remove the last one.
 | Mount in the Build place, tabs, shared state | `src/editor/mount.ts`, `src/editor/selection.ts` (`frontend/editor.html` only redirects to `/#/build`) | P6-T1, Phase 8 |
 | Builder | `src/editor/builder/` | P7-T13: `model.ts` (pure edits on the draft, `History`), `views.ts` (build list, panels), `stats.ts`, `sync.ts` (newest request wins), `shell.ts` (the view; opens and saves through the table's `TableApi`) |
 | Joint table, files, guard | `src/editor/table/` | `draft.ts` (pure edits on the draft), `units.ts`, `session.ts` (unsaved changes), `files.ts`, `dialogs.ts`, `index.ts` (the view) |
-| 3D preview | `src/editor/preview/` | `sync.ts` (one preview request at a time, newest wins), `skeleton.ts` (what to draw, pure), `draw.ts` (three.js), `index.ts`; reuses `viewer/scene.ts` |
+| 3D preview | `src/editor/preview/` | `sync.ts` (one preview request at a time, newest wins), `skeleton.ts` (what to draw, pure), `parts.ts` (the `part` and `mesh` visuals, posed by the backend's frames, pure), `draw.ts` (three.js: detailed parts from `viewer/cad/`, the saved GLBs from `meshCache`), `index.ts`; reuses `viewer/scene.ts` |
 | Kinematic diagram | `src/editor/diagram/` | P6-T8; draws `state.preview` (mounted with `fetchPreview: false`) |
 | Styles | `src/editor/editor.css` | theme tokens only |
 | Backend | `api/editor/robots.py`, `api/editor/urdf.py`, `model/catalog.py` | P6-T6 |

@@ -146,8 +146,8 @@ The owner asked for their own CAD on the robot and a better generated model
 
 | Item | Status |
 |---|---|
-| STEP import: Build › Robot › *Import STEP…*, each CAD part assigned to a link, placed by the backend at the zero pose ([ADR-0032](adr/0032-step-import-in-the-browser.md), Proposed) | 🟡 works (backend tested; checked once by hand); no e2e spec; the editor's own preview doesn't show the CAD yet |
-| Detailed generated parts (P7-T9): housings, flanges, T-slot beams, rails, carriages, yokes, tools | 🟡 drawn in the simulator; the builder's live preview still draws simple shapes |
+| STEP import: Build › Robot › *Import STEP…*, each CAD part assigned to a link, placed by the backend at the zero pose ([ADR-0032](adr/0032-step-import-in-the-browser.md), Proposed) | 🟡 works (backend tested; checked once by hand); no e2e spec; shown in the simulator and in Build's 3D preview |
+| Detailed generated parts (P7-T9): housings, flanges, T-slot beams, rails, carriages, yokes, tools | ✅ drawn in the simulator and in Build's 3D preview |
 
 ## Future · 🔮
 

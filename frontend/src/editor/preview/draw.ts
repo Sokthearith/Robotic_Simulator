@@ -6,9 +6,13 @@
  * under one Z-up group (ADR-0002) that `viewer/`'s scene turns to Y-up.
  */
 import * as THREE from 'three';
+import { meshUrl } from '../../api/rest';
 import { ZUP_TO_YUP } from '../../viewer/buildRobot';
+import { defaultAccent, partGeometry } from '../../viewer/cad/kinds';
+import { PartLooks } from '../../viewer/cad/looks';
+import { meshCache } from '../../viewer/gltf';
 import { createFrameTriad } from '../../viewer/scene';
-import { ROUND_KINDS, type PreviewPart } from './parts';
+import type { PreviewMesh, PreviewPart } from './parts';
 import type { Skeleton, Vec3 } from './skeleton';
 
 const UP = new THREE.Vector3(0, 1, 0); // three.js cylinders and boxes run along their local Y
@@ -29,20 +33,23 @@ export interface DrawnInfo {
   tools: Vec3[];
   /** The builder's parts drawn (Phase 7): kind per part. */
   parts: string[];
+  /** The mesh visuals loaded: their paths in the robot's `meshes/` folder. */
+  meshes: string[];
 }
 
 export class SkeletonView {
   /** The Z-up root; add it to the scene. */
   readonly root = new THREE.Group();
   private readonly content = new THREE.Group();
-  /** The builder's parts (Phase 7), drawn as simple solids around the stick figure. */
+  /** The builder's parts and the robot's CAD meshes, drawn as the simulator draws them. */
   private readonly partsGroup = new THREE.Group();
   private readonly partMaterials = new Map<string, THREE.MeshStandardMaterial>();
-  private readonly partGeometry = {
-    round: new THREE.CylinderGeometry(1, 1, 1, 32),
-    box: new THREE.BoxGeometry(1, 1, 1),
-  };
+  private readonly looks = new PartLooks((color) => this.partMaterial(color ?? '#94a3b8'));
   private drawnParts: PreviewPart[] = [];
+  private readonly meshGroup = new THREE.Group();
+  private drawnMeshes: string[] = [];
+  /** Bumped on every `drawMeshes`, so a slow GLB never lands in a newer drawing. */
+  private meshRound = 0;
   private readonly geometry = {
     rod: new THREE.CylinderGeometry(1, 1, 1, 14),
     disc: new THREE.CylinderGeometry(0.022, 0.022, 0.05, 28),
@@ -74,6 +81,8 @@ export class SkeletonView {
     this.root.add(this.content);
     this.partsGroup.name = 'builder parts';
     this.root.add(this.partsGroup);
+    this.meshGroup.name = 'CAD meshes';
+    this.partsGroup.add(this.meshGroup);
     const base = new THREE.Mesh(this.geometry.base, this.material.base);
     base.rotation.x = Math.PI / 2; // its axis along the model's Z
     base.position.z = 0.006;
@@ -119,30 +128,70 @@ export class SkeletonView {
   }
 
   /**
-   * Draw the builder's parts (or none): a cylinder along local z for round
-   * kinds, a box for the others, in each part's material colour.
+   * Draw the builder's parts (or none) with the simulator's detailed geometry
+   * (`viewer/cad/`, P7-T9), in each part's material colour and finish.
    */
   drawParts(parts: readonly PreviewPart[]): void {
-    this.partsGroup.clear();
+    for (const child of [...this.partsGroup.children]) {
+      if (child === this.meshGroup) continue;
+      this.partsGroup.remove(child);
+      (child as THREE.Mesh).geometry?.dispose();
+    }
     this.drawnParts = [...parts];
     for (const part of parts) {
-      const round = ROUND_KINDS.has(part.kind);
-      const mesh = new THREE.Mesh(round ? this.partGeometry.round : this.partGeometry.box, this.partMaterial(part.color));
-      const pose = new THREE.Matrix4().fromArray(part.matrix).transpose(); // row-major -> column-major
-      const shape = new THREE.Matrix4();
-      if (round) {
-        // three.js cylinders run along their local Y: turn Y onto the part's z, then scale.
-        shape.makeRotationX(Math.PI / 2).multiply(new THREE.Matrix4().makeScale(part.radius, part.length, part.radius));
-      } else {
-        shape.makeScale(...part.size);
-      }
+      const { geometry, slots } = partGeometry(part.kind, part.params);
+      const accent = typeof part.params['accent'] === 'string' ? part.params['accent'] : defaultAccent(part.kind, part.params);
+      const mesh = new THREE.Mesh(geometry, this.looks.materials(slots, part.color, part.finish, accent));
       mesh.matrixAutoUpdate = false;
-      mesh.matrix.copy(pose.multiply(shape));
+      mesh.matrix.fromArray(part.matrix).transpose(); // row-major -> column-major
       mesh.name = `part ${part.name}`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.partsGroup.add(mesh);
     }
+  }
+
+  /**
+   * Draw the robot's mesh visuals (a URDF or STEP import's GLBs), loaded from
+   * the saved robot `robot`. A mesh that can't be loaded is left out: the
+   * stick figure still shows the link.
+   */
+  drawMeshes(robot: string | null, meshes: readonly PreviewMesh[]): void {
+    const round = ++this.meshRound;
+    this.meshGroup.clear();
+    this.drawnMeshes = [];
+    if (!robot) return;
+    for (const item of meshes) {
+      const holder = new THREE.Group();
+      holder.matrixAutoUpdate = false;
+      holder.matrix.fromArray(item.matrix).transpose(); // row-major -> column-major
+      holder.name = `mesh ${item.name}`;
+      this.meshGroup.add(holder);
+      void meshCache.instance(meshUrl(robot, item.path)).then(
+        (scene) => {
+          if (round !== this.meshRound) return;
+          scene.scale.multiply(new THREE.Vector3(...item.scale));
+          scene.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            if (item.color) m.material = this.partMaterial(item.color);
+            m.castShadow = true;
+            m.receiveShadow = true;
+          });
+          holder.add(scene);
+          this.drawnMeshes.push(item.path);
+        },
+        () => undefined, // not loadable: the stick figure still shows the link
+      );
+    }
+  }
+
+  /** Pose the drawn meshes again (same meshes, a new pose): no reload. */
+  moveMeshes(meshes: readonly PreviewMesh[]): void {
+    meshes.forEach((item, i) => {
+      const holder = this.meshGroup.children[i];
+      if (holder) holder.matrix.fromArray(item.matrix).transpose();
+    });
   }
 
   /** Show or hide the parts (the stick figure stays). */
@@ -179,6 +228,7 @@ export class SkeletonView {
       frames: (s?.frames ?? []).map((f) => f.label),
       tools: (s?.tools ?? []).map((t) => t.position),
       parts: this.drawnParts.map((p) => p.kind),
+      meshes: [...this.drawnMeshes],
     };
   }
 
