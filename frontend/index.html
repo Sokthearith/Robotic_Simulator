@@ -37,7 +37,8 @@
           <label for="select-robot-type" class="tb-label">
             <i data-lucide="cpu" class="icon" aria-hidden="true"></i><span class="tb-wide">Robot</span><span class="sr-only tb-narrow-only">Robot</span>
           </label>
-          <select id="select-robot-type" class="tb-select"></select>
+          <!-- aria-label: the label above is hidden below 1600 px, and the title (the robot's full name) is no name. -->
+          <select id="select-robot-type" class="tb-select" aria-label="Robot"></select>
         </div>
 
         <div class="tb-group tb-mode">
