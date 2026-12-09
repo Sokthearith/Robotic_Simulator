@@ -12,6 +12,9 @@ const BACKEND = process.env.BACKEND_URL ?? `http://127.0.0.1:${BACKEND_PORT}`;
 
 export default defineConfig({
   plugins: [tailwindcss()],
+  // STEP import (ADR-0032): occt-import-js is CommonJS, imported only from a
+  // worker; pre-bundle it so the dev server doesn't discover it mid-session.
+  optimizeDeps: { include: ['occt-import-js'] },
   server: {
     port: UI_PORT,
     proxy: {

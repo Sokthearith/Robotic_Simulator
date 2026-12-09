@@ -32,8 +32,8 @@
  *   one to `multiplier × leader + offset`, the coupling the backend serves
  *   (no FK here: one multiply-add per follower, exactly the backend's value).
  * - **capsule** shapes are drawn (with their collision shape, along local Z
- *   like a cylinder); **part** shapes are drawn as a simple box or cylinder
- *   per kind, never collide (the procedural CAD parts come with the builder).
+ *   like a cylinder); **part** shapes are drawn as detailed procedural CAD
+ *   parts (`viewer/cad/`, P7-T9) and never collide.
  */
 import * as THREE from 'three';
 import { meshUrl } from '../api/rest';
@@ -42,6 +42,8 @@ import { movingJoints } from '../robots/description';
 import type { MeshShape, ModelRig, PartShape } from '../robots/types';
 import { isMesh, mimicOf, mountOf } from '../robots/types';
 import { explainLoadError, meshCache, scaleVector, type GltfCache } from './gltf';
+import { boxSize, defaultAccent, partGeometry, roundSize, ROUND_KINDS } from './cad/kinds';
+import { PartLooks } from './cad/looks';
 import { PartBuilder } from './parts';
 
 export interface BuildOptions {
@@ -114,6 +116,7 @@ export function buildRobot(model: RobotModelJson, options: BuildOptions = {}): B
     return mat;
   };
 
+  const looks = new PartLooks(material);
   const P = new PartBuilder();
   const root = P.root;
   root.name = model.name;
@@ -136,13 +139,13 @@ export function buildRobot(model: RobotModelJson, options: BuildOptions = {}): B
     const meshes: MeshShape[] = [];
     for (const shape of link.visuals) {
       if (isMesh(shape)) meshes.push(shape);
-      else addShape(P, frame, link.name, shape, material(shape.material), true);
+      else addShape(P, frame, link.name, shape, material(shape.material), true, looks);
     }
     // The loader refuses a mesh under collisions (meshes are drawn only).
     const standIns = link.collisions
       .filter((shape) => !isMesh(shape))
       .map((shape) =>
-        addShape(P, frame, link.name, shape as Exclude<ShapeJson, MeshShape>, material(shape.material), false),
+        addShape(P, frame, link.name, shape as Exclude<ShapeJson, MeshShape>, material(shape.material), false, looks),
       );
     if (meshes.length) {
       const loads = meshes.map((shape) =>
@@ -328,13 +331,11 @@ function addMesh(
   );
 }
 
-/** Part kinds drawn as a cylinder along local Z; the rest are boxes. */
-const ROUND_PARTS = new Set(['housing', 'flange', 'tube', 'quill', 'pedestal', 'riser', 'telescopic', 'tool']);
-
 /**
- * A procedural part (ADR-0023) as a simple primitive: a cylinder (`radius`,
- * `length`) for round kinds, else a box (`size`, or `length` × `width` ×
- * `height`). Drawn only: its capsules collide. Sizes default to a small part.
+ * A procedural CAD part (ADR-0023, P7-T9): the detailed geometry of its kind
+ * (`viewer/cad/`), one merged mesh with a material per detail slot. Drawn
+ * only: its capsules collide. Round kinds carry a cylinder shape (radius,
+ * length), the rest a box (`size`), turned like the plain primitives.
  */
 function addPart(
   P: PartBuilder,
@@ -342,25 +343,22 @@ function addPart(
   body: string,
   name: string,
   shape: PartShape,
-  mat: THREE.Material,
+  looks: PartLooks,
 ): { mesh: THREE.Mesh; turn: THREE.Quaternion | null } {
-  const p = shape.params.params;
-  const num = (key: string, fallback: number): number => {
-    const v = p[key];
-    return typeof v === 'number' && v > 0 ? v : fallback;
-  };
+  const { kind, params, finish } = shape.params;
+  const { geometry, slots } = partGeometry(kind, params);
+  const accent = typeof params['accent'] === 'string' ? params['accent'] : defaultAccent(kind, params);
+  const mats = looks.materials(slots, shape.material, finish, accent);
   const opts = { noCollide: true };
-  if (ROUND_PARTS.has(shape.params.kind)) {
-    const r = num('radius', num('diameter', 0.06) / 2);
-    const length = num('length', num('height', 0.05));
-    return { mesh: P.cyl(frame, body, name, mat, r, r, length, undefined, undefined, opts), turn: CYLINDER_TURN };
+  if (ROUND_KINDS.has(kind)) {
+    geometry.rotateX(-Math.PI / 2); // part Z -> mesh Y; CYLINDER_TURN turns it back
+    const { r, length } = roundSize(params);
+    const mesh = new THREE.Mesh(geometry, mats);
+    return { mesh: P.custom(frame, body, name, mesh, { type: 'cyl', rTop: r, rBot: r, hy: length / 2, rInner: 0 }, opts), turn: CYLINDER_TURN };
   }
-  const size = p['size'];
-  const [x, y, z] =
-    Array.isArray(size) && size.length === 3 && size.every((v) => v > 0)
-      ? size
-      : [num('length', 0.1), num('width', 0.04), num('height', num('thickness', 0.02))];
-  return { mesh: P.box(frame, body, name, mat, x!, y!, z!, undefined, undefined, opts), turn: null };
+  const [x, y, z] = boxSize(params);
+  const mesh = new THREE.Mesh(geometry, mats);
+  return { mesh: P.custom(frame, body, name, mesh, { type: 'box', hx: x / 2, hy: y / 2, hz: z / 2 }, opts), turn: null };
 }
 
 /** One spec §3 shape as a mesh with its collision shape, in the link frame. */
@@ -371,6 +369,7 @@ function addShape(
   shape: Exclude<ShapeJson, MeshShape>,
   mat: THREE.Material,
   visible: boolean,
+  looks: PartLooks,
 ): THREE.Mesh {
   const name = shape.name ?? `${body} ${shape.shape}`;
   const opts = { noCollide: !shape.collide };
@@ -400,7 +399,7 @@ function addShape(
       turn = CYLINDER_TURN;
       break;
     case 'part':
-      ({ mesh, turn } = addPart(P, frame, body, name, shape, mat));
+      ({ mesh, turn } = addPart(P, frame, body, name, shape, looks));
       break;
     case 'hull': {
       const p = shape.params;

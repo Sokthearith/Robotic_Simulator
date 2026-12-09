@@ -59,6 +59,13 @@ export class PartBuilder {
     return mesh;
   }
 
+  /** A ready-made mesh (e.g. a procedural CAD part, `viewer/cad/`) with its analytic shape. */
+  custom(
+    parent: THREE.Object3D, body: string, name: string, mesh: THREE.Mesh, shape: PartShape, opts: PartOptions = {},
+  ): THREE.Mesh {
+    return this.place(mesh, parent, body, name, shape, [0, 0, 0], NO_ROT, opts);
+  }
+
   box(
     parent: THREE.Object3D, body: string, name: string, mat: THREE.Material,
     w: number, h: number, d: number,

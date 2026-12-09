@@ -53,6 +53,13 @@ MATERIALS: dict[str, dict[str, Any]] = {
     "build_base": {"color": "#3a3f47", "metalness": 0.3, "roughness": 0.6},
     "build_tool": {"color": "#1f2227", "metalness": 0.4, "roughness": 0.45},
 }
+FINISHES: dict[str, str] = {
+    "build_housing": "gloss",
+    "build_link": "metallic",
+    "build_base": "matte",
+    "build_tool": "matte",
+}
+"""The paint finish of each generated material's parts (the viewer's look, P7-T9)."""
 _EPS = 1e-6
 
 
@@ -529,6 +536,8 @@ class _Shapes:
         if origin:
             shape["origin"] = origin
         shape["material"] = mat
+        if mat in FINISHES:
+            shape["finish"] = FINISHES[mat]
         self.links[link].setdefault("visuals", []).append(shape)
 
     def capsule(

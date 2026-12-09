@@ -139,11 +139,20 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 | S2 Build and Simulate places | ✅ |
 | S3 Hardware and Lab places | ✅ |
 
+## CAD look (2026-12-09) · 🟡 built, not yet checked in a browser test
+
+The owner asked for their own CAD on the robot and a better generated model
+(2026-12-09).
+
+| Item | Status |
+|---|---|
+| STEP import: Build › Robot › *Import STEP…*, each CAD part assigned to a link, placed by the backend at the zero pose ([ADR-0032](adr/0032-step-import-in-the-browser.md), Proposed) | 🟡 works (backend tested; checked once by hand); no e2e spec; the editor's own preview doesn't show the CAD yet |
+| Detailed generated parts (P7-T9): housings, flanges, T-slot beams, rails, carriages, yokes, tools | 🟡 drawn in the simulator; the builder's live preview still draws simple shapes |
+
 ## Future · 🔮
 
 | Item | Status |
 |---|---|
-| STEP assembly import (keeping the hierarchy) | 🔮 cut from Phase 6 (owner, 2026-12-08) |
 | ROS 2 bridge | 🔮 cut from Phase 6 (owner, 2026-12-08) |
 
 ---
@@ -155,7 +164,7 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 | 3 | Project license: MIT or Apache-2.0 (software), and CERN-OHL for the PCB? | Before the first public release | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
 
-Every settled decision has its own record in [adr/](adr/) (0001–0031). The
+Every settled decision has its own record in [adr/](adr/) (0001–0032). The
 detailed plans of the closed Phases 1.5–6 were removed on 2026-12-08 once
 their status was recorded above; git history keeps them (commit `cadd8f5`).
 The Phase 8 plan and its hand-off checklist were removed on 2026-12-09 the same

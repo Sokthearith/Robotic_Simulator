@@ -110,6 +110,10 @@ a mesh under `collisions` are refused), so give the link collision primitives
 in `collisions` (a box or a cylinder around it is enough). A link whose only shapes are meshes is left out of the
 collision check, and the loader warns. While a mesh loads, or if it fails to,
 the viewer draws the link's collision primitives instead.
+The editor's **Import STEP…** (ADR-0032, [ROBOT_EDITOR.md](ROBOT_EDITOR.md))
+writes ordinary `mesh` shapes too: `meshes/<robot>/cad_<link>_<hash>.glb`,
+already in the link frame (no `origin`, no `scale`), plus a `capsule` named
+`CAD bounding capsule` under `collisions` for a link with no collision shape.
 
 ```yaml
 - name: upper_arm
@@ -587,7 +591,7 @@ floor (`collision/shapes.py`, the same samples and inside test in the
 browser's `collision/shapes.ts`). The URDF import fits one around a mesh link
 without collision.
 
-### 14d. Part (✅ accepted and drawn simply)
+### 14d. Part (✅ accepted and drawn in detail)
 
 ```yaml
 - {shape: part, kind: housing, params: {radius: 0.035, length: 0.2, bolts: 6}, finish: matte, material: arm}
@@ -599,10 +603,17 @@ of `housing`, `flange`, `plate`, `tube`, `tslot_beam`, `rail`, `carriage`,
 `params` are kind-specific numbers (SI), strings, booleans or number lists;
 `finish` is `metallic`, `matte` or `gloss`; the colour is the `material`'s.
 A part is **drawn only** (`collide: true` or a part under `collisions` is
-refused): give the link a capsule for collisions. For now the viewer draws a
-cylinder (`radius`, `length`) for round kinds (housing, flange, tube, quill,
-pedestal, riser, telescopic, tool) and a box (`size`, or `length` × `width` ×
-`height`) for the others; the builder's detailed parts come later (📋 P7-T9).
+refused): give the link a capsule for collisions. The viewer draws each kind
+as a detailed procedural part (✅ P7-T9, `frontend/src/viewer/cad/`): round
+kinds (housing, flange, tube, quill, pedestal, riser, telescopic, tool) run
+along local z, `radius` × `length`; the others fill `size` (or `length` ×
+`width` × `height`); `u_yoke` takes `radius`, `gap`, `drop`, `thickness`.
+Optional params: `bolts` (housing, flange, pedestal, riser), `continuous`,
+`cable`, `ribs` (housing), `wall`, `collars` (tube), `stages` (telescopic),
+`splines` (quill), `corner`, `cover` (plate), `holes`, `hole` (base_plate),
+`pitch` (rail), `type` (tool) and `accent` (`"#rrggbb"`). Unknown params are
+ignored and missing ones get defaults. `finish` sets metalness and roughness
+(metallic, matte, gloss); bolts, caps and seals use fixed detail colours.
 
 ### 14e. Tool (✅ accepted)
 

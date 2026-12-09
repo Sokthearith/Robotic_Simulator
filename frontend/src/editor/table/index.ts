@@ -15,6 +15,7 @@
 import '../editor.css';
 import {
   ArrowDown,
+  Box,
   ArrowUp,
   CircleCheck,
   CircleExclamationPoint,
@@ -58,6 +59,7 @@ import {
   type JointFile,
   type JointType,
 } from './draft';
+import { STEP_ACCEPT, STEP_PICK_HINT, importStep } from '../cad';
 import { URDF_PICK_HINT, base64, download, sortUrdfPick } from './files';
 import { EditorSession, type DraftOrigin, type SaveResult, type TableApi } from './session';
 import { cellHint, cellValue, type Quantity } from './units';
@@ -151,6 +153,15 @@ class JointTable implements TableApi {
     'aria-hidden': 'true',
     'data-testid': 'urdf-file',
   });
+  /** *Import STEP…* (ADR-0032): one .step/.stp assembly; `../cad/` does the rest. */
+  private readonly stepInput = el('input', {
+    type: 'file',
+    accept: STEP_ACCEPT,
+    class: 'ed-sr',
+    tabindex: -1,
+    'aria-hidden': 'true',
+    'data-testid': 'step-file',
+  });
 
   constructor(
     private readonly root: HTMLElement,
@@ -192,6 +203,12 @@ class JointTable implements TableApi {
     saveButton.addEventListener('click', () => void this.save(false));
     saveAsButton.addEventListener('click', () => void this.save(true));
     importButton.addEventListener('click', () => void this.pickUrdf());
+    const stepButton = el('button', { type: 'button', class: 'ed-btn', title: STEP_PICK_HINT, id: 'ed-import-step' }, icon(Box), 'Import STEP…');
+    stepButton.addEventListener('click', () => {
+      this.stepInput.value = '';
+      this.stepInput.click();
+    });
+    this.stepInput.addEventListener('change', () => void this.importStepPicked());
     this.exportButton.addEventListener('click', () => void this.exportUrdf());
     this.exportButton.setAttribute('aria-describedby', this.exportHint.id);
     this.fileInput.addEventListener('change', () => void this.importPicked());
@@ -248,8 +265,10 @@ class JointTable implements TableApi {
         saveButton,
         saveAsButton,
         importButton,
+        stepButton,
         this.exportButton,
         this.fileInput,
+        this.stepInput,
       ),
       this.exportHint,
       this.status,
@@ -742,6 +761,32 @@ class JointTable implements TableApi {
       el('a', { href: `/?robot=${encodeURIComponent(name)}#/simulate`, class: 'ed-link', 'data-open-robot': name }, 'Open it in the simulator'),
     );
     return { name };
+  }
+
+  private async importStepPicked(): Promise<void> {
+    const file = this.stepInput.files?.[0];
+    if (!file) return;
+    await importStep(file, {
+      draft: () => this.state.draft.get(),
+      ensureSaved: async () => {
+        const draft = this.state.draft.get();
+        const target = this.session.saveTarget(draft);
+        if (target && !this.session.dirty(draft)) return target;
+        const saved = await this.save(target === null);
+        return 'name' in saved ? saved.name : null;
+      },
+      opened: (robot, name, warnings, meshes) => {
+        this.openDraft(robot, { kind: 'user', name }, true);
+        const n = warnings.length;
+        this.say(
+          n ? 'info' : 'ok',
+          `Added ${meshes} CAD mesh${meshes === 1 ? '' : 'es'} to ${name} and saved it. `,
+          el('a', { href: `/?robot=${encodeURIComponent(name)}#/simulate`, class: 'ed-link', 'data-open-robot': name }, 'Open it in the simulator'),
+          n ? details(`${n} note${n > 1 ? 's' : ''}`, warnings) : null,
+        );
+      },
+      say: (kind, text) => this.say(kind, text),
+    });
   }
 
   private async pickUrdf(): Promise<void> {

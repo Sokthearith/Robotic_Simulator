@@ -9,6 +9,8 @@
 import type {
   BuilderCatalogJson,
   BuilderPartsResult,
+  CadAttachRequest,
+  CadAttachResult,
   CatalogBoardJson,
   DraftStatsJson,
   EditorDraft,
@@ -312,4 +314,9 @@ export async function draftStats(draft: EditorDraft): Promise<DraftStatsJson> {
 /** One channel's wiring diagram as data (Phase 7, area E). */
 export async function fetchWiring(profile: ProfileJson, device: string, channel: number): Promise<WiringV2Json> {
   return json<WiringV2Json>('POST', '/api/editor/hardware/wiring', { profile, device, channel });
+}
+
+/** Put CAD (STEP) parts on the saved user robot `name`; the backend places them and saves it (ADR-0032). */
+export async function attachCad(name: string, request: CadAttachRequest): Promise<CadAttachResult> {
+  return json<CadAttachResult>('POST', `/api/editor/robots/${encodeURIComponent(name)}/cad`, request);
 }

@@ -14,6 +14,8 @@ Phase 7 (P7-T1) adds:
 - ``drafts.py``: ``PUT /api/editor/drafts/{name}`` (✅ P7-T12)
 - ``stats.py``: ``POST /api/editor/stats`` (✅ P7-T12)
 - ``wiring.py``: ``POST /api/editor/hardware/wiring`` (P7-T16)
+
+STEP import (ADR-0032) adds ``cad.py``: ``POST /api/editor/robots/{name}/cad``.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from fastapi import APIRouter
 
 from robotic_simulator.api.editor import (
     builder,
+    cad,
     drafts,
     hardware,
     meshes,
@@ -32,7 +35,7 @@ from robotic_simulator.api.editor import (
 )
 
 router = APIRouter()
-for part in (robots, urdf, meshes, hardware, builder, drafts, stats, wiring):
+for part in (robots, urdf, meshes, hardware, builder, drafts, stats, wiring, cad):
     router.include_router(part.router)
 
 __all__ = ["router"]

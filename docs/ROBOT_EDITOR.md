@@ -155,6 +155,35 @@ in [ROBOT_DESCRIPTION.md §12](ROBOT_DESCRIPTION.md#12-compatibility-with-urdf-p
 
 Deleting one of your robots also deletes its `robots/meshes/<name>/` folder.
 
+### Import a STEP assembly (your own CAD)
+
+**Import STEP…** (✅, [ADR-0032](adr/0032-step-import-in-the-browser.md), ADR
+status *Proposed*) draws the robot from your CAD instead of the generated
+shapes: export your assembly from SOLIDWORKS, Fusion, Onshape or FreeCAD as
+a `.step` / `.stp` file (up to 50 MB) and pick it.
+
+1. **Model the robot in its zero pose** (every joint at 0, as the robot file
+   defines it), with the CAD origin at the robot's base.
+2. The file is read in your browser (the first time, a 7 MB reader loads).
+   A dialog lists the CAD parts by their assembly names (`Arm / Link_2 /
+   Bracket`). Each part gets a **link**, guessed from its name (`Base`,
+   `link_2`, `Upper_Link-1`, `J3` = the third joint's link); change any that
+   are wrong, or pick **Leave out** (screws, for example).
+3. **CAD frame:** the units (the file's own unit is chosen: millimetres,
+   metres or inches), which axis is up (Z for most CAD tools; Y for some),
+   and a move in mm if the CAD origin isn't the robot's base.
+   **Keep the generated shapes too** keeps the link's old shapes beside the CAD.
+4. **Apply.** A built-in or new robot is first saved as your own copy (you
+   pick the name). The backend puts each part in its link's frame, writes one
+   GLB per link and colour under `robots/meshes/<name>/cad_*.glb`, replaces the
+   link's shapes with `mesh` shapes, and gives a link with no collision shape a
+   fitted capsule. The robot is saved: open it in the simulator and the parts
+   move with their joints. Importing again replaces the earlier CAD.
+
+The STEP file's colours are kept (one per part); textures are not. Problems
+are said plainly: not a STEP file, too big, nothing assigned, more than
+600 000 triangles (leave out small parts or export a coarser mesh).
+
 **Export URDF** downloads the **saved** robot as `<name>.urdf` (for ROS and
 other tools), so save your changes first. D-H rows are written as origins
 (URDF has no D-H), and what URDF can't say exactly is listed after the
@@ -186,6 +215,7 @@ that row, add a joint after it or remove the last one.
 | Kinematic diagram | `src/editor/diagram/` | P6-T8; draws `state.preview` (mounted with `fetchPreview: false`) |
 | Styles | `src/editor/editor.css` | theme tokens only |
 | Backend | `api/editor/robots.py`, `api/editor/urdf.py`, `model/catalog.py` | P6-T6 |
+| STEP import | `src/editor/cad/` (`model.ts` parts, name guesses, request: pure; `read.ts` + `step.worker.ts` + `occt.ts` read with `occt-import-js`, lazy, in a worker; `dialog.ts`; `index.ts` the flow), `model/cad_attach.py`, `api/editor/cad.py` | ADR-0032: `POST /api/editor/robots/{name}/cad`; fixture `frontend/tests/fixtures/step/two_link_arm.step` (`tools/make_step_fixture.py`) |
 | Builder backend | `model/builder/` (`catalog.py` templates and modules, `generate.py` parts and capsules, `v74.py`), `api/editor/{builder,drafts,stats}.py` | P7-T12: `GET /api/editor/builder/catalog`, `POST …/builder/parts`, `POST …/builder/import-v74`, `PUT /api/editor/drafts/{name}`, `POST /api/editor/stats` |
 
 **Builder data flow.** A builder draft is a robot file with a `builder:`

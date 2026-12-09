@@ -1796,3 +1796,38 @@ export function isServerMessage(data: unknown): data is ServerMessage {
   const { v, type } = data as { v?: unknown; type?: unknown };
   return v === API_VERSION && typeof type === 'string' && Object.hasOwn(SERVER_TYPES, type);
 }
+
+// ---------------------------------------------------------------------------
+// STEP import (ADR-0032): POST /api/editor/robots/{name}/cad (api/editor/cad.py).
+
+/** One CAD solid on a link: float32 positions and uint32 indices as base64 (little-endian). */
+export interface CadPartJson {
+  name: string;
+  link: string;
+  positions: string;
+  indices: string;
+  /** Linear RGB 0..1 from the STEP file, or null. */
+  color: [number, number, number] | null;
+}
+
+/** How the CAD's units and axes map onto the robot's base frame; `offset` in metres. */
+export interface CadFrameJson {
+  unit: 'mm' | 'm' | 'in';
+  up: 'z' | 'y';
+  offset: [number, number, number];
+}
+
+export interface CadAttachRequest {
+  parts: CadPartJson[];
+  frame: CadFrameJson;
+  keep_shapes: boolean;
+}
+
+export interface CadAttachResult {
+  name: string;
+  /** The saved robot file, with the CAD meshes as its links' visuals. */
+  robot: EditorDraft;
+  /** The GLB files written (`meshes/<robot>/cad_*.glb`). */
+  meshes: string[];
+  warnings: string[];
+}

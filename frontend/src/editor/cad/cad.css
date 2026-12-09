@@ -1,0 +1,65 @@
+/* The Import STEP dialog (ADR-0032). */
+.cad-dialog {
+  width: min(720px, calc(100vw - 32px));
+}
+.cad-table-wrap {
+  max-height: min(40vh, 360px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.cad-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.cad-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 0.375rem 0.5rem;
+}
+.cad-table td {
+  padding: 0.25rem 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.cad-path {
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cad-tris {
+  text-align: right;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+.cad-link {
+  width: 100%;
+}
+.cad-frame {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.cad-offset {
+  display: flex;
+  gap: 0.25rem;
+}
+.cad-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 13px;
+}
+.cad-tip {
+  display: inline-flex;
+  vertical-align: middle;
+  color: var(--primary);
+  cursor: help;
+}
