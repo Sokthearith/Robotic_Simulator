@@ -1,99 +1,78 @@
 <div align="center">
 
-# 🤖 Robotic Simulator
+# Robotic Simulator
 
 **Describe a robot. Simulate it in 3D. Connect the real one.**
 
-An open-source, beginner-friendly robotics platform: 3D visualization,
-kinematics, simulation and hardware control in one local app.
-
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
-![Phase](https://img.shields.io/badge/phases-1%E2%80%938%20done%20in%20simulation-F97316)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/frontend-Vite%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Three.js](https://img.shields.io/badge/3D-Three.js-000000?logo=threedotjs)
 
-![The app: a 6-DOF arm in the Simulate place](docs/assets/workbench-simulate.png)
-
-[Getting Started](docs/GETTING_STARTED.md) ·
-[Docs](docs/README.md) ·
-[Roadmap](docs/ROADMAP.md) ·
-[Architecture](docs/ARCHITECTURE.md) ·
-[Contributing](CONTRIBUTING.md)
+![A 6-DOF arm in the simulator](docs/assets/workbench-simulate.png)
 
 </div>
 
----
+Robotic Simulator is an open-source robotics workbench that runs on your own
+computer. You describe a robot in a small YAML file (or build it in the
+browser), move it in a 3D view with forward and inverse kinematics, and then
+drive the real machine through a microcontroller, using the same robot
+description and the same view. It is built for learning and prototyping: a
+beginner can move a robot within a minute, and the advanced tools stay out of
+the way until they are needed.
 
-## ✨ What it does
+It is not a replacement for ROS 2. It imports and exports URDF, and a ROS 2
+bridge is a possible future addition.
 
-| | Simulation mode | Hardware mode |
-|---|---|---|
-| **You need** | Just a computer | A microcontroller (ESP32, STM32, …) + motors |
-| **You can** | Build a robot from a file, move joints, solve IK, play paths, check collisions | Find your board, map motors to joints, command motion, see real encoder feedback |
-| **The 3D view shows** | The simulated robot | The **real** robot, live, plus a ghost of the target |
+## Features
 
-Both modes use the **same robot description and the same 3D view**. Only the
-source of joint positions changes.
+**Simulation**
+- Any serial robot from a YAML file: revolute and prismatic joints, D-H
+  parameters, mimic joints, wall and ceiling mounts. Eleven example robots are
+  included (6-DOF arms, SCARA, Cartesian gantry, polar, cylindrical and more).
+- Forward kinematics and a generic inverse kinematics solver, with joint
+  limits and reach checks.
+- Collision checking on every update, with the touching parts highlighted.
+- Demo paths, motion programs (joint and straight-line moves), tool jog,
+  a workspace cloud and charts of the last move.
 
-The app is one page with four places, as tabs in the top bar:
+**Robot building**
+- A browser editor: build from parts and templates or edit the D-H table, with
+  a live 3D preview and a kinematic diagram.
+- URDF import and export; GLB, STL and OBJ meshes; STEP import for your own
+  CAD, with each part assigned to a link.
 
-| Place | What you do there |
-|---|---|
-| **Build** | Make or change a robot: parts, D-H table, 3D preview, kinematic diagram, hardware setup |
-| **Simulate** | Move the robot: tool target (IK), joint sliders (FK), paths, programs, jog, charts |
-| **Hardware** | Connect a board, map joints to channels, enable the motors |
-| **Lab** | Telemetry graphs, PID tuning, the motor lab, calibration (Advanced mode) |
+**Hardware**
+- A connect wizard that finds boards over USB or Wi-Fi, maps joints to motor
+  channels, and tests each joint before the motors are enabled.
+- Per-joint hardware setup (board, motor driver, encoder, pins, gear ratio)
+  with a wiring diagram and a generated firmware sketch.
+- A C++ firmware library (PlatformIO) for ESP32, STM32 Nucleo-F446RE,
+  Raspberry Pi Pico and Arduino Mega 2560, an ESP32 + CAN + ODrive setup, and
+  a simple Arduino API.
+- Live telemetry graphs, PID tuning, step-response analysis, a motor lab and
+  a guided calibration wizard.
+- Safety built in: motors start disabled, STOP is always on screen and on the
+  `Space` key, and limits, watchdogs and fault handling run on the device.
+  Read [SAFETY.md](docs/SAFETY.md) before connecting hardware.
 
-**STOP** is in the top bar on every place (and on `Space`). `Ctrl`+`K` jumps
-to any place, robot or action. Dark by default, with a light theme.
+## Project status
 
-```mermaid
-flowchart LR
-    F["📄 Robot file<br/>robots/my_arm.yaml"] --> B
-    subgraph App [Your computer]
-        UI["🖥️ Browser UI<br/>3D view · sliders · graphs"] <-->|WebSocket| B["🐍 Python backend<br/>kinematics · sessions · devices"]
-    end
-    B -- "Simulation" --> S["🧮 Simulated joints"]
-    B -- "Hardware" --> D["🔌 Microcontroller<br/>PID · encoders · safety"]
-```
+The project is in early development. Everything listed above works in
+simulation and against the built-in simulated device, and is covered by
+automated tests. The firmware builds and passes its tests on a PC, but **it
+has not yet been verified on physical boards**; those bench tests are still
+open. The [roadmap](docs/ROADMAP.md) tracks the status of each feature.
 
-> **Not a ROS 2 replacement.** It's a friendlier place to learn, prototype and
-> experiment, with URDF import and export; a ROS 2 bridge is a future idea.
+## Requirements
 
-## 🚦 Status
+- Python 3.11 or newer
+- Node.js 20 or newer (used once, to build the user interface)
+- A modern browser
 
-| Feature | Status |
-|---|---|
-| 3D visualizer, dark and light themes, animation | ✅ Vite + TypeScript app, works offline |
-| One app with four places (Build, Simulate, Hardware, Lab), Basic / Advanced, `Ctrl`+`K` quick jump | ✅ ([UI design guide](docs/UI_DESIGN.md)) |
-| FK, IK, manual joint control | ✅ generic, in the Python backend, for any robot file |
-| Motion programs, tool jog, workspace cloud, joint charts | ✅ in Simulate; programs run in the backend |
-| Collision checking | ✅ backend check (in every state update) + browser highlight; colliding hardware moves refused |
-| Any robot from a YAML file | ✅ |
-| Python backend (FastAPI) | ✅ REST + WebSocket `/ws` |
-| Serial discovery and device handshake | ✅ backend and WebSocket API, with a simulated device (Phase 2); connect wizard, STOP, fault banner and status bar in the app |
-| Motion on hardware: *Enable motors*, jog, speed cap, ghost robot | ✅ tested against a simulated device and the firmware's PC build |
-| Firmware library (C++, PlatformIO) | ✅ on the PC: unit tests and the conformance tool pass |
-| Boards: ESP32 (USB and Wi-Fi), STM32 Nucleo-F446RE, Raspberry Pi Pico, Arduino Mega 2560 | 🟡 build in CI with example or placeholder wiring; not flashed yet, bench tests pending |
-| Connect over Wi-Fi / TCP | ✅ backend, firmware (tested on the PC) and the wizard's **Network (Wi-Fi)** option; 🟡 ESP32 Wi-Fi bench test (HT-7) pending |
-| Device conformance tool (`robotic-simulator conformance`) | ✅ test your own board ([how](docs/CONFORMANCE.md)) |
-| ESP32 → CAN → MKS ODrive Mini, and a simple Arduino API | 🟡 tested against a simulated ODrive; bench tests pending ([wiring](docs/boards/esp32-can-odrive.md), [Arduino API](docs/ARDUINO_API.md)) |
-| Telemetry graphs, PID tuning, step response, CSV, system identification | ✅ in the **Lab** place (Advanced mode), on the simulated device; 🟡 real boards pending |
-| Motor lab and calibration wizard (wiring, direction, gear ratio, zero, limits, tuning) | ✅ in simulation; 🟡 bench tests (HT-30…HT-39) pending |
-| Robot editor (the **Build** place, `/#/build`): builder, D-H table, 3D preview, kinematic diagram | ✅ build or change a robot in the browser ([how](docs/ROBOT_EDITOR.md)) |
-| URDF import and export, GLB / STL / OBJ meshes | ✅ in the editor and the robot file |
-| STEP import: your own CAD on the robot, each part assigned to a link | ✅ Build › Robot › *Import STEP…* |
-| Hardware setup per joint: board, driver catalog, CAN, pins, dual encoders, RC servos, gear ratio; wiring diagram; sketch generator | ✅ at `/#/hardware/setup` and in Build's Hardware tab ([how](docs/HARDWARE_SETUP.md)); 🟡 a generated sketch on a real board (HT-20) pending |
-| More robots: D-H 6-DOF, Cartesian gantry, `dclab_arm` (like the owner's bench) | ✅ in `robots/` |
-| Binary device protocol (`bin1`), about 3× less bandwidth than v0 | ✅ backend and firmware, tested on the PC; 🟡 bench test (HT-22) pending |
-| ROS 2 bridge | 🔮 future |
+No hardware is needed for simulation.
 
-✅ implemented · 🟡 partial · 📋 planned · 🔮 future. Details are in the [roadmap](docs/ROADMAP.md).
-
-## 🚀 Quick start
-
-You need Python 3.11+ and, to build the UI once from a git checkout, Node.js 20+.
+## Installation
 
 ```bash
 git clone https://github.com/Sokthearith/Robotic_Simulator.git && cd Robotic_Simulator
@@ -107,35 +86,100 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -e backend
 npm --prefix frontend ci && npm --prefix frontend run build
 ```
 
+On Windows, activate the environment with `.venv\Scripts\activate`.
+
+## Usage
+
+Start the app:
+
 ```bash
 robotic-simulator
 ```
 
-Your browser opens http://localhost:8000 on the **Simulate** place. Drag the
-sphere in the 3D view or a slider on the left to move the tool, or pick a path
-under *Play a path*. More in [Getting Started](docs/GETTING_STARTED.md).
+Your browser opens http://localhost:8000. After the first install the app
+runs offline; next time, activate `.venv` and run the same command.
 
-## 🧭 Design principles
+**Move a robot.** Pick a robot in the top bar. Drag the sphere in the 3D view,
+or the X / Y / Z sliders, and the solver moves the arm to follow. Switch to
+*Move joints (FK)* to turn each joint yourself, or choose a demo path.
 
-- **Beginner-first:** a robot moves within 30 seconds; advanced tools appear only when you ask.
-- **Modular:** viewer, kinematics, transport, protocol and firmware are separate and replaceable.
-- **Hardware-independent:** any board that speaks the [device protocol](docs/DEVICE_PROTOCOL.md) works.
-- **Safe:** limits, watchdogs and fault handling on the device. [Read SAFETY.md](docs/SAFETY.md).
-- **Real-time where it belongs:** control loops run on the microcontroller, never in the browser.
+**Build your own.** Open **Build**, start from a template, change joints,
+links or the tool, and press *Try in the simulator*. Robots are saved as YAML
+files in `robots/`; the format is described in
+[ROBOT_DESCRIPTION.md](docs/ROBOT_DESCRIPTION.md).
 
-## 📚 Documentation
+**Try hardware mode without hardware.** Press *Connect a device*, choose the
+*Simulated device*, and follow the wizard: identify, map joints, test, enable.
+The same steps apply to a real board.
 
-| For… | Start with |
+**Use the advanced tools.** Press *Advanced* to show telemetry graphs, tuning,
+the motor lab and calibration under **Lab**. `Ctrl`+`K` jumps to any place,
+robot or action.
+
+Useful options:
+
+| Option | What it does |
 |---|---|
-| Beginners | [Getting Started](docs/GETTING_STARTED.md) · [Glossary](docs/GLOSSARY.md) |
-| Contributors | [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Development](docs/DEVELOPMENT.md) |
-| Hardware people | [Safety](docs/SAFETY.md) · [Hardware abstraction](docs/HARDWARE_ABSTRACTION.md) · [Device protocol](docs/DEVICE_PROTOCOL.md) |
-| UI people | [UI design guide](docs/UI_DESIGN.md) · [WebSocket API](docs/WEBSOCKET_API.md) |
+| `--port PORT` | Serve on another port (default 8000) |
+| `--no-browser` | Don't open a browser tab |
+| `--robots-dir DIR` | Load robot files from another folder |
+| `robotic-simulator conformance --help` | Check your own board against the device protocol |
 
-## 🤝 Contributing
+The step-by-step guide is in [Getting Started](docs/GETTING_STARTED.md).
 
-Ideas, bug reports, robots and board ports are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+## How it works
 
-## 📄 License
+```mermaid
+flowchart LR
+    F["Robot file<br/>robots/my_arm.yaml"] --> B
+    subgraph App [Your computer]
+        UI["Browser UI<br/>3D view, controls, graphs"] <-->|WebSocket| B["Python backend<br/>kinematics, sessions, devices"]
+    end
+    B -- "Simulation" --> S["Simulated joints"]
+    B -- "Hardware" --> D["Microcontroller<br/>PID, encoders, safety"]
+```
 
-To be decided before the first public release ([open decisions](docs/ROADMAP.md#open-decisions)).
+- **One robot description** feeds the viewer, the kinematics, the simulation
+  and the hardware mapping.
+- **Kinematics run in the Python backend.** The browser renders and takes
+  input.
+- **Real-time control runs on the microcontroller.** No control loop runs in
+  the browser or the backend.
+- **Simulation and hardware differ only in where joint positions come from**,
+  so what you see in simulation is what the hardware mode uses.
+
+More in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `backend/` | Python package: kinematics, collision, motion, sessions, device protocol, REST and WebSocket API |
+| `frontend/` | Browser app: Vite, TypeScript, Three.js |
+| `firmware/` | C++ device library and board examples (PlatformIO) |
+| `robots/` | Example robot files and meshes |
+| `profiles/` | Hardware profiles saved from the hardware setup |
+| `docs/` | Guides, references and decision records |
+| `legacy/` | Earlier prototypes, kept as reference and test baselines |
+
+## Documentation
+
+| Topic | Start with |
+|---|---|
+| First steps | [Getting Started](docs/GETTING_STARTED.md), [Glossary](docs/GLOSSARY.md) |
+| Robots | [Robot description](docs/ROBOT_DESCRIPTION.md), [Robot editor](docs/ROBOT_EDITOR.md) |
+| Hardware | [Safety](docs/SAFETY.md), [Hardware setup](docs/HARDWARE_SETUP.md), [Device protocol](docs/DEVICE_PROTOCOL.md), [Test your board](docs/CONFORMANCE.md) |
+| Development | [Architecture](docs/ARCHITECTURE.md), [Development guide](docs/DEVELOPMENT.md), [WebSocket API](docs/WEBSOCKET_API.md), [UI design](docs/UI_DESIGN.md) |
+
+The full index is in [docs/README.md](docs/README.md).
+
+## Contributing
+
+Bug reports, ideas, new robots and board ports are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) and the
+[development guide](docs/DEVELOPMENT.md) for setup, tests and conventions.
+
+## License
+
+To be decided before the first public release
+([open decisions](docs/ROADMAP.md#open-decisions)).
