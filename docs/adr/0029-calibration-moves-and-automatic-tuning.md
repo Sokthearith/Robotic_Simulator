@@ -36,8 +36,9 @@ Allowed **with limits**:
    generated in the backend and fall under the same rules: bench confirmed,
    amplitude ≤ 15°, speed ≤ 25 %, path checked for collisions up front,
    stopped by STOP, a fault, disconnect or closing the tab.
-   *(Reading of the owner's answer by the coordinator: patterns are bench
-   motions, not programs; see ROADMAP open decision #28.)*
+   *(Confirmed by the owner on 2026-12-09, after area G was built: "Keep
+   bench rules". Patterns are bench motions, not programs; former ROADMAP
+   open decision #28.)*
 
 SAFETY.md gains this as **rule 11**, written by the calibration task (P7-T25).
 

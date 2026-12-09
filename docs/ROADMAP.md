@@ -154,7 +154,6 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 |---|---|---|---|
 | 3 | Project license: MIT or Apache-2.0 (software), and CERN-OHL for the PCB? | Before the first public release | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
-| 28 | Lab test patterns on real motors: bench motions under rule 11, or simulator only like programs? | Phase 7 (area G) | Open: built with the plan's default, rule 11 (bench confirmation, ≤ 15°, ≤ 25 % speed); the owner may still say simulator only |
 
 Every settled decision has its own record in [adr/](adr/) (0001–0030). The
 detailed plans of the closed Phases 1.5–6 were removed on 2026-12-08 once
