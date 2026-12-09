@@ -1,27 +1,40 @@
 /**
- * The Studio app shell (Phase 8 S1, ADR-0031, docs/UI_DESIGN.md §2): the
- * rail of four places, the context panel that changes with the place, and the
- * small parts of the Hardware and Lab places that are the shell's own.
+ * The Studio app shell (Phase 8, ADR-0031, docs/UI_DESIGN.md §2): the rail of
+ * four places and the context panel that changes with the place. This module
+ * only switches places and puts the parts together:
  *
- * - **Places.** `index.html` marks what belongs to a place with
- *   `data-places="simulate hardware"`; the shell hides everything else and
- *   writes `<html data-place>` for CSS. The rail link of the place shown has
- *   `aria-current="page"`.
- * - **Build** mounts the robot editor (`editor/mount.ts`) the first time it
- *   is visited, and pauses the main 3D view while it covers it. The editor's
- *   tab is the route's sub-path (`#/build/hardware`).
- * - **The context panel** can be hidden (and shown again from the view);
- *   below 1024 px it is a drawer over the view, closed at start.
+ * | Part                       | Module                    |
+ * |----------------------------|---------------------------|
+ * | hash routes                | `router.ts`               |
+ * | the context panel / drawer | `contextPanel.ts`         |
+ * | Build (the robot editor)   | `places/build.ts`         |
+ * | Hardware (devices, setup)  | `places/hardware.ts`      |
+ * | Lab's own controls         | `places/lab.ts`           |
+ * | *Motors* (Hardware, Lab)   | `motors.ts`               |
+ * | ⓘ tooltips                 | `tooltips.ts`             |
+ *
+ * Simulate's panel is filled by the feature modules (`ui/panels.ts`,
+ * `ui/sim/`), mounted from `main.ts`.
+ *
+ * **Places.** `index.html` marks what belongs to a place with
+ * `data-places="simulate hardware"`; the shell hides everything else and
+ * writes `<html data-place>` for CSS. The rail link of the place shown has
+ * `aria-current="page"`. The main 3D view pauses while a place covers it.
  *
  * Kinematics stay in the backend (ADR-0001) and nothing here knows a board
- * (CLAUDE.md): devices are listed by what they report.
+ * (CLAUDE.md).
  */
 import type { App } from '../app/controller';
 import type { HardwareShell } from '../app/hardware';
 import type { ConnectWizard } from '../ui/connectWizard';
-import { viewMode } from '../ui/viewMode';
-import { mountHardwarePlace } from './hardwarePlace';
+import { ContextPanel } from './contextPanel';
+import { mountMotors } from './motors';
+import { mountBuildPlace } from './places/build';
+import { mountHardwarePlace } from './places/hardware';
+import { isHardwareSetup } from './places/hardwareSetup';
+import { mountLabPlace } from './places/lab';
 import { Router, type Place, type Route } from './router';
+import { wireTooltips } from './tooltips';
 
 export interface ShellDeps {
   app: App;
@@ -40,145 +53,42 @@ const PLACE_TITLES: Record<Place, string> = {
   lab: 'Lab',
 };
 
-/** Below this width the context panel is a drawer over the view (UI_DESIGN.md §8). */
-const DRAWER_QUERY = '(max-width: 1023px)';
-
-interface EditorHandle {
-  show(sub: string): void;
+/** True when the route's own page covers the 3D view: Build, and Hardware › setup. */
+function coversView(route: Route): boolean {
+  return route.place === 'build' || isHardwareSetup(route);
 }
 
-export function mountShell(deps: ShellDeps): Shell {
+/** Show what belongs to `place` (`data-places`) and mark its rail link. */
+function showPlace(place: Place): void {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-places]')) {
+    el.hidden = !(el.dataset['places'] ?? '').split(/\s+/).includes(place);
+  }
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-place-link]')) {
+    if (link.dataset['placeLink'] === place) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+export function mountShell({ app, hardware, wizard }: ShellDeps): Shell {
   const router = new Router();
-  const root = document.documentElement;
-  const panelled = new PanelToggle();
-  let editor: Promise<EditorHandle> | null = null;
+  const panel = new ContextPanel();
+  const build = mountBuildPlace({ app, router });
 
-  const openInSimulator = (name: string): void => {
-    router.go({ place: 'simulate', sub: '' });
-    const url = new URL(location.href);
-    url.searchParams.set('robot', name);
-    history.replaceState(history.state, '', url);
-    void deps.app.openNewRobot(name);
-  };
-
-  const loadEditor = (): Promise<EditorHandle> => {
-    editor ??= import('../editor/mount').then(({ mountEditor }) =>
-      mountEditor(document.getElementById('build-body')!, {
-        onTabShown: (tab) => {
-          if (router.route.place === 'build') router.replaceSub(tab);
-        },
-        openInSimulator,
-      }),
-    );
-    return editor;
-  };
-
-  router.subscribe((route: Route) => {
+  // First listener: the places' own listeners (below) run with the place already shown.
+  router.subscribe((route) => {
     const { place } = route;
-    root.dataset['place'] = place;
+    document.documentElement.dataset['place'] = place;
     document.title = `${PLACE_TITLES[place]} · Robotic Simulator`;
-    for (const el of document.querySelectorAll<HTMLElement>('[data-places]')) {
-      el.hidden = !(el.dataset['places'] ?? '').split(/\s+/).includes(place);
-    }
-    for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-place-link]')) {
-      if (link.dataset['placeLink'] === place) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-    }
-    deps.app.paused = place === 'build';
-    if (place === 'build') {
-      void loadEditor().then((handle) => {
-        if (router.route.place === 'build') handle.show(router.route.sub);
-      });
-    }
-    panelled.placeChanged();
+    showPlace(place);
+    app.paused = coversView(route);
+    if (place === 'build') build.show();
+    panel.placeChanged();
   });
 
-  wireLab();
-  // Hardware (devices, motors, #/hardware/setup) and the Lab's motors (S3).
-  mountHardwarePlace({ ...deps, router, loadEditor });
+  mountLabPlace();
+  mountMotors({ hardware, wizard, router });
+  mountHardwarePlace({ hardware, wizard, router, loadEditor: build.load });
   wireTooltips();
   router.start();
   return { router };
 }
-
-/** The context panel: hidden and shown again; a drawer below 1024 px. */
-class PanelToggle {
-  private readonly panel = document.getElementById('context-panel')!;
-  private readonly show = document.getElementById('btn-panel-show') as HTMLButtonElement;
-  private readonly drawer = window.matchMedia(DRAWER_QUERY);
-  private open: boolean;
-
-  constructor() {
-    this.open = !this.drawer.matches;
-    for (const hide of document.querySelectorAll<HTMLButtonElement>('.ctx-hide')) {
-      hide.addEventListener('click', () => this.set(false, true));
-    }
-    this.show.addEventListener('click', () => this.set(true, true));
-    this.panel.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && this.drawer.matches && this.open) this.set(false, true);
-    });
-    this.drawer.addEventListener('change', () => this.set(!this.drawer.matches, false));
-    this.apply();
-  }
-
-  placeChanged(): void {
-    if (this.drawer.matches && this.open) this.set(false, false);
-    this.apply();
-  }
-
-  private set(open: boolean, focus: boolean): void {
-    this.open = open;
-    this.apply();
-    if (!focus) return;
-    if (open) this.panel.querySelector<HTMLElement>('.ctx-place:not([hidden]) .ctx-hide')?.focus();
-    else this.show.focus();
-  }
-
-  private apply(): void {
-    const build = document.documentElement.dataset['place'] === 'build';
-    document.documentElement.dataset['panel'] = this.open ? 'open' : 'closed';
-    this.panel.toggleAttribute('inert', !this.open);
-    this.show.hidden = this.open || build;
-    this.show.setAttribute('aria-expanded', String(this.open));
-    for (const hide of document.querySelectorAll<HTMLButtonElement>('.ctx-hide')) {
-      hide.setAttribute('aria-expanded', String(this.open));
-    }
-  }
-}
-
-/** Lab: Basic shows how to reach the tools; *Calibrate* here opens the top bar's wizard. */
-function wireLab(): void {
-  document.getElementById('lab-show-advanced')!.addEventListener('click', () => {
-    viewMode().set(true);
-    document.getElementById('lab-calibrate')?.focus();
-  });
-  const calibrate = document.getElementById('btn-calibrate') as HTMLButtonElement;
-  const entry = document.getElementById('lab-calibrate') as HTMLButtonElement;
-  const note = document.getElementById('lab-calibrate-note')!;
-  const NEEDS = 'Calibrate checks each joint’s wiring, direction, gear ratio, zero and limits, then tunes it.';
-  const sync = (): void => {
-    const ready = !calibrate.hidden;
-    entry.setAttribute('aria-disabled', String(!ready));
-    note.textContent = ready
-      ? `${NEEDS} The wizard moves one joint at a time on the bench.`
-      : `${NEEDS} It needs hardware mode and a connected device: use the Hardware switch in the top bar.`;
-  };
-  new MutationObserver(sync).observe(calibrate, { attributes: true, attributeFilter: ['hidden'] });
-  sync();
-  entry.addEventListener('click', () => {
-    if (!calibrate.hidden) calibrate.click();
-  });
-}
-
-/** ⓘ tooltips show on hover and focus (CSS); Esc hides the one in focus (WCAG 1.4.13). */
-function wireTooltips(): void {
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    const target = event.target;
-    if (target instanceof HTMLElement && target.classList.contains('term-tip')) {
-      target.dataset['tipHidden'] = 'true';
-      target.addEventListener('blur', () => delete target.dataset['tipHidden'], { once: true });
-    }
-  });
-}
-

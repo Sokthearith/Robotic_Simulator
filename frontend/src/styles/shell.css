@@ -1,0 +1,547 @@
+/* The app shell (docs/UI_DESIGN.md §2): top bar, rail, stage, context panel, hints, tooltips, help. */
+
+@layer components {
+  /* ---- the app shell (UI_DESIGN.md §2) ------------------------------------ */
+
+  .app-shell {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template-rows: var(--topbar-h) auto minmax(0, 1fr) var(--statusbar-h);
+    min-width: 0;
+  }
+  /* Rows by name: the fault banner is display:none (not a grid item) while hidden. */
+  .app-shell > .topbar {
+    grid-row: 1;
+  }
+  .app-shell > .fault-banner {
+    grid-row: 2;
+  }
+  .app-shell > .workspace {
+    grid-row: 3;
+  }
+  .app-shell > .status-bar {
+    grid-row: 4;
+  }
+
+  /* Top bar: brand · robot · mode + device · (space) · safety · view tools. */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0 0.75rem 0 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    z-index: 30;
+  }
+  .tb-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    flex: none;
+    width: var(--rail-w);
+    justify-content: center;
+  }
+  .tb-logo {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-sm);
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .tb-name {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  /* The name shows from 1536 px; below, it stays as the page's heading for screen readers. */
+  .tb-brand .tb-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .tb-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .tb-spacer {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .tb-safety,
+  .tb-tools {
+    flex: none;
+  }
+  .tb-label {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .tb-select {
+    min-width: 0;
+    max-width: 13rem;
+    min-height: 36px;
+    padding: 0 0.625rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .tb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease-out,
+      color 0.15s ease-out;
+  }
+  .tb-btn[hidden] {
+    display: none;
+  }
+  .tb-btn:hover {
+    background: var(--surface-3);
+  }
+  .tb-icon {
+    padding: 0;
+    width: 36px;
+  }
+  .tb-toggle[aria-pressed='true'] {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  .tb-device {
+    min-width: 0;
+    max-width: 14rem;
+  }
+  .tb-device #btn-device-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mode-switch {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    flex: none;
+  }
+  .mode-switch .seg {
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+    background: transparent;
+  }
+  .mode-switch .seg[aria-pressed='true'] {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  #btn-hw[aria-pressed='true'] {
+    background: var(--live-strong);
+    color: var(--on-live);
+  }
+  /* Words that hide when the top bar is short of room (the button keeps its name). */
+  .tb-narrow-only {
+    display: none;
+  }
+  .tb-xwide {
+    display: none;
+  }
+
+  /* Rail: four places, icon + label, the current one marked (aria-current). */
+  .workspace {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--panel-w);
+    min-height: 0;
+    min-width: 0;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.625rem 0.5rem;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    z-index: 25;
+  }
+  .rail-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 56px;
+    padding: 0.5rem 0.25rem;
+    border-radius: var(--radius);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    transition:
+      background-color 0.15s ease-out,
+      color 0.15s ease-out;
+  }
+  .rail-link .icon {
+    width: 20px;
+    height: 20px;
+  }
+  .rail-link:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+  .rail-link[aria-current='page'] {
+    color: var(--primary);
+    background: var(--primary-soft);
+  }
+
+  /* The stage: the 3D view and what floats over it. */
+  .stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  #canvas-container {
+    position: absolute;
+    inset: 0;
+  }
+  /* Hardware mode: a thin --live frame around the view (the mode at a glance). */
+  .stage::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+  }
+  [data-mode='hardware'] .stage::after {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--live) 70%, transparent);
+  }
+  .stage-mode {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 10;
+  }
+  .stage-toolbar {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 10;
+    padding: 4px;
+  }
+  .stage-panel-show {
+    position: absolute;
+    top: 52px;
+    right: 12px;
+    z-index: 10;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 36px;
+    padding: 0 0.75rem;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .stage-panel-show[hidden] {
+    display: none;
+  }
+  .stage-hud {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 10;
+    width: 20rem;
+    padding: 0.625rem 0.875rem;
+    font-size: 12px;
+  }
+  .hud-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .hud-row > span:first-child {
+    white-space: nowrap;
+  }
+  .hud-row .num {
+    font-weight: 600;
+    text-align: right;
+  }
+  .hud-sub {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .stage-toast {
+    position: absolute;
+    right: 12px;
+    bottom: 11rem;
+    z-index: 30;
+    max-width: 24rem;
+    padding: 0.75rem 1rem;
+    font-size: 12px;
+  }
+  .stage-selftest {
+    position: absolute;
+    top: 52px;
+    right: 12px;
+    z-index: 30;
+    max-width: 36rem;
+    max-height: 70%;
+    overflow: auto;
+    padding: 0.75rem;
+    font-size: 12px !important;
+  }
+
+  /* Build covers the stage with the robot editor; it scrolls on its own. */
+  .build-place {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    overflow: auto;
+    padding: 1.25rem 1.5rem 2rem;
+    background: var(--bg);
+    user-select: text;
+  }
+  .build-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 2rem;
+    margin-bottom: 1rem;
+  }
+  .build-head .hint {
+    max-width: 36rem;
+    margin: 0;
+  }
+  .build-body {
+    max-width: 100rem;
+  }
+
+  /* The context panel: the place's controls, on the right. */
+  .context {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    user-select: text;
+  }
+  .ctx-place {
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+    padding: 0.875rem 1rem 1.5rem;
+  }
+  .ctx-place[hidden] {
+    display: none;
+  }
+  .ctx-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .ctx-hide {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .ctx-hide:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+  .ctx-section {
+    padding-top: 0.875rem;
+    border-top: 1px solid var(--border);
+  }
+  html[data-panel='closed'] .workspace,
+  html[data-place='build'] .workspace {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 0;
+  }
+  html[data-panel='closed'] .context,
+  html[data-place='build'] .context {
+    visibility: hidden;
+    border: 0;
+  }
+
+  /* "Next step" hints, for beginners: shown in Basic, hidden in Advanced. */
+  .hint {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+    margin: 0;
+    padding: 0.625rem 0.75rem;
+    border-radius: var(--radius);
+    background: var(--primary-soft);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .hint .icon {
+    color: var(--primary);
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+  }
+  html[data-view='advanced'] .hint {
+    display: none;
+  }
+
+  /* ⓘ term tooltips: on hover (after 400 ms) and on keyboard focus; Esc hides. */
+  .term {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .term-tip {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 9999px;
+    color: var(--text-muted);
+    cursor: help;
+    text-transform: none;
+  }
+  .term-tip svg {
+    width: 14px;
+    height: 14px;
+  }
+  .term-tip:hover,
+  .term-tip:focus-visible {
+    color: var(--primary);
+  }
+  .tip {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 40;
+    width: max-content;
+    max-width: 280px;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    box-shadow: var(--overlay-shadow);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: normal;
+    line-height: 1.45;
+    text-transform: none;
+    white-space: normal;
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity 0.15s ease-out,
+      visibility 0s linear 0.15s;
+  }
+  .stage-hud .tip {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+  .term-tip:hover + .tip {
+    visibility: visible;
+    opacity: 1;
+    transition-delay: 0.4s;
+  }
+  .term-tip:focus-visible + .tip {
+    visibility: visible;
+    opacity: 1;
+    transition-delay: 0s;
+  }
+  .term-tip[data-tip-hidden] + .tip {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  /* Help popover (native [popover]). */
+  .help-popover {
+    margin: calc(var(--topbar-h) + 8px) 12px auto auto;
+    width: min(26rem, calc(100vw - 24px));
+    padding: 1rem 1.125rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--overlay-shadow);
+    font-size: 13px;
+  }
+  .help-popover dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.375rem 0.75rem;
+    margin: 0.5rem 0 0;
+  }
+  .help-popover dt {
+    font-weight: 700;
+  }
+  .help-popover dd {
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  /* Hardware place: devices as they describe themselves. */
+  .hw-device-name {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-weight: 700;
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    flex: none;
+  }
+  .status-dot-live {
+    background: var(--live);
+  }
+  .status-dot-danger {
+    background: var(--danger);
+  }
+
+  /* Lab place: Basic shows how to reach the Advanced tools. */
+  html[data-view='advanced'] .lab-basic,
+  html:not([data-view='advanced']) .lab-advanced {
+    display: none;
+  }
+}

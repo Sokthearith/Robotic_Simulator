@@ -6,9 +6,19 @@
 >
 > Status: ✅ **Phase 8 done (2026-12-09).** One app with four places
 > ([ADR-0031](adr/0031-one-app-shell.md)): the shell, tokens, hints and routes
-> are in `frontend/index.html`, `src/styles.css` and `src/shell/`; each place
-> has its own styles in `src/shell/places/`. Checked in `shell.spec.ts`,
-> `app.spec.ts`, `editor*.spec.ts` and `hardware-place.spec.ts`.
+> are in `frontend/index.html`, `src/styles.css` (which imports `src/styles/`)
+> and `src/shell/`; each place has its code and styles in `src/shell/places/`.
+> Checked in `shell.spec.ts`, `app.spec.ts`, `editor*.spec.ts` and
+> `hardware-place.spec.ts`.
+>
+> | Where (`frontend/src/`) | What |
+> |---|---|
+> | `styles.css` | the import list, in cascade order |
+> | `styles/tokens.css`, `base.css`, `components.css` | colours and sizes, page defaults, shared components (cards, buttons, controls) |
+> | `styles/shell.css`, `safety.css`, `places.css`, `responsive.css` | top bar, rail, stage and context panel; mode, STOP, Enable, faults, status bar; feature panels in their place; breakpoints |
+> | `shell/index.ts`, `router.ts` | switches places; hash routes |
+> | `shell/contextPanel.ts`, `motors.ts`, `tooltips.ts` | the panel and its drawer; the *Motors* block of Hardware and Lab; ⓘ tooltips |
+> | `shell/places/build.ts`, `hardware.ts` (`devices.ts`, `hardwareSetup.ts`), `lab.ts` | each place's own code, next to its `.css` |
 
 ---
 
@@ -72,7 +82,7 @@
 ## 3. Colour
 
 Slate surfaces, one indigo accent. Status colours always come **with an icon
-or a word**, never colour alone. Tokens live in `src/styles.css` (`:root`/`.dark`
+or a word**, never colour alone. Tokens live in `src/styles/tokens.css` (`:root`/`.dark`
 and `.light`); every module's CSS uses them, so both themes follow.
 
 | Token | Dark (default) | Light | Use |

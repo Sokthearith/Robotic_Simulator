@@ -1,0 +1,247 @@
+/* Mode, STOP, Enable motors, the fault banner and the status bar (docs/UI_DESIGN.md §5–§6, docs/SAFETY.md). */
+
+@layer components {
+  /* ---- mode, safety, faults, status (UI_DESIGN.md §5–§6) ------------------ */
+
+  /* Mode colour: --primary in Simulate, --live in Hardware. Always with the word. */
+  .mode-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 28px;
+    padding: 0 0.625rem;
+    border-radius: 9999px;
+    border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: var(--overlay-shadow);
+  }
+  .mode-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: currentColor;
+  }
+  [data-mode='hardware'] .mode-badge {
+    color: var(--live-strong);
+    border-color: color-mix(in srgb, var(--live) 55%, transparent);
+  }
+
+  /* STOP: red, 44 px, never disabled while a device is connected. The red is the
+     same in both themes so white text keeps 4.5:1. */
+  .stop-button {
+    display: inline-flex;
+    flex: none;
+    white-space: nowrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 1.125rem;
+    border-radius: var(--radius);
+    background: var(--stop);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    border: 2px solid var(--stop-border);
+    box-shadow: 0 4px 14px -6px rgb(220 38 38 / 0.8);
+    cursor: pointer;
+    transition:
+      transform 0.1s ease-out,
+      background-color 0.1s ease-out;
+  }
+  .stop-button[hidden] {
+    display: none;
+  }
+  .stop-button:hover {
+    background: #b91c1c;
+  }
+  .stop-button:active {
+    transform: scale(0.96);
+  }
+  .stop-button:focus-visible {
+    outline: 3px solid var(--text);
+    outline-offset: 2px;
+  }
+
+  /* Enable motors: next to STOP, 44 px. Off: outlined --live; on: filled. */
+  .enable-button {
+    display: inline-flex;
+    flex: none;
+    white-space: nowrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 0.875rem;
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--live-strong);
+    font-size: 14px;
+    font-weight: 700;
+    border: 2px solid var(--live-strong);
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease-out,
+      color 0.15s ease-out;
+  }
+  .enable-button[hidden] {
+    display: none;
+  }
+  .enable-button:hover {
+    background: color-mix(in srgb, var(--live) 14%, var(--surface));
+  }
+  .enable-button[data-on='true'] {
+    background: var(--live-strong);
+    color: var(--on-live);
+  }
+  .enable-button[aria-disabled='true'] {
+    cursor: not-allowed;
+    color: var(--text-muted);
+    border-color: var(--border);
+    background: var(--surface-2);
+  }
+  .enable-button:focus-visible {
+    outline: 3px solid var(--text);
+    outline-offset: 2px;
+  }
+
+  .fault-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.5rem 0.75rem;
+    background: #b91c1c;
+    color: #ffffff;
+    z-index: 29;
+  }
+  .fault-banner[hidden] {
+    display: none;
+  }
+  .fault-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.25rem 0.5rem;
+  }
+  .fault-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 9999px;
+    background: #ffffff;
+    color: #b91c1c;
+    font-weight: 800;
+  }
+  .fault-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .fault-title {
+    margin: 0;
+    font-weight: 700;
+  }
+  .fault-code {
+    margin: 0.125rem 0 0;
+    font-size: 12px;
+  }
+  .fault-code code {
+    font-family: var(--font-mono);
+    font-weight: 700;
+  }
+  .fault-clear {
+    flex: none;
+    min-height: 36px;
+    padding: 0 0.875rem;
+    border-radius: var(--radius-sm);
+    background: #ffffff;
+    color: #991b1b;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .fault-clear:disabled {
+    cursor: progress;
+    opacity: 0.75;
+  }
+  .fault-clear:focus-visible {
+    outline: 3px solid #ffffff;
+    outline-offset: 2px;
+  }
+  .fault-note {
+    flex: none;
+    max-width: 16rem;
+    font-size: 12px;
+  }
+
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0 1rem;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-muted);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    z-index: 30;
+  }
+  .sb-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .sb-dot {
+    color: var(--primary);
+  }
+  [data-mode='hardware'] .sb-dot {
+    color: var(--live);
+  }
+  .sb-sep {
+    opacity: 0.6;
+  }
+  .sb-device {
+    color: var(--text);
+  }
+  .sb-warn {
+    color: var(--warn);
+    font-weight: 600;
+  }
+  .sb-on {
+    color: var(--live-strong);
+    font-weight: 700;
+  }
+  .sb-danger {
+    color: var(--danger);
+    font-weight: 700;
+  }
+
+  .toast[hidden] {
+    display: none;
+  }
+  .toast[data-tone='warn'] {
+    border-color: var(--warn);
+  }
+  .toast[data-tone='danger'] {
+    border-color: var(--danger);
+    font-weight: 700;
+  }
+
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text-muted) 35%, transparent) transparent;
+  }
+  .scroll-thin::-webkit-scrollbar {
+    width: 6px;
+  }
+  .scroll-thin::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--text-muted) 35%, transparent);
+    border-radius: 4px;
+  }
+}

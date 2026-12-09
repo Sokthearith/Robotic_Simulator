@@ -147,7 +147,7 @@
           </section>
 
           <!-- Hardware › setup (#/hardware/setup, S3): the hardware setup covers the view. One mount
-               (#editor-hardware), shared with Build's Hardware tab (src/shell/hardwarePlace.ts). -->
+               (#editor-hardware), shared with Build's Hardware tab (src/shell/places/hardwareSetup.ts). -->
           <section id="place-hw-setup" class="build-place hw-setup-place" aria-labelledby="hw-setup-place-title" hidden>
             <div class="build-head">
               <div>
@@ -318,7 +318,7 @@
             </details>
           </section>
 
-          <!-- ===== Hardware ===== (S3: src/shell/hardwarePlace.ts, places/hardware.css) -->
+          <!-- ===== Hardware ===== (S3: src/shell/places/hardware.ts and hardware.css; Motors: src/shell/motors.ts) -->
           <section class="ctx-place" data-places="hardware" aria-labelledby="ctx-title-hardware" hidden>
             <div class="ctx-head">
               <h2 id="ctx-title-hardware" class="place-title">Hardware</h2>
@@ -356,7 +356,7 @@
             </section>
           </section>
 
-          <!-- ===== Lab ===== (S3: places/lab.css; the dock and the tuning panel are ui/graphs and ui/tuning) -->
+          <!-- ===== Lab ===== (S3: src/shell/places/lab.ts and lab.css; the dock and the tuning panel are ui/graphs and ui/tuning) -->
           <section class="ctx-place" data-places="lab" aria-labelledby="ctx-title-lab" hidden>
             <div class="ctx-head">
               <h2 id="ctx-title-lab" class="place-title">Lab</h2>

@@ -1,0 +1,98 @@
+/* Studio design tokens and the Tailwind theme (docs/UI_DESIGN.md §3). First of the files styles.css imports. */
+
+/* Class-based dark mode: <html class="dark"> (default) or "light". */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   Studio design tokens (Phase 8, docs/UI_DESIGN.md §3).
+   Dark is the default (3D reads better on dark); light on <html class="light">.
+   Every feature module's CSS uses these names, so both themes follow.
+   Text pairs are WCAG AA (4.5:1) on --bg, --surface and --surface-2;
+   --border-strong (control outlines) is 3:1 on --surface-2.
+   ========================================================================== */
+:root,
+.dark {
+  --bg: #0b0e14;
+  --surface: #121722;
+  --surface-2: #1a2030;
+  --surface-3: #232b3d;
+  --border: #2a3245;
+  --border-strong: #67728e;
+  --text: #e6eaf2;
+  --text-muted: #9aa4b8;
+  --primary: #8c93f9;
+  --primary-soft: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  --on-primary: #0b0e14;
+  --live: #22c55e;
+  --live-strong: #22c55e;
+  --on-live: #0b0e14;
+  --warn: #f59e0b;
+  --danger: #f87171;
+  /* STOP and other red fills under white text: the same red in both themes (4.8:1). */
+  --stop: #dc2626;
+  --stop-border: #991b1b;
+  --axis-x: #ef4444;
+  --axis-y: #22c55e;
+  --axis-z: #3b82f6;
+  --overlay-shadow: 0 6px 20px -8px rgb(0 0 0 / 0.6);
+  /* Kept for modules that still read it (older floating panels). */
+  --panel-alpha: 0.94;
+  color-scheme: dark;
+}
+
+.light {
+  --bg: #eef1f6;
+  --surface: #ffffff;
+  --surface-2: #f4f6f9;
+  --surface-3: #e8ecf2;
+  --border: #d5dbe5;
+  --border-strong: #7c8699;
+  --text: #0f172a;
+  --text-muted: #4a5567;
+  --primary: #4f46e5;
+  --on-primary: #ffffff;
+  --live: #16a34a;
+  --live-strong: #15803d;
+  --on-live: #ffffff;
+  --warn: #b45309;
+  --danger: #dc2626;
+  --overlay-shadow: 0 6px 20px -10px rgb(15 23 42 / 0.25);
+  --panel-alpha: 0.96;
+  color-scheme: light;
+}
+
+/* Layout sizes (UI_DESIGN.md §2 and §8). */
+:root {
+  --topbar-h: 56px;
+  --statusbar-h: 28px;
+  --rail-w: 76px;
+  --panel-w: 22.5rem;
+  --radius: 10px;
+  --radius-sm: 8px;
+}
+@media (max-width: 1439px) {
+  :root {
+    --panel-w: 20rem;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-live: var(--live);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-axis-x: var(--axis-x);
+  --color-axis-y: var(--axis-y);
+  --color-axis-z: var(--axis-z);
+  --color-live-strong: var(--live-strong);
+  --font-sans: 'Plus Jakarta Sans Variable', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+}

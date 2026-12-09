@@ -4,7 +4,7 @@
 .tg-dock {
   --tg-height: 340px;
   position: absolute;
-  /* Fallback position; the Studio shell places the dock (styles.css `.stage .tg-dock`,
+  /* Fallback position; the Studio shell places the dock (styles/places.css `.stage .tg-dock`,
      shell/places/lab.css). */
   left: 26rem;
   right: 22rem;

@@ -1,0 +1,36 @@
+/* Page defaults: body, focus ring, selection, links, code. */
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    transition:
+      background-color 0.2s ease-out,
+      color 0.2s ease-out;
+  }
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 35%, transparent);
+    color: var(--text);
+  }
+  a {
+    text-underline-offset: 2px;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+  }
+}

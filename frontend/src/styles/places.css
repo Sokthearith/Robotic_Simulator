@@ -1,0 +1,18 @@
+/* Feature panels that used to float sit in their place now (S2/S3 restyle them).
+   Unlayered, like the feature CSS files they override. */
+.context #sim-tools {
+  max-height: none;
+  overflow: visible;
+}
+.context .tn-panel {
+  position: static;
+  width: auto;
+  max-height: none;
+  box-shadow: none;
+}
+.stage .tg-dock {
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  box-shadow: var(--overlay-shadow);
+}

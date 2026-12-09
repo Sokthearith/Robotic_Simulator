@@ -1,0 +1,74 @@
+/* ---- responsive top bar (UI_DESIGN.md §8): 1536+, 1440, 1280 ---------------- */
+
+@media (min-width: 1536px) {
+  .tb-brand {
+    width: auto;
+    padding-left: 1.25rem;
+    padding-right: 0.5rem;
+  }
+  .tb-brand .tb-name {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .tb-xwide {
+    display: inline;
+  }
+}
+
+/* Below 1440 px: the robot and Calibrate words go (the controls keep their names),
+   the picker and the device button get narrower. */
+@media (max-width: 1439px) {
+  .tb-wide {
+    display: none;
+  }
+  .tb-narrow-only {
+    display: inline;
+  }
+  .tb-select {
+    max-width: 10rem;
+  }
+  .tb-device {
+    max-width: 10rem;
+  }
+  .topbar {
+    gap: 0.5rem;
+  }
+}
+
+/* Below 1024 px the context panel is a drawer over the view, closed at start. */
+@media (max-width: 1023px) {
+  .workspace,
+  html[data-panel='closed'] .workspace,
+  html[data-place='build'] .workspace {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  }
+  .context {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 35;
+    width: min(var(--panel-w), calc(100vw - var(--rail-w)));
+    box-shadow: var(--overlay-shadow);
+    transition:
+      transform 0.2s ease-out,
+      visibility 0s linear 0s;
+  }
+  html[data-panel='closed'] .context {
+    transform: translateX(100%);
+    transition:
+      transform 0.2s ease-out,
+      visibility 0s linear 0.2s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}

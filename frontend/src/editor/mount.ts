@@ -1,7 +1,7 @@
 /**
  * The robot editor, mounted in the app's **Build** place (Phase 8 S1,
  * ADR-0031; before that its own page, `/editor.html`, ADR-0016). The shell
- * imports this module the first time Build is visited (`shell/index.ts`).
+ * imports this module the first time Build is visited (`shell/places/build.ts`).
  *
  * Tabs (Builder, Robot, Diagram, Hardware) share one `EditorState`. Each
  * tab's view is a folder that mounts itself: `builder/` (Phase 7, ADR-0023,
