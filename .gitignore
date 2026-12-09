@@ -21,3 +21,8 @@ frontend/playwright-report/
 .vscode/
 .idea/
 .DS_Store
+
+# Kept on disk, not in the repo: a zip of the unpacked DCLabRobot library next to it,
+# and a nested near-copy of legacy/v6/.
+legacy/Arduino Library - Updated v0.2.0/DCLabRobot-0.2.0.zip
+legacy/v6/version 6/
