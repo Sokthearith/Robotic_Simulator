@@ -196,7 +196,7 @@ class HwEnable(_Request):
 
     type: Literal["hw.enable"] = "hw.enable"
     confirm_servos: dict[str, float] | None = None
-    """Phase 7 (ADR-0026, SAFETY.md rule 12; 📋 P7-T20): each RC servo joint that
+    """Phase 7 (ADR-0026, SAFETY.md rule 12; ✅ P7-T20): each RC servo joint that
     will jump, and the park angle (rad or m) the user was shown. Without it, or
     with a stale one, a robot with servos is refused with ``CONFIRM_NEEDED``."""
 
@@ -873,7 +873,7 @@ class HwMotion(_Reply):
     speed: float
     """Fraction of each joint's velocity limit, 0.05 to 1."""
     measured_only: list[str] | None = None
-    """Phase 7 (ADR-0026; 📋 P7-T20): encoder-only joints, left out of
+    """Phase 7 (ADR-0026; ✅ P7-T20): encoder-only joints, left out of
     ``hw.enable``: measured, never moved."""
 
 
@@ -952,7 +952,7 @@ class StepMetricsJson(_Strict):
     peak_time: float | None = None
     settling_time: float | None = None
     iae: float | None = None
-    """Phase 7 (📋 P7-T23): the integral of the absolute error, ∫|target − pos| dt
+    """Phase 7 (✅ P7-T23): the integral of the absolute error, ∫|target − pos| dt
     from the step's start (rad·s or m·s)."""
 
 
@@ -986,7 +986,7 @@ class HwGainsApplied(_Reply):
     gains: dict[str, float]
     """Every gain of the channel whose value the backend knows (it sent it), after the change."""
     source: Literal["sent", "device"] | None = None
-    """Phase 7 (ADR-0027; 📋 P7-T20): ``device`` for the reply to ``hw.gains.read``
+    """Phase 7 (ADR-0027; ✅ P7-T20): ``device`` for the reply to ``hw.gains.read``
     (read back with ``GET_GAINS``); absent or ``sent``: what the backend sent."""
 
 
@@ -1009,9 +1009,9 @@ class HwStepResult(_Reply):
     series: list[SeriesJson]
     """``target`` (the commanded ramp, ADR-0013), ``pos``, and ``err`` when streamed."""
     hints: list[str] | None = None
-    """Phase 7 (📋 P7-T23): tuning hints in plain words, for the channel's gain names."""
+    """Phase 7 (✅ P7-T23): tuning hints in plain words, for the channel's gain names."""
     gains: dict[str, float] | None = None
-    """Phase 7 (📋 P7-T23): the gains the step ran with (the last 5 runs are overlaid)."""
+    """Phase 7 (✅ P7-T23): the gains the step ran with (the last 5 runs are overlaid)."""
 
 
 class AnalysisSeries(_Reply):
@@ -1207,6 +1207,9 @@ class CalibProposalJson(_Strict):
     gear_ratio: float | None = None
     direction: Literal[1, -1] | None = None
     encoder2_invert: bool | None = None
+    encoder_invert: bool | None = None
+    """Phase 7 area G (additive): the motor encoder counts against the motor; saved
+    as ``encoder.invert`` in the profile (sent in ``CONFIGURE_JOINT``)."""
     zero_offset: float | None = None
     """Absolute joint encoders only (ADR-0028)."""
     gains: dict[str, float] | None = None

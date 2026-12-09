@@ -140,6 +140,8 @@ async function boot(): Promise<void> {
   };
   new ConnectWizardView(wizard);
   const shellView = new HardwareShellView(hardware, wizard);
+  // Phase 7 (P7-T20): the wizard's Enable motors asks about RC servos through the same dialog.
+  wizard.setServoAsk((servos) => shellView.confirmServos(servos));
   // Phase 7: Simulation 2.0's tools, each mounted once its task has landed (ui/sim/index.ts).
   const sim = mountSimTools({ ws, hardware, app, shellView });
   // Phase 5: Basic / Advanced, the telemetry dock (P5-T7) and the tuning panel (P5-T8).

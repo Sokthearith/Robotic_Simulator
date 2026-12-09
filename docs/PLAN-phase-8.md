@@ -27,7 +27,7 @@ One app, four places in a left rail; the right panel changes with the place.
 | **Build** | Robot builder, D-H table, kinematic diagram, URDF import/export (today's `editor.html`) |
 | **Simulate** | Joints, IK target, paths, programs, charts, jog, workspace cloud, views |
 | **Hardware** | Connect wizard, hardware setup v2 with wiring, profile, Enable motors |
-| **Lab** | Telemetry graphs, PID tuning, step tests; later the motor lab and calibration wizard |
+| **Lab** | Telemetry graphs, PID tuning, step tests, the motor lab and the calibration wizard |
 
 Top bar: robot picker · Simulate/Hardware · Enable motors · STOP · theme ·
 help. Status bar: mode, connection, fps, IK time, faults. Routes `#/build`,
@@ -40,7 +40,6 @@ help. Status bar: mode, connection, fps, IK time, faults. Routes `#/build`,
 | S1 | **Shell and design tokens:** new `styles.css` tokens for Studio (dark and light), the top bar, left rail, right panel, status bar, router, Basic/Advanced, hint and tooltip components; `docs/UI_DESIGN.md` rewritten for Studio | one builder, first |
 | S2 | **Build and Simulate places:** move the editor and the simulation panels into the shell, restyled | builder 1 |
 | S3 | **Hardware and Lab places:** connect wizard, hardware setup, telemetry and tuning into the shell, restyled | builder 2 |
-| S4 | *(optional, the Phase 7 follow-up)* **Motor lab and calibration wizard** in Lab, with SAFETY.md rules 11 and 12 and the servo enable dialog | after S2/S3, if the owner says go |
 
 No backend change in S1–S3. No new dependency (Tailwind and three are
 already in). The feature modules stay; only their mounting and styles change.
@@ -57,5 +56,5 @@ already in). The feature modules stay; only their mounting and styles change.
 
 ## Rough time
 
-About a day of builder time (6–10 hours) for S1–S3; S4 adds about an hour
-and a half.
+About a day of builder time (6–10 hours) for S1–S3. The motor lab and
+calibration wizard (Phase 7 area G) are built; S3 moves them into Lab.

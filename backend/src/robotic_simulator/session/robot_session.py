@@ -454,6 +454,8 @@ class RobotSession:
             ) from None
         except ValueError as exc:
             raise SessionError("BAD_MESSAGE", str(exc)) from None
+        if hardware.measured_only:
+            target = _pin_measured(model, hardware, target)
         report = check_collision(model, forward_kinematics(model, target))  # rule 7
         if not report.ok:
             raise SessionError(
@@ -559,3 +561,30 @@ def _violation(model: RobotModel, v: LimitViolation) -> str:
     lower = "-inf" if v.lower is None else f"{v.lower:.6g}"
     upper = "inf" if v.upper is None else f"{v.upper:.6g}"
     return f"{v.joint}: {v.value:.6g} is outside [{lower}, {upper}] {unit}"
+
+
+MEASURED_ONLY_TOL = math.radians(1.0)
+"""How far (rad or m) a command may ask an encoder-only joint to move before it is refused."""
+
+
+def _pin_measured(
+    model: RobotModel, hardware: HardwareJoints, target: tuple[float, ...]
+) -> tuple[float, ...]:
+    """Encoder-only joints (ADR-0026) stay where they are measured: a command that
+    leaves them there is sent with their measured value; one that would move
+    one is refused, so nothing is checked against a pose the robot can't take."""
+    measured = hardware.read().q
+    out = list(target)
+    for i, name in enumerate(model.joint_order):
+        if name not in hardware.measured_only:
+            continue
+        if abs(target[i] - measured[i]) > MEASURED_ONLY_TOL:
+            raise SessionError(
+                "HW_NOT_READY",
+                f"'{name}' has no motor (encoder only): it is measured, never moved, "
+                "so nothing was sent",
+                hint="Move it by hand, or choose a target that leaves it where it is",
+                details=[name],
+            )
+        out[i] = measured[i]
+    return tuple(out)

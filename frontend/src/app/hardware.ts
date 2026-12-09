@@ -30,6 +30,7 @@ import type {
   Mode,
 } from '../api/messages';
 import { WsRequestError, type ConnectionStatus, type WsClient } from '../api/ws';
+import { enableWithServos, type ServoAsk } from './servos';
 import {
   FIRST_SPEED,
   MOTION_REFUSALS,
@@ -73,6 +74,8 @@ export interface ShellError {
 export interface MotionState {
   enabled: boolean;
   speed: number;
+  /** Phase 7 (ADR-0026): encoder-only joints the enable left out: measured, never moved. */
+  measuredOnly?: string[];
 }
 
 export interface ShellState {
@@ -178,7 +181,9 @@ export class HardwareShell {
       client.on('session.mode', (msg) =>
         this.patch(msg.mode === 'hardware' ? { mode: msg.mode } : { mode: msg.mode, motion: MOTORS_OFF, stale: false }),
       ),
-      client.on('hw.motion', (msg) => this.patch({ motion: { enabled: msg.enabled, speed: msg.speed } })),
+      client.on('hw.motion', (msg) =>
+        this.patch({ motion: motionOf(msg) }),
+      ),
       client.on('state', (msg) => {
         const stale = msg.mode === 'hardware' && msg.source === 'hardware' && msg.stale === true;
         if (stale !== this.s.stale) this.patch({ stale });
@@ -257,8 +262,11 @@ export class HardwareShell {
     this.patch({ joints: [...joints], zeroed: [] });
   }
 
-  /** *Enable motors*. True when the motors are on. A refusal goes to `refusal`, in plain words. */
-  async enable(): Promise<boolean> {
+  /**
+   * *Enable motors*. True when the motors are on. A refusal goes to `refusal`, in plain words.
+   * With RC servos (ADR-0026), `askServos` shows each servo's park angle first (`app/servos.ts`).
+   */
+  async enable(askServos?: ServoAsk | null): Promise<boolean> {
     const view = enableButtonView(this.s);
     if (this.s.motionBusy || !view.shown) return false;
     if (view.on) return true;
@@ -266,7 +274,7 @@ export class HardwareShell {
       this.patch({ refusal: view.blocked });
       return false;
     }
-    return this.motionRequest('enable', () => this.client.request({ type: 'hw.enable' }));
+    return this.motionRequest('enable', () => enableWithServos(this.client, askServos));
   }
 
   /** *Disable motors*: the robot stops where it is and holds no more. */
@@ -333,12 +341,12 @@ export class HardwareShell {
 
   private async motionRequest(
     what: 'enable' | 'disable' | 'speed',
-    send: () => Promise<{ enabled: boolean; speed: number }>,
+    send: () => Promise<{ enabled: boolean; speed: number; measured_only?: string[] }>,
   ): Promise<boolean> {
     this.patch({ motionBusy: what, refusal: null });
     try {
       const reply = await send();
-      this.patch({ motion: { enabled: reply.enabled, speed: reply.speed } });
+      this.patch({ motion: motionOf(reply) });
       return what === 'disable' ? !reply.enabled : reply.enabled;
     } catch (err) {
       const e = toShellError(err);
@@ -436,6 +444,11 @@ export class HardwareShell {
     this.s = { ...this.s, ...change };
     for (const listener of this.listeners) listener(this.s);
   }
+}
+
+/** `hw.motion` as the shell keeps it; `measuredOnly` only when some joint is. */
+function motionOf(m: { enabled: boolean; speed: number; measured_only?: string[] }): MotionState {
+  return { enabled: m.enabled, speed: m.speed, ...(m.measured_only?.length ? { measuredOnly: [...m.measured_only] } : {}) };
 }
 
 function upsertFault(faults: LatchedFault[], fault: LatchedFault): LatchedFault[] {

@@ -85,6 +85,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from robotic_simulator.analysis.hints import tuning_hints
 from robotic_simulator.api import schemas as s
 from robotic_simulator.hardware import mapping as hwmap
 from robotic_simulator.hardware.devices.client import DeviceError, Nacked, RequestTimeout
@@ -103,6 +104,7 @@ from robotic_simulator.hardware.manager import (
     Stopped,
     TelemetryFrame,
 )
+from robotic_simulator.hardware.profiles import store
 from robotic_simulator.hardware.profiles.profile import ChannelConfig, HardwareProfile
 from robotic_simulator.hardware.protocol.messages import ChannelCapabilities, Disable
 from robotic_simulator.hardware.transports.serial import DEFAULT_BAUD
@@ -138,6 +140,11 @@ STEP_BAND = 0.02
 STEP_PRE_S = 0.1
 """How much telemetry before the step a ``hw.step`` recording keeps."""
 STEP_POLL_S = 0.02
+SERVO = "rc_servo"
+NO_MOTOR = "none"
+"""Phase 7 motor types (ADR-0026): an RC servo; an encoder-only channel."""
+SERVO_CONFIRM_TOL = 1e-4
+"""``confirm_servos``: how close (rad or m) each park angle must be to the one shown."""
 
 
 class SessionHardware:
@@ -186,6 +193,10 @@ class SessionHardware:
         self._parts = (self.calibration, self.lab, self.telemetry_auto)
 
     # -- lifecycle ------------------------------------------------------------
+    def push(self, msg: BaseModel) -> None:
+        """Send an unsolicited message to this session (the event loop's thread only)."""
+        self._push(msg)
+
     def attach(self) -> None:
         """Start receiving hardware events (the WebSocket opened)."""
         self.manager.attach(self.id, self._on_event)
@@ -253,31 +264,75 @@ class SessionHardware:
             raise _profile_refused(problems)
         self.profile = renamed
 
-    def _refuse_servo_and_encoder_only(self, mapping: hwmap.RobotMapping) -> None:
-        """RC servo and encoder-only joints can't be enabled yet (Phase 7).
+    # -- Phase 7 joints (P7-T20, ADR-0026) ------------------------------------
+    def channel_config(self, device: str, channel: int) -> ChannelConfig | None:
+        """The profile's settings for a channel (device names are device ids)."""
+        if self.profile is None or (d := self.profile.device(device)) is None:
+            return None
+        return d.channel(channel)
 
-        A servo jumps to its first command, so SAFETY.md rule 12 needs a warning
-        dialog before every enable; an encoder-only joint has no motor. Both come
-        with the motor lab and calibration follow-up; until then ``hw.enable``
-        refuses them in plain words, before anything is sent."""
-        if self.profile is None:
-            return
-        refused: list[str] = []
+    def motor_kind(self, device: str, channel: int) -> str | None:
+        """The channel's motor type: the profile's, else the one type the device
+        lists for it when that is ``rc_servo`` or ``none`` (a servo or encoder-only
+        channel); ``None`` when neither says."""
+        cfg = self.channel_config(device, channel)
+        kind = cfg.motor.get("type") if cfg is not None else None
+        if isinstance(kind, str):
+            return kind
+        dev = self.manager.devices.get(device)
+        caps = _channel_capabilities(dev, channel) if dev is not None else None
+        if caps is not None and len(caps.motor) == 1 and caps.motor[0] in (SERVO, NO_MOTOR):
+            return caps.motor[0]
+        return None
+
+    def servo_parks(self, mapping: hwmap.RobotMapping) -> dict[str, float]:
+        """Each RC servo joint and the joint position it jumps to at Enable motors:
+        the profile's ``servo.park``, else the device's own default (actuator 0)."""
+        parks: dict[str, float] = {}
         for c in mapping.channels:
-            d = self.profile.device(c.device)
-            cfg = d.channel(c.channel) if d is not None else None
-            motor = cfg.motor if cfg is not None else None
-            kind = motor.get("type") if isinstance(motor, dict) else getattr(motor, "type", None)
-            if kind in ("rc_servo", "none"):
-                refused.append(c.joint)
-        if refused:
-            raise SessionError(
-                "HW_NOT_READY",
-                f"{_listed(refused)}: RC servo and encoder-only joints can't be enabled yet",
-                hint="The servo warning dialog comes with the motor lab and calibration "
-                "follow-up; until then, map only motor-driven joints",
-                details=refused,
+            if self.motor_kind(c.device, c.channel) != SERVO:
+                continue
+            cfg = self.channel_config(c.device, c.channel)
+            park = cfg.servo.park if cfg is not None and cfg.servo is not None else None
+            parks[c.joint] = park if park is not None else c.mapping.to_joint(0.0)
+        return parks
+
+    def measured_only(self, mapping: hwmap.RobotMapping) -> list[str]:
+        """The encoder-only joints (motor type ``none``): measured, never moved."""
+        return [
+            c.joint for c in mapping.channels if self.motor_kind(c.device, c.channel) == NO_MOTOR
+        ]
+
+    def _confirm_servos(
+        self, model: RobotModel, parks: dict[str, float], confirmed: Mapping[str, float] | None
+    ) -> None:
+        """SAFETY.md rule 12: every enable names each servo and its park angle, and
+        the user confirms exactly that list (``confirm_servos``)."""
+        if not parks:
+            return
+        given = dict(confirmed or {})
+        if set(given) == set(parks) and all(
+            abs(given[j] - park) <= SERVO_CONFIRM_TOL for j, park in parks.items()
+        ):
+            return
+        shown = [f"{j} ({_quantity(model, j, park)})" for j, park in parks.items()]
+        if len(parks) == 1:
+            ((joint, park),) = parks.items()
+            message = (
+                f"the servo joint {joint} will jump to its park angle "
+                f"({_quantity(model, joint, park)}) when the motors are enabled"
             )
+        else:
+            message = (
+                f"the servo joints {_listed(shown)} will jump to their park angles "
+                "when the motors are enabled"
+            )
+        raise SessionError(
+            "CONFIRM_NEEDED",
+            message,
+            hint="Check that nothing is in the way, then confirm",
+            details={"servos": {j: round(park, 7) for j, park in parks.items()}},
+        )
 
     def _profile_problems(self, device: str, channel: int) -> list[str]:
         """What the profile in use asks of this channel that the device doesn't list."""
@@ -392,7 +447,7 @@ class SessionHardware:
                     await self.release(stop=False)  # the joints used the old mapping
                 return [self._mapping_message(re)]
             case s.HwEnable():
-                return await self._enable(re)
+                return await self._enable(re, msg.confirm_servos)
             case s.HwDisable():
                 return await self._disable(re)
             case s.HwSpeed(fraction=fraction):
@@ -438,11 +493,10 @@ class SessionHardware:
                 return await self.lab.handle(msg, re)
             case s.HwTelemetryAuto():
                 return await self.telemetry_auto.handle(msg, re)
-            case s.HwGainsRead() | s.HwGainsSave():
-                raise SessionError(
-                    "NOT_AVAILABLE",
-                    f"'{msg.type}' isn't available in this version yet: it comes with P7-T20",
-                )
+            case s.HwGainsRead():
+                return await self._gains_read(msg, re)
+            case s.HwGainsSave():
+                return self._gains_save(msg, re)
         raise SessionError("BAD_MESSAGE", f"unhandled message type {type(msg).__name__}")
 
     async def _connect(self, spec: ConnectSpec) -> str:
@@ -535,7 +589,8 @@ class SessionHardware:
         if caps is None:
             return
         where = f"channel {channel} of '{device}'"
-        if "position" not in caps.control:
+        encoder_only = self.motor_kind(device, channel) == NO_MOTOR
+        if "position" not in caps.control and not encoder_only:
             raise SessionError(
                 "NOT_SUPPORTED",
                 f"{where} can't be told a position to go to "
@@ -574,7 +629,9 @@ class SessionHardware:
         )
 
     # -- motion ---------------------------------------------------------------
-    async def _enable(self, re: str | None) -> list[BaseModel]:
+    async def _enable(
+        self, re: str | None, confirm_servos: Mapping[str, float] | None = None
+    ) -> list[BaseModel]:
         session = self.session
         if session.mode != "hardware":
             raise SessionError(
@@ -606,13 +663,32 @@ class SessionHardware:
         ]
         if problems:
             raise _profile_refused(problems)
-        self._refuse_servo_and_encoder_only(mapping)
-        await self._check_homed(mapping, devices)
-        q0 = await self._measured(model, mapping)
+        parks = self.servo_parks(mapping)
+        measured_only = self.measured_only(mapping)
+        for joint, park in parks.items():
+            lim = model.joint(joint).limits
+            if (lim.lower is not None and park < lim.lower) or (
+                lim.upper is not None and park > lim.upper
+            ):
+                raise SessionError(
+                    "HW_NOT_READY",
+                    f"the servo joint {joint} would jump to {_quantity(model, joint, park)}, "
+                    "outside its limits",
+                    hint="Set the servo's park angle in the profile inside the joint limits",
+                )
+        self._confirm_servos(model, parks, confirm_servos)  # rule 12
+        await self._check_homed(mapping, devices, exempt=set(parks))  # servos count as homed
+        q0 = await self._measured(model, mapping, parks)
 
         try:
             hardware = HardwareJoints(
-                model, mapping, devices, profile=self.profile, q0=q0, clock=session.clock
+                model,
+                mapping,
+                devices,
+                profile=self.profile,
+                q0=q0,
+                clock=session.clock,
+                measured_only=measured_only,
             )
         except HardwareConfigError as exc:
             raise SessionError(
@@ -627,6 +703,7 @@ class SessionHardware:
         try:
             await self._disable_enabled_channels(mapping, devices)
             await hardware.configure()  # CONFIGURE_JOINT: limits, motor, encoder (rule 2)
+            await self._profile_gains(mapping, devices)  # ADR-0027
             await hardware.enable()
             async with self.lock:
                 # Things may have changed while the device answered.
@@ -720,8 +797,28 @@ class SessionHardware:
                 details=latched,
             )
 
+    async def _profile_gains(
+        self, mapping: hwmap.RobotMapping, devices: dict[str, ManagedDevice]
+    ) -> None:
+        """The profile's ``gains`` (ADR-0027), with ``SET_GAINS``, at every Enable
+        motors: the names the channel lists, on a device with ``pid_tuning``."""
+        for c in mapping.channels:
+            cfg = self.channel_config(c.device, c.channel)
+            dev = devices[c.device]
+            caps = _channel_capabilities(dev, c.channel)
+            features = dev.info.capabilities.features if dev.info is not None else []
+            if cfg is None or not cfg.gains or caps is None or "pid_tuning" not in features:
+                continue
+            gains = {k: v for k, v in cfg.gains.items() if k in (caps.gains or [])}
+            if gains:
+                await self.manager.set_gains(self.id, c.device, c.channel, gains)
+
     @staticmethod
-    async def _check_homed(mapping: hwmap.RobotMapping, devices: dict[str, ManagedDevice]) -> None:
+    async def _check_homed(
+        mapping: hwmap.RobotMapping,
+        devices: dict[str, ManagedDevice],
+        exempt: set[str] | frozenset[str] = frozenset(),
+    ) -> None:
         """Rule 8: no enable while a mapped joint isn't homed. Only devices that can
         home (``set_zero`` in ``features``) are asked; a device without it reports a
         position it vouches for (an absolute encoder, or ``zero_offset`` in the
@@ -732,7 +829,7 @@ class SessionHardware:
                 continue
             status = await dev.client.status()
             for c in mapping.channels:
-                if c.device != name:
+                if c.device != name or c.joint in exempt:
                     continue
                 if c.channel >= len(status.channels) or not status.channels[c.channel].homed:
                     not_homed.append(c.joint)
@@ -747,9 +844,15 @@ class SessionHardware:
                 details=not_homed,
             )
 
-    async def _measured(self, model: RobotModel, mapping: hwmap.RobotMapping) -> list[float]:
+    async def _measured(
+        self,
+        model: RobotModel,
+        mapping: hwmap.RobotMapping,
+        parks: Mapping[str, float] | None = None,
+    ) -> list[float]:
         """The measured pose from the latest telemetry; the joints start there, so the
-        first move is relative to where the robot really is."""
+        first move is relative to where the robot really is. An RC servo starts at
+        its park angle: it jumps there when enabled."""
         deadline = time.monotonic() + TELEMETRY_WAIT_S
         while True:
             positions: dict[tuple[str, int], float] = {}
@@ -771,6 +874,8 @@ class SessionHardware:
                 )
             await asyncio.sleep(0.01)
         q0 = list(mapping.positions_to_joints(positions))
+        for joint, park in (parks or {}).items():
+            q0[list(model.joint_order).index(joint)] = park
         try:
             check_command(model, q0)
         except ValueError as exc:
@@ -921,6 +1026,144 @@ class SessionHardware:
         return [
             s.HwGainsApplied(re=re, joint=msg.joint, device=device, channel=channel, gains=finite)
         ]
+
+    async def _gains_read(self, msg: s.HwGainsRead, re: str | None) -> list[BaseModel]:
+        """``hw.gains.read``: ``GET_GAINS`` (ADR-0027), the gains the channel runs with."""
+        joint = self.mapped(msg.joint)
+        dev = self.manager.device(joint.device)
+        features = dev.info.capabilities.features if dev.info is not None else []
+        if "get_gains" not in features:
+            raise SessionError(
+                "NOT_SUPPORTED",
+                f"device '{joint.device}' can't read its gains back (no get_gains in "
+                f"its features: {_listed(features)})",
+                hint="The gains the backend sent are shown instead",
+            )
+        try:
+            gains = await dev.client.get_gains(joint.channel)
+        except DeviceError as exc:
+            raise _device_error(exc) from exc
+        return [
+            s.HwGainsApplied(
+                re=re,
+                joint=msg.joint,
+                device=joint.device,
+                channel=joint.channel,
+                gains={k: v for k, v in gains.items() if math.isfinite(v)},
+                source="device",
+            )
+        ]
+
+    def _gains_save(self, msg: s.HwGainsSave, re: str | None) -> list[BaseModel]:
+        """``hw.gains.save``: the channel's applied gains into the profile (ADR-0027;
+        never the board's flash)."""
+        joint = self.mapped(msg.joint)
+        dev = self.manager.device(joint.device)
+        gains = {
+            k: v for k, v in dev.client.gains.get(joint.channel, {}).items() if math.isfinite(v)
+        }
+        if not gains:
+            raise SessionError(
+                "HW_NOT_READY",
+                f"the gains of '{msg.joint}' aren't known, so there is nothing to save",
+                hint="Set them (hw.gains) or read them from the device (hw.gains.read) first",
+            )
+        return [self.save_to_profile(msg.profile, {msg.joint: store.JointUpdate(gains=gains)}, re)]
+
+    def mapped(self, joint: str) -> s.JointMapping:
+        """This session's mapping of ``joint``; ``HW_NOT_READY`` when it has none."""
+        entry = self.mapping.get(joint)
+        if entry is None:
+            raise SessionError(
+                "HW_NOT_READY",
+                f"joint '{joint}' isn't mapped to a device channel",
+                hint="Map it first (hw.map)",
+            )
+        return entry
+
+    def save_to_profile(
+        self, name: str | None, updates: Mapping[str, store.JointUpdate], re: str | None
+    ) -> s.HwProfileSaved:
+        """Write ``updates`` into profile ``name`` (default: the one in use), then use it
+        from the next Enable motors on (ADR-0027)."""
+        model = self.session.model
+        if model is None:
+            raise SessionError(
+                "NO_ROBOT", "no robot loaded", hint="Send session.load_robot {name} first"
+            )
+        if name is None:
+            if self.profile is None:
+                raise SessionError(
+                    "BAD_MESSAGE",
+                    "no hardware profile is in use, so say which one to write (profile)",
+                    hint="Give a profile name: it is saved in your user folder",
+                )
+            name = self.profile.name
+        try:
+            doc = store.read_document(name)
+            if doc is None:
+                doc = store.new_document(model.name, self._new_channels(model))
+            saved: list[str] = []
+            for joint, update in updates.items():
+                words = store.apply(doc, joint, update)
+                if words:
+                    saved.append(f"{joint}: {', '.join(words)}")
+            profile = store.save(name, doc, model)
+        except store.ProfileWriteError as exc:
+            raise SessionError("BAD_MESSAGE", str(exc)) from None
+        ids = {
+            c.device: self.mapping[c.joint].device
+            for c in profile.mapping
+            if c.joint in self.mapping
+        }
+        try:
+            self.use_profile(profile, ids)
+        except SessionError as exc:
+            log.warning("profile %s saved but not used: %s", name, exc.message)
+        return s.HwProfileSaved(re=re, profile=name, joints=list(updates), saved=saved)
+
+    def _new_channels(self, model: RobotModel) -> list[store.NewChannel]:
+        """The session's mapping as the channels of a new profile."""
+        out: list[store.NewChannel] = []
+        for joint in model.joint_order:
+            m = self.mapping.get(joint)
+            if m is None:
+                continue
+            dev = self.manager.device(m.device)
+            kind = dev.transport.get("kind")
+            if kind == "serial":
+                transport: dict[str, Any] = {
+                    "type": "serial",
+                    "port": dev.transport.get("port"),
+                    "baud": dev.transport.get("baud", DEFAULT_BAUD),
+                }
+            elif kind in ("fake", "loopback"):
+                transport = {"type": "fake"}
+            else:
+                raise store.ProfileWriteError(
+                    f"device '{m.device}' is a network device: start its profile in the "
+                    "hardware setup, then save to it"
+                )
+            caps = _channel_capabilities(dev, m.channel)
+            if caps is None or not caps.motor or not caps.encoder:
+                raise store.ProfileWriteError(
+                    f"device '{m.device}' didn't say what channel {m.channel} has: start "
+                    "the profile in the hardware setup"
+                )
+            out.append(
+                store.NewChannel(
+                    joint=joint,
+                    device=m.device,
+                    transport=transport,
+                    channel=m.channel,
+                    motor=self.motor_kind(m.device, m.channel) or caps.motor[0],
+                    encoder=caps.encoder[0],
+                    gear_ratio=m.gear_ratio,
+                    direction=m.direction,
+                    zero_offset=m.zero_offset,
+                )
+            )
+        return out
 
     # -- recordings and analysis (Phase 5, ADR-0012, ADR-0013) ------------------
     def _not_watching(self, device: str | None) -> None:
@@ -1083,6 +1326,9 @@ class SessionHardware:
         except ValueError as exc:
             raise SessionError("HW_NOT_READY", f"nothing was recorded: {exc}") from None
         length = "m" if model.joint(msg.joint).type == "prismatic" else "rad"
+        gains = self._gains_of((channel,)).get(msg.joint)
+        dev = self.manager.devices.get(channel.device)
+        caps = _channel_capabilities(dev, channel.channel) if dev is not None else None
         try:
             metrics, tracking, series = await asyncio.to_thread(
                 tuning.step_result,
@@ -1097,6 +1343,7 @@ class SessionHardware:
                 f"the step couldn't be measured: {exc}",
                 hint="Try a larger step, or check that the joint really moves",
             ) from None
+        names = list(caps.gains or []) if caps is not None else list(gains or {})
         return [
             s.HwStepResult(
                 re=re,
@@ -1105,6 +1352,8 @@ class SessionHardware:
                 metrics=metrics,
                 tracking=tracking,
                 series=series,
+                hints=tuning_hints(metrics, names),
+                gains=gains,
             )
         ]
 
@@ -1327,7 +1576,18 @@ class SessionHardware:
 
     # -- messages -------------------------------------------------------------
     def _motion_message(self, re: str | None = None) -> s.HwMotion:
-        return s.HwMotion(re=re, enabled=self.session.enabled, speed=self.session.speed)
+        hardware = self.session.hardware
+        measured = (
+            [j for j in hardware.model.joint_order if j in hardware.measured_only]
+            if hardware is not None and self.session.enabled
+            else []
+        )
+        return s.HwMotion(
+            re=re,
+            enabled=self.session.enabled,
+            speed=self.session.speed,
+            measured_only=measured or None,
+        )
 
     def _device_message(self, event: DeviceChanged, re: str | None = None) -> s.HwDevice:
         if event.controller is None:
@@ -1463,6 +1723,13 @@ def _confirm_needed(held: Mapping[str, Mapping[str, float | None]]) -> SessionEr
         hint="Check the value, then send it again with confirm",
         details={"gains": {name: dict(change) for name, change in held.items()}},
     )
+
+
+def _quantity(model: RobotModel, joint: str, value: float) -> str:
+    """A joint value for people: degrees, or millimetres for a sliding joint."""
+    if model.joint(joint).type == "prismatic":
+        return f"{value * 1000:.0f} mm"
+    return f"{math.degrees(value):.0f}°"
 
 
 def _listed(names: list[str] | tuple[str, ...]) -> str:

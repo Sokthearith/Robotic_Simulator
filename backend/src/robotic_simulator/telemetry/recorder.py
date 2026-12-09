@@ -5,7 +5,8 @@ numpy ring buffer of the last ``BUFFER_SECONDS`` of ``TELEMETRY`` frames (the
 device clock ``t`` and every streamed field of every channel, in **actuator**
 units, as the device sends them). Recordings are cut from those buffers and
 converted to the **joint side** with the session's mapping, exactly as
-``hw.state`` does (``JointMapping.to_joint`` for ``pos``,
+``hw.state`` does (``JointMapping.to_joint`` for ``pos`` and Phase 7's
+``pos2``, the joint encoder,
 ``JointMapping.velocity_to_joint`` for ``vel`` and ``err``; ``cur`` and
 ``out`` stay as sent).
 
@@ -42,7 +43,7 @@ from robotic_simulator.analysis.types import (
     Recording,
     TelemetryFieldName,
 )
-from robotic_simulator.hardware.manager import TELEMETRY_FIELDS, TelemetryFrame
+from robotic_simulator.hardware.manager import STREAMED_FIELDS, TelemetryFrame
 from robotic_simulator.hardware.mapping import ChannelMapping, JointMapping
 from robotic_simulator.telemetry import (
     BUFFER_SECONDS,
@@ -72,7 +73,7 @@ def joint_side(
     ``cur`` and ``out`` unchanged. Works element-wise on arrays."""
     out: dict[TelemetryFieldName, FloatArray] = {}
     for name, values in fields.items():
-        if name == "pos":
+        if name in ("pos", "pos2"):
             out[name] = np.asarray(mapping.to_joint(values), dtype=np.float64)
         elif name in ("vel", "err"):
             out[name] = np.asarray(mapping.velocity_to_joint(values), dtype=np.float64)
@@ -185,17 +186,17 @@ class TelemetryRecorder:
         rate_hz: int,
         firmware: str | None = None,
     ) -> None:
-        unknown = [f for f in fields if f not in TELEMETRY_FIELDS]
+        unknown = [f for f in fields if f not in STREAMED_FIELDS]
         if unknown:
             raise ValueError(
-                f"unknown telemetry field(s) {unknown}; known: {list(TELEMETRY_FIELDS)}"
+                f"unknown telemetry field(s) {unknown}; known: {list(STREAMED_FIELDS)}"
             )
         if isinstance(rate_hz, bool) or not isinstance(rate_hz, int) or rate_hz <= 0:
             raise ValueError(f"rate_hz must be a positive whole number, got {rate_hz!r}")
         if self._active is not None and device in self._active.marks:
             self._finish(notify=True)
         wanted = set(fields)
-        kept: tuple[TelemetryFieldName, ...] = tuple(f for f in TELEMETRY_FIELDS if f in wanted)
+        kept: tuple[TelemetryFieldName, ...] = tuple(f for f in STREAMED_FIELDS if f in wanted)
         self._rings[device] = _Ring(kept, rate_hz)
         if firmware is not None:
             self._firmware[device] = firmware

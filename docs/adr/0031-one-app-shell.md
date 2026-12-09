@@ -34,7 +34,7 @@ ADR-0023's "own page").
 - Playwright specs that open `/editor.html` move to `/#/build`.
 - The main app and the editor share one WebSocket session; the editor's REST
   calls are unchanged.
-- The motor lab and calibration wizard (Phase 7 area G) get a home in Lab.
+- The motor lab and calibration wizard (Phase 7 area G, built in the current app) move into Lab.
 
 ## Revisit if
 The app outgrows framework-free DOM code (ADR-0016's ~10,000-line DOM

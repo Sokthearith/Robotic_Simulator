@@ -45,13 +45,18 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from robotic_simulator.hardware.devices.client import DeviceClient, DeviceError
 from robotic_simulator.hardware.manager import TELEMETRY_HZ, TelemetryFrame
-from robotic_simulator.hardware.mapping import ChannelKey, RobotMapping
+from robotic_simulator.hardware.mapping import (
+    ChannelKey,
+    ChannelMapping,
+    JointMapping,
+    RobotMapping,
+)
 from robotic_simulator.hardware.profiles.profile import ChannelConfig, HardwareProfile
 from robotic_simulator.hardware.protocol.messages import (
     ConfigureJoint,
@@ -259,6 +264,7 @@ class HardwareJoints(JointStateSource):
         telemetry_period: float | None = None,
         stale_frames: float = STALE_FRAMES,
         clock: Callable[[], float] = time.monotonic,
+        measured_only: Collection[str] = (),
     ) -> None:
         problems: list[str] = []
         if tuple(mapping.joint_order) != model.joint_order:
@@ -287,6 +293,9 @@ class HardwareJoints(JointStateSource):
         self._devices = {name: devices[name] for name in mapping.devices}
         self._names = {dev.id: name for name, dev in self._devices.items()}
         self._configs = _channel_configs(mapping, profile)
+        self.measured_only = frozenset(measured_only)
+        """Phase 7 (ADR-0026): encoder-only joints. Configured and read, never
+        enabled or sent a setpoint; their ``q_cmd`` is what they measure."""
         self._loop = loop if loop is not None else asyncio.get_running_loop()
         self._clock = clock
         self._fixed_period = telemetry_period
@@ -357,6 +366,10 @@ class HardwareJoints(JointStateSource):
         """
         accepted, caps = check_command(self.model, q, qd_max)
         targets = setpoints(self.mapping, accepted, caps)
+        for joint in self.measured_only:
+            c = self.mapping.for_joint(joint)
+            if c is not None:
+                targets.pop(c.key, None)
         with self._lock:
             self._generation += 1
             self._post(self._dispatch, targets)
@@ -377,6 +390,12 @@ class HardwareJoints(JointStateSource):
         n = len(q_cmd)
         q = self.mapping.positions_to_joints(pos, fallback=q_cmd)
         qd = self.mapping.velocities_to_joints(vel, fallback=(0.0,) * n)
+        if self.measured_only:  # never commanded: they stay where they are measured
+            order = self.model.joint_order
+            q_cmd = tuple(
+                q[i] if name in self.measured_only else v
+                for i, (name, v) in enumerate(zip(order, q_cmd, strict=True))
+            )
         t = min(received) if len(received) == len(self._devices) else self._clock()
         return JointState(t=t, q=q, qd=qd, q_cmd=q_cmd)
 
@@ -444,27 +463,25 @@ class HardwareJoints(JointStateSource):
                 self._client(c.device).request(
                     ConfigureJoint,
                     ch=c.channel,
-                    motor=dict(cfg.motor) if cfg else {},
-                    encoder=dict(cfg.encoder) if cfg else {},
                     limits=limits[c.key],
                     pid=_pid(cfg),
                     stop_mode=stop_mode,
+                    **channel_settings(cfg, c.mapping),
                 )
             )
         await _all(requests)
         self._configured = True
 
     async def enable(self) -> None:
-        """``ENABLE`` every mapped channel. Raises the first ``DeviceError``."""
-        await _all(
-            self._client(c.device).request(Enable, ch=c.channel) for c in self.mapping.channels
-        )
+        """``ENABLE`` every mapped channel with a motor. Raises the first ``DeviceError``."""
+        await _all(self._client(c.device).request(Enable, ch=c.channel) for c in self._driven())
 
     async def disable(self) -> None:
-        """``DISABLE`` every mapped channel. Raises the first ``DeviceError``."""
-        await _all(
-            self._client(c.device).request(Disable, ch=c.channel) for c in self.mapping.channels
-        )
+        """``DISABLE`` every mapped channel with a motor. Raises the first ``DeviceError``."""
+        await _all(self._client(c.device).request(Disable, ch=c.channel) for c in self._driven())
+
+    def _driven(self) -> list[ChannelMapping]:
+        return [c for c in self.mapping.channels if c.joint not in self.measured_only]
 
     async def aclose(self) -> None:
         """Stop accepting commands and cancel pending waits. Sends nothing."""
@@ -582,6 +599,32 @@ def _channel_configs(
         cfg = device.channel(c.channel) if device is not None else None
         if cfg is not None:
             out[c.key] = cfg
+    return out
+
+
+def channel_settings(cfg: ChannelConfig | None, mapping: JointMapping) -> dict[str, Any]:
+    """``CONFIGURE_JOINT``'s ``motor`` and ``encoder`` and its Phase 7 fields for one
+    channel, from the profile (none: the board's own settings).
+
+    An RC servo's ``servo`` block goes into ``motor`` (``park`` as the actuator
+    position); the joint encoder (``encoder2``) is sent with its ``cpr`` and a
+    ``ratio`` that defaults to the mapping's gear ratio, so ``pos2`` reads like
+    ``pos`` when the gear is right (ADR-0025)."""
+    if cfg is None:
+        return {"motor": {}, "encoder": {}}
+    motor = dict(cfg.motor)
+    if cfg.servo is not None:
+        motor.update(
+            min_us=cfg.servo.min_us,
+            max_us=cfg.servo.max_us,
+            range=cfg.servo.range,
+            park=mapping.to_actuator(cfg.servo.park),
+        )
+    out: dict[str, Any] = {"motor": motor, "encoder": dict(cfg.encoder)}
+    if cfg.encoder2 is not None:
+        out["encoder2"] = {"ratio": abs(mapping.gear_ratio), **cfg.encoder2}
+    if cfg.pid_source is not None:
+        out["pid_source"] = cfg.pid_source
     return out
 
 

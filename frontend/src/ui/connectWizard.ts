@@ -56,6 +56,7 @@ import type {
   StateMessage,
 } from '../api/messages';
 import { WsRequestError, type WsClient } from '../api/ws';
+import { enableWithServos, type ServoAsk } from '../app/servos';
 import { displayUnit } from '../robots/description';
 import {
   addZeroed,
@@ -409,6 +410,8 @@ export class ConnectWizard {
   private readonly unsubscribe: (() => void)[];
   /** Per joint: shows a jog's result if the target is never reached. */
   private readonly settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** RC servos (ADR-0026): shows each servo's park angle before an enable; set with `setServoAsk`. */
+  private askServos: ServoAsk | null = null;
 
   constructor(
     private readonly client: WizardClient,
@@ -850,6 +853,11 @@ export class ConnectWizard {
     return !this.zeros().pending.includes(joint) && this.s.zeroed.some((z) => z.joint === joint);
   }
 
+  /** Phase 7 (P7-T20): the servo dialog, asked before every enable of a robot with RC servos. */
+  setServoAsk(ask: ServoAsk | null): void {
+    this.askServos = ask;
+  }
+
   /** "Turn on motors for testing": hardware mode (if needed), then `hw.enable`. */
   async motorsOn(): Promise<boolean> {
     if (this.s.busy || this.s.test.busy) return false;
@@ -1061,7 +1069,8 @@ export class ConnectWizard {
       this.onMode(reply.mode);
     }
     try {
-      const motion = await this.client.request({ type: 'hw.enable' });
+      // RC servos (ADR-0026): the servo dialog names each park angle first.
+      const motion = await enableWithServos(this.client, this.askServos);
       this.patchTest({ enabled: motion.enabled });
     } catch (err) {
       // The backend asks the device itself: a restart forgets its zeros (HW_NOT_HOMED names the joints).

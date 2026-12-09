@@ -26,8 +26,10 @@ import { emptyState, type EmptyState } from './empty';
 import { clampHeight, isPauseKey, median, resizeByKey } from './keys';
 import { emptySeries, SampleRing, slice, span, type Series } from './ring';
 
-/** Seconds shown live. */
+/** Seconds shown live, at first. */
 export const WINDOW_S = 10;
+/** The time windows offered (Phase 7 area G, the motor lab: 2-60 s). */
+export const WINDOW_CHOICES = [2, 5, 10, 20, 30, 60] as const;
 /** `setData` timings kept for the median. */
 const TIMINGS_KEPT = 600;
 const DEFAULT_HEIGHT = 340;
@@ -162,6 +164,8 @@ export class TelemetryDock {
   private expanded = false;
   private advanced = false;
   private paused = false;
+  /** Seconds shown live (the *Window* choice, 2-60 s). */
+  private windowS: number = WINDOW_S;
   private zoomed = false;
   private height = DEFAULT_HEIGHT;
   private selected: string[] = [];
@@ -261,9 +265,20 @@ export class TelemetryDock {
       { id: 'tg-export', type: 'button', class: 'tg-btn tg-btn-primary', onclick: () => this.exportCsv() },
       'Export CSV',
     );
+    // Phase 7 (area G): how many seconds the charts show, 2-60 s.
+    const windowSelect = h(
+      'select',
+      {
+        id: 'tg-window',
+        class: 'tg-select',
+        onchange: (ev: Event) => this.setWindow(Number((ev.currentTarget as HTMLSelectElement).value)),
+      },
+      ...WINDOW_CHOICES.map((sec) => h('option', { value: String(sec), selected: sec === WINDOW_S }, `${sec} s`)),
+    );
     this.toolbar = h(
       'div',
       { class: 'tg-toolbar', role: 'group', 'aria-label': 'Graph controls', hidden: true },
+      h('label', { class: 'tg-window', for: 'tg-window' }, 'Window', windowSelect),
       this.pauseBtn,
       this.zoomInBtn,
       this.resetZoomBtn,
@@ -474,7 +489,7 @@ export class TelemetryDock {
     let text: string;
     if (!this.deps.hardware.state.mapping.length) text = 'No telemetry yet';
     else if (this.paused) text = this.zoomed ? 'Paused · zoomed' : 'Paused';
-    else if (live) text = `${n} joint${n === 1 ? '' : 's'} · live, last ${WINDOW_S} s`;
+    else if (live) text = `${n} joint${n === 1 ? '' : 's'} · live, last ${this.windowS} s`;
     else text = this.expanded ? 'Waiting for telemetry' : `${this.mapping.length} joint(s) mapped`;
     if (this.summary.textContent !== text) this.summary.textContent = text;
   }
@@ -711,7 +726,7 @@ export class TelemetryDock {
       const holder = h('div', {
         class: g.small ? 'tg-chart tg-chart-small' : 'tg-chart',
         role: 'img',
-        'aria-label': `${info.label}: ${g.words} over the last ${WINDOW_S} seconds. The values are written above.`,
+        'aria-label': `${info.label}: ${g.words} over the chosen time window. The values are written above.`,
       });
       el.append(holder);
       card.charts.push({
@@ -778,11 +793,11 @@ export class TelemetryDock {
     return new uPlot(opts, [[], ...signals.map(() => [])], holder);
   }
 
-  /** The time axis: live, the last `WINDOW_S` up to the newest sample; zoomed, as chosen. */
+  /** The time axis: live, the last `windowS` up to the newest sample; zoomed, as chosen. */
   private xRange(min: number | null, max: number | null): uPlot.Range.MinMax {
-    if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) return [0, WINDOW_S];
+    if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) return [0, this.windowS];
     if (this.zoomed) return [min, max];
-    return [max - WINDOW_S, max];
+    return [max - this.windowS, max];
   }
 
   private resizeCharts(): void {
@@ -814,7 +829,7 @@ export class TelemetryDock {
       const ring = this.rings.get(c.joint);
       // Live: the newest window. Paused: what was frozen, or, for a joint ticked
       // (or remapped) while paused, its window now, frozen from here on.
-      if (ring && (!frozen || !this.shown.has(c.joint))) this.shown.set(c.joint, ring.window(WINDOW_S));
+      if (ring && (!frozen || !this.shown.has(c.joint))) this.shown.set(c.joint, ring.window(this.windowS));
       const shown = this.shownOf(c.joint);
       const info = this.info(c.joint);
       for (const ch of c.charts) {
@@ -897,11 +912,20 @@ export class TelemetryDock {
     this.recordRange(card);
     this.renderPause();
     this.announce(
-      `Zoomed to ${min.toFixed(2)}–${max.toFixed(2)} s, paused. Reset zoom or Resume to see the last ${WINDOW_S} s.`,
+      `Zoomed to ${min.toFixed(2)}–${max.toFixed(2)} s, paused. Reset zoom or Resume to see the last ${this.windowS} s.`,
     );
   }
 
   /** The keyboard's zoom: the newest half of what each card shows. */
+  /** The time window (s, 2-60): the charts show the newest `seconds` from now on. */
+  private setWindow(seconds: number): void {
+    if (!Number.isFinite(seconds) || seconds < 2 || seconds > 60) return;
+    this.windowS = seconds;
+    this.draw(this.paused);
+    this.renderSummary();
+    this.announce(`The graphs show the last ${seconds} s.`);
+  }
+
   private zoomIn(): void {
     for (const c of this.cards) {
       const x = c.charts[0]?.u.scales.x;
@@ -916,7 +940,7 @@ export class TelemetryDock {
     this.stats.zoomed = false;
     this.draw(true);
     this.renderPause();
-    this.announce(`Zoom reset: the last ${WINDOW_S} s${this.paused ? ' (still paused)' : ''}.`);
+    this.announce(`Zoom reset: the last ${this.windowS} s${this.paused ? ' (still paused)' : ''}.`);
   }
 
   // ---- export -----------------------------------------------------------------

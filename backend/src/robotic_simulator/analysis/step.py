@@ -146,4 +146,16 @@ def step_metrics(
     )
 
 
-__all__ = ["FINAL_FRACTION", "as_signal", "step_metrics"]
+def iae(t: object, y: object, target: float, start: float) -> float:
+    """The integral of the absolute error, ∫|target − y| dt from ``start`` to the
+    last sample (trapezoids; Phase 7, P7-T23). The units of ``y`` times seconds."""
+    tt, yy = as_signal(t, y)
+    after = tt >= start
+    if after.sum() < 2:
+        return 0.0
+    err = np.abs(float(target) - yy[after])
+    ts = tt[after]
+    return float(np.sum((err[1:] + err[:-1]) * np.diff(ts)) / 2.0)
+
+
+__all__ = ["FINAL_FRACTION", "as_signal", "iae", "step_metrics"]

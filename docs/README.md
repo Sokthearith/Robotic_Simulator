@@ -11,7 +11,7 @@ Pick the path that fits you.
 ## 🧑‍💻 I want to contribute
 1. [Project Specification](PROJECT_SPEC.md): goals and requirements
 2. [Architecture](ARCHITECTURE.md): how the pieces fit
-3. [Roadmap](ROADMAP.md) → [Phase 7 plan](PLAN-phase-7.md) (🟡 closed in simulation; the motor lab and calibration wizard are a follow-up). Phases 1.5–6 are closed; their status is in the roadmap
+3. [Roadmap](ROADMAP.md) → [Phase 7 plan](PLAN-phase-7.md) (🟡 closed in simulation with all areas A–G; bench tests HT-30…HT-39 are open). Phases 1.5–6 are closed; their status is in the roadmap
 4. [Development Guide](DEVELOPMENT.md): setup, tests, conventions
 5. [Decision Records](adr/): why things are the way they are
 

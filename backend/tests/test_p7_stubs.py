@@ -38,30 +38,29 @@ PROGRAM = {
     "joint_order": ["shoulder", "elbow"],
     "waypoints": [{"q": [0.1, 0.2]}],
 }
-# Requests whose handlers have landed (their own tests took over).
+# Requests whose handlers have landed (their own tests took over): area G
+# (P7-T20/23/25) is in backend/tests/test_p7_lab.py, test_p7_calibration.py and
+# test_servo_guard.py.
 LANDED = {"motion.plan", "program.check", "program.run", "program.stop", "ik.jog"}
-# Each new request, and the task that brings its handler.
-PENDING: list[tuple[dict[str, Any], str]] = [
-    ({"type": "hw.bench.confirm", "on_bench": True, "estop_in_reach": True}, "P7-T25"),
-    ({"type": "hw.calib.wiring", "joint": "shoulder"}, "P7-T25"),
-    ({"type": "hw.calib.direction", "joint": "shoulder"}, "P7-T25"),
-    ({"type": "hw.calib.gear", "joint": "shoulder"}, "P7-T25"),
-    ({"type": "hw.calib.protractor", "joint": "shoulder", "move": 0.1}, "P7-T25"),
-    ({"type": "hw.calib.zero", "joint": "shoulder"}, "P7-T25"),
-    ({"type": "hw.calib.mark_end", "joint": "shoulder", "end": "lower"}, "P7-T25"),
-    ({"type": "hw.calib.autotune", "joint": "shoulder"}, "P7-T25"),
-    ({"type": "hw.calib.save"}, "P7-T25"),
-    (
-        {"type": "hw.pattern.start", "joint": "shoulder", "kind": "sine", "amplitude": 0.1}
-        | {"period": 2.0},
-        "P7-T23",
-    ),
-    ({"type": "hw.pattern.stop"}, "P7-T23"),
-    ({"type": "analysis.encoders", "recording": "r-1", "joint": "shoulder"}, "P7-T23"),
-    ({"type": "hw.telemetry_auto", "device": "dev1"}, "P7-T23"),
-    ({"type": "hw.gains.read", "joint": "shoulder"}, "P7-T20"),
-    ({"type": "hw.gains.save", "joint": "shoulder"}, "P7-T20"),
-]
+LANDED_G = {
+    "hw.bench.confirm",
+    "hw.calib.wiring",
+    "hw.calib.direction",
+    "hw.calib.gear",
+    "hw.calib.protractor",
+    "hw.calib.zero",
+    "hw.calib.mark_end",
+    "hw.calib.autotune",
+    "hw.calib.save",
+    "hw.pattern.start",
+    "hw.pattern.stop",
+    "analysis.encoders",
+    "hw.telemetry_auto",
+    "hw.gains.read",
+    "hw.gains.save",
+}
+# Each new request still waiting for its handler, and the task that brings it.
+PENDING: list[tuple[dict[str, Any], str]] = []
 
 
 @pytest.fixture
@@ -82,7 +81,17 @@ def test_every_new_request_is_in_the_contract_examples() -> None:
     sent = {request["type"] for request, _ in PENDING}
     examples = {ex["type"] for ex in EXAMPLES["client"]}
     assert sent <= examples
-    assert sent | LANDED | {"hw.enable", "analysis.filter"} == examples
+    assert sent | LANDED | LANDED_G | {"hw.enable", "analysis.filter"} == examples
+
+
+def test_no_area_g_request_answers_not_available(client: TestClient) -> None:
+    with client.websocket_connect("/ws") as ws:
+        _ask(ws, "hello", {"type": "session.hello", "client": "test", "version": "0"})
+        _ask(ws, "load", {"type": "session.load_robot", "name": "two_link_arm"})
+        for i, ex in enumerate(e for e in EXAMPLES["client"] if e["type"] in LANDED_G):
+            request = {k: v for k, v in ex.items() if k not in ("v", "id")}
+            answer = _ask(ws, f"g{i}", request)
+            assert answer.get("code") != "NOT_AVAILABLE", answer
 
 
 def test_each_stub_answers_not_available_naming_its_task(client: TestClient) -> None:
@@ -194,8 +203,13 @@ def test_a_0_2_profile_loads_and_gives_the_same_channels() -> None:
     limits = 'zero_offset: "0deg", limits: {lower: "-30deg"}}\n  # The'
     text = text.replace('zero_offset: "0deg"}\n  # The', limits)
     new = load_profile_text(text)
-    # What is sent to the device doesn't change until P7-T20 sends the new fields.
-    assert new.devices == old.devices and new.mapping == old.mapping
+    # The motor, encoder and pid sent to the device are the same; the 0.2 fields
+    # (encoder2, servo, gains, ...) come on top (P7-T20).
+    for a, b in zip(old.devices, new.devices, strict=True):
+        assert [(c.ch, c.motor, c.encoder, c.pid) for c in a.channels] == [
+            (c.ch, c.motor, c.encoder, c.pid) for c in b.channels
+        ]
+    assert new.mapping == old.mapping
 
 
 @pytest.mark.parametrize(

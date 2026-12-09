@@ -4,12 +4,12 @@
  * order, as plain arrays uPlot and the CSV builder can use.
  *
  * The browser gets at most 100 `hw.telemetry` per second per device
- * (ADR-0012), so the default 4,096 samples hold 40 s: the 10 s window, plus
- * whatever arrives while the chart is paused.
+ * (ADR-0012), so the default 8,192 samples hold 80 s: the longest window
+ * (60 s, Phase 7), plus whatever arrives while the chart is paused.
  */
 import { FIELDS, type Field, type JointSample } from './convert';
 
-export const DEFAULT_CAPACITY = 4096;
+export const DEFAULT_CAPACITY = 8192;
 
 /** A device clock that goes back by more than this (s) means a new device session: start again. */
 export const CLOCK_RESET_S = 0.5;

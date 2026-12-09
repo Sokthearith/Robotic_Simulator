@@ -480,11 +480,20 @@ the mechanism, low current, E-stop in reach.
 |---|---|---|
 | HT-30 | A dual-PWM DC driver (`in_in`): a TB6612FNG and a BTS7960 (with a level shifter) on an ESP32, from the generated sketch; enable, jog ±5°, a step test, ten direction changes with no driver fault. The hardware setup refuses the BTS7960 without the level shifter | a generated sketch |
 | HT-31 | An AS5047 (SPI) and an AS5600 (I2C) on an ESP32: the direction is right, note the noise at rest | a generated sketch |
+| HT-32 | A joint encoder (`encoder2`, an AS5600 after a belt) beside the motor encoder: both stream (`pos2`), and the lab's encoder compare on a ±4° triangle pattern shows the belt's backlash (a few tenths of a degree) and a gear check within 1 % of what you count by hand | HT-31 |
+| HT-33 | The calibration wizard's wiring and direction steps on a motor you wired wrong on purpose (swap a motor coil pair, then an encoder's A/B): each mistake is found and named in plain words; after *Save* (or regenerating the sketch for a reversed open-loop stepper) the direction step passes. No move is larger than 15° | HT-2 |
+| HT-34 | The gear step (±15° at 25 % speed, with `encoder2`) and the protractor step (without): the ratio measured agrees with the one you count to 1 %; after *Save* the profile has it and a `calibrated` block | HT-32 |
+| HT-35 | Bench confirmation: before *On the bench, E-stop in reach* every calibration move, autotune and test pattern is refused and nothing moves; pressing STOP, pulling the USB cable or a fault clears it, and the next move is refused again | HT-3 |
+| HT-36 | An RC servo (SG90 or MG996R) on a PWM pin: *Enable motors* first lists the servo and its park angle; enable only after confirming, and the servo jumps to that angle (no further); a joint with an encoder and no motor streams its position when turned by hand and never moves | a generated sketch |
+| HT-37 | Automatic tuning on a closed-loop motor: ≤ 6 steps of 5°, it stops when the overshoot passes the limit you set, asks before a gain above 10× the start, and *Keep* then *Save* writes the gains to the profile (the board's flash is untouched: power-cycle it and the old gains are back until the next enable) | HT-2 |
+| HT-38 | The motor lab: a sine, a triangle and a back-and-forth pattern of 10° play, are recorded and stop at once with STOP; amplitudes over 15° or periods too short for 25 % speed are refused. *Auto* telemetry picks a rate the link carries with no dropped frames | HT-35 |
 | HT-39 | A generated sketch per driver you own, flashed on your ESP32 boards: `robotic-simulator conformance --serial PORT` at level `protocol` passes | HT-30 |
 
-The second-encoder, RC servo, encoder-only, calibration and lab tests
-(HT-32…HT-38) come with the motor lab and calibration follow-up: the app
-doesn't drive those features yet.
+HT-32…HT-38 drive the motor lab and calibration (✅ in the backend against
+FakeDevice; the screens come with the new UI). They follow
+[SAFETY.md](SAFETY.md) rules 11 and 12: every calibration move and pattern
+needs the bench confirmation, stays within 15° and 25 % speed, and saves to
+the profile, never to the board.
 
 ---
 

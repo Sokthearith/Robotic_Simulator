@@ -391,8 +391,9 @@ A **series** is `{name, unit, t: [s], y: [...]}`, at most 2,000 points
 | `HW_NOT_READY` | Hardware motion isn't possible yet: not in hardware mode, motors not enabled (motion, `hw.jog`, `hw.speed`), unmapped joints, no position telemetry, the robot file lacks limits, a position outside the limits, a mapping change or `hw.set_zero` while enabled |
 | `HW_NOT_HOMED` | `hw.enable` while a mapped joint isn't homed (`details`: the joints). Zero each with `hw.set_zero`, motors off. A device without `set_zero` in `features` is exempt ([SAFETY.md](SAFETY.md) rule 8) |
 | `NOT_SUPPORTED` | The device can't do it, by its `CAPABILITIES`; nothing was sent. `hw.set_zero` without `set_zero` in `features`; `hw.map` to a channel without `position` control or `pos` telemetry, or with a profile's motor or encoder type the channel doesn't list ([§5, What the device can do](#what-the-device-can-do)) |
-| `NOT_AVAILABLE` | Not in this version yet: a valid request whose handler hasn't landed (none today; Phase 5's control and analysis requests answered it until P5-T6, [§5](#control-and-analysis--phase-5)) |
-| `CONFIRM_NEEDED` | `hw.gains`: a gain more than 10× its current value (or non-zero where `kp` / `pos_gain` was 0); nothing was sent. Send it again with `confirm: true`. `details` is `{gains: {name: {current, requested}}}`, each gain held back; `current` is `null` when the backend doesn't know it (✅ P5-T6) |
+| `NOT_AVAILABLE` | Not in this version yet: a valid request whose handler hasn't landed (none today; Phase 5's control and analysis requests answered it until P5-T6, [§5](#control-and-analysis--phase-5), and Phase 7's area G ones until P7-T20/T23/T25, [§9](#9-motor-lab-and-calibration--phase-7-area-g)) |
+| `BENCH_NOT_CONFIRMED` | A calibration move, autotune step or test pattern on a device before `hw.bench.confirm` (or after STOP, a fault, a reconnect or a new robot cleared it); nothing was sent ([SAFETY.md](SAFETY.md) rule 11, [§9](#9-motor-lab-and-calibration--phase-7-area-g)) |
+| `CONFIRM_NEEDED` | `hw.gains`: a gain more than 10× its current value (or non-zero where `kp` / `pos_gain` was 0); nothing was sent. Send it again with `confirm: true`. `details` is `{gains: {name: {current, requested}}}`, each gain held back; `current` is `null` when the backend doesn't know it (✅ P5-T6). Also `hw.enable` on a robot with RC servos without the confirmed list (`details: {servos: {joint: park}}`, rule 12) (✅ P7-T20). `hw.calib.autotune` past 10× a gain is not an error: its result says `stopped: "confirm"` |
 | `SIM_ONLY` | `program.run` in hardware mode: programs play in the simulator only ([ADR-0030](adr/0030-motion-programs-in-the-backend.md), [§8](#8-motion-programs-jog-and-workspace--phase-7)) |
 | `INTERNAL_ERROR` | A backend bug; the message has the exception |
 
@@ -474,3 +475,81 @@ rounded to 0.1 mm. `reach` and `horizontal_reach` are measured from the base
 link's origin. Contacts are not removed. 3,000 points take well under a
 second (`kinematics/reach.py`). `404 {detail, available}` for an unknown
 robot, `422` for a file with errors.
+
+## 9. Motor lab and calibration (✅ Phase 7, area G)
+
+The bench tools of Phase 7 ([ADR-0029](adr/0029-calibration-moves-and-automatic-tuning.md);
+servos and encoder-only joints [ADR-0026](adr/0026-rc-servo-and-encoder-only-channels.md);
+gains and the profile [ADR-0027](adr/0027-settings-saved-to-the-profile.md)).
+✅ In the backend against FakeDevice (P7-T20, P7-T23, P7-T25); the screens
+come with the new UI. Types: `HwBenchConfirm` … `AnalysisEncoderCompare` in
+`schemas.py` / `messages.ts`; examples in `ws_examples.p7.json`.
+
+**Safety** ([SAFETY.md](SAFETY.md) rules 11 and 12). Every calibration
+move, autotune step and test pattern **on a device** needs this session's
+bench confirmation (`hw.bench.confirm`), else `BENCH_NOT_CONFIRMED` and
+nothing is sent. It is cleared by STOP, a fault, a disconnect or new
+connection, a new robot and closing the tab; an unsolicited `hw.bench
+{confirmed: false, reason}` says why. Every bench move is **≤ 15° (15 mm)**
+from where it started, at **≤ 25 %** of the joint's velocity limit. Settings
+are saved to the **hardware profile** (`<user folder>/profiles/<name>.yaml`),
+never to the board's flash. After a save the profile written becomes the
+one in use, and the session's mapping takes what was saved (`hw.mapping`
+follows).
+
+**Calibration steps** run on one joint with the motors **disabled**
+(`HW_NOT_READY` otherwise): the backend configures that channel alone, with
+a window of 15° + 5° around its start and 25 % of the speed and
+acceleration, makes the move and disables it again. One step at a time
+(`HW_BUSY`). A joint not mapped is `HW_NOT_READY`; a tab watching the
+device `HW_BUSY`. What a step found is kept in the session until
+`hw.calib.save`.
+
+| Type (client → server) | Payload | Reply |
+|---|---|---|
+| `hw.bench.confirm` | `{on_bench: true, estop_in_reach: true}` | `hw.bench {confirmed: true}`. Both fields must be `true` (`BAD_MESSAGE`) |
+| `hw.calib.wiring` | `{joint, seconds?: 10}` | Motors off, no motion: the user turns the joint by hand. `hw.calib.progress {data: {motor, joint}}` as each encoder sees it move (a tick each), then `hw.calib.result {findings: {motor, joint, opposite}}`; two encoders counting opposite ways propose `encoder2_invert` |
+| `hw.calib.direction` | `{joint, observed?}` | A 5° move: a `TEST_MOVE` (duty ≤ 0.25, MCU-driven motors) or a closed-loop jog (drives with their own loop), there and back. `findings.motor`: `as_model`, `reversed`, `unknown`; `motor_encoder` / `joint_encoder: "reversed"`. Proposes `encoder_invert`, `encoder2_invert`, or (an open-loop motor turning the wrong way) `regenerate_sketch: true`. When the encoders can't tell (`ok: false`, the message asks), send again with `observed: "as_model" \| "reversed"`, the user's check by eye: no motion; `reversed` proposes `direction` flipped |
+| `hw.calib.gear` | `{joint}` | A joint with `encoder2` (else `NOT_SUPPORTED`, use the protractor): −15°, 0, +15°, 0; the motor encoder against the joint encoder, both readings approached forward. `findings {configured, measured}`; proposes `gear_ratio` |
+| `hw.calib.protractor` | `{joint, move}` then `{joint, measured}` | `move` (≤ 15° / 15 mm, else `BAD_MESSAGE`) makes the move; `measured`, what the user read, gives `findings {configured, measured}` and proposes `gear_ratio` = configured × move / measured |
+| `hw.calib.zero` | `{joint, value?: 0}` | Absolute joint encoders only (`as5047_spi`, `as5600` in the profile): proposes the `zero_offset` that makes the position read `value`. An incremental encoder answers `ok: false` (zero it with `hw.set_zero` every session, rule 8). No motion |
+| `hw.calib.mark_end` | `{joint, end: "lower" \| "upper"}` | Motors off, the joint moved by hand to that end: proposes the limit there less 2° (2 mm), **only narrower** than the robot file (else `ok: true` with nothing proposed). An end past the other end is `BAD_MESSAGE` |
+| `hw.calib.autotune` | `{joint, action?: "run", step?, overshoot?: 10, max_runs?: 6, confirm?}` | `run`: up to `max_runs` step tests of `step` (≤ 5° / 5 mm, default 5°), out and back, doubling `kp` (`pos_gain`) while the overshoot stays under `overshoot` % (halving when the first run overshoots). Each run sends `hw.calib.progress {data: {overshoot, settling_time, iae, gains}}`. A gain above **10× its start** stops with `findings.stopped: "confirm"` and `needs_confirm`; send again with `confirm: true`. The result: `findings {runs, stopped}`, the best gains proposed. `keep` keeps them (for the save), `discard` sends back the starting ones. The starting gain must be known (profile `pid` / `gains`, or `GET_GAINS`; else `HW_NOT_READY`) |
+| `hw.calib.save` | `{joints?, profile?}` | `hw.profile_saved`. Writes what the steps found, and a `calibrated {date, steps}` block per joint, to `profile` (a name: `[a-z0-9_-]`, ≤ 64), or the profile in use. Neither: `BAD_MESSAGE`. No step run: `BAD_MESSAGE`. A profile that wouldn't load afterwards is not written (`BAD_MESSAGE` with the reason) |
+| `hw.gains.read` | `{joint}` | `hw.gains {…, source: "device"}`: the channel's live gains by `GET_GAINS`. `NOT_SUPPORTED` without `get_gains` in `features` |
+| `hw.gains.save` | `{joint, profile?}` | `hw.profile_saved {saved: ["<joint>: gains"]}`: the gains the backend last applied (or read) written to the profile's channel. Nothing is sent to the device. None known: `HW_NOT_READY` |
+| `hw.pattern.start` | `{joint, kind: "sine" \| "triangle" \| "back_and_forth", amplitude, period, cycles?: 1}` | `hw.pattern {running: true, recording}`. Generated in the backend around the joint's command, 50 setpoints per second; back at the start after each period. Checked first: limits (`OUT_OF_LIMITS`) and collisions over one period (`COLLISION`). **On a device**: bench confirmation, motors enabled (`HW_NOT_READY`), not an encoder-only joint, amplitude ≤ 15° (15 mm) and peak speed ≤ 25 % (and ≤ the speed cap) of the velocity limit (`BAD_MESSAGE`, the hint gives the shortest period); recorded while it plays. In the simulator it plays on the simulated joints. One at a time (`HW_BUSY`). Ends with an unsolicited `hw.pattern {running: false, reason, cycles_done}`: `finished`, `stopped` (STOP, `hw.pattern.stop`, a new robot), `fault`, `disconnected` |
+| `hw.pattern.stop` | `{}` | `hw.pattern {running: false, reason: "stopped"}`; the joint holds. None playing: `BAD_MESSAGE` |
+| `analysis.encoders` | `{recording, joint}` | `analysis.encoder_compare`: a joint with `encoder2`, recorded with `pos2` (a pattern). Δ = motor − joint, both at the joint; one least-squares fit Δ ≈ a + k·joint + c·s (s: the way the motor last moved; the samples while the motor crosses the play are left out). `gear {configured, suggested = configured × (1 + k), error_pct}`, `backlash` 2\|c\| (absent without a reversal), `drift`, `series` (`motor`, `joint`, `delta`) and `xy` (motor against joint). No `pos2`: `BAD_MESSAGE` |
+| `hw.telemetry_auto` | `{device, on?: true}` | `hw.telemetry_budget {auto, hz, load, encoding}` (and `hw.device` when the rate changed): the highest rate ≤ the device's `max_telemetry_hz` that keeps the link ≤ 50 % busy for its encoding (`v0` JSON or `bin1`), channels and fields. While on, an unsolicited `hw.telemetry_budget` reports frames dropped. `on: false` keeps the rate it has |
+
+| Server message | Payload |
+|---|---|
+| `hw.bench` | `{confirmed, reason?}` |
+| `hw.calib.progress` | `{joint, step, fraction, message, data?}` |
+| `hw.calib.result` | `{joint, step, ok, message, findings, proposed?}`. `proposed`: `{gear_ratio?, direction?, encoder_invert?, encoder2_invert?, zero_offset?, gains?, lower?, upper?, servo_park?, regenerate_sketch?}`, SI |
+| `hw.profile_saved` | `{profile, joints, saved}`: `saved` in plain words, `"shoulder: gear ratio, calibrated"` |
+| `hw.pattern` | `{joint, kind, running, t, cycles_done, recording?, reason?}` |
+| `hw.telemetry_budget` | `{device, auto, hz, load, encoding, dropped, message?}` |
+| `analysis.encoder_compare` | `{recording, joint, delta: {mean, rms, max_abs}, backlash?, drift?, gear?, series, xy?}` |
+
+**Also in area G**, on existing messages:
+
+- **`hw.enable {confirm_servos?}`** (rule 12). With RC servo joints, every
+  enable without the exact list `{joint: park angle}` (rad, to 1e-4) is
+  `CONFIRM_NEEDED` with `details: {"servos": {"elbow": 0.0}}` and the
+  message *"the servo joint elbow will jump to its park angle (0°) when the
+  motors are enabled"*;
+  nothing is sent. The park angle is the profile's `servo.park`, else the
+  mapping's zero. Servos count as homed.
+- **`hw.motion {measured_only}`**: joints with no motor (encoder only) are
+  configured and streamed, never enabled or moved (a move of one by more
+  than 1° is `HW_NOT_READY`).
+- **`hw.step_result`**: `metrics.iae` (∫|target − pos| dt), `hints` (plain
+  words naming the channel's own gains) and `gains` (what the step ran with).
+- **Telemetry** carries `pos2` (the joint encoder, at the joint like `pos`)
+  when every channel lists it and the frame fits.
+- **Profiles** (`hardware-profile/0.2`): `encoder2` (its `cpr` is sent in
+  `CONFIGURE_JOINT`), `servo`, `gains` (sent with `SET_GAINS` at enable),
+  `calibrated`, narrowed `limits`. Mapping a mimic joint is refused, naming
+  its leader.

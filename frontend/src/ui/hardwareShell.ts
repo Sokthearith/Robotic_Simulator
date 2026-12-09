@@ -26,6 +26,7 @@ import {
   type ShellState,
 } from '../app/hardware';
 import { enableButtonView, speedPercent, zeroStatus, zeroWords } from '../app/motion';
+import type { ServoAsk } from '../app/servos';
 import { byId } from './dom';
 import { deviceName, type ConnectWizard } from './connectWizard';
 
@@ -68,11 +69,12 @@ const CONTROL_WORDS = { you: 'you control it', other: 'watching: another tab con
  */
 export interface HardwareShellHooks {
   /**
-   * Before every *Enable motors* (ADR-0026, SAFETY.md rule 12; P7-T20): name
-   * each servo joint and the park angle it will jump to, and resolve true when
-   * the user confirms. False cancels the enable.
+   * Before every *Enable motors* of a robot with RC servos (ADR-0026, SAFETY.md
+   * rule 12; P7-T20): name each servo joint and the park angle (rad or m) it
+   * will jump to, as the backend's `CONFIRM_NEEDED` listed them, and resolve
+   * true when the user confirms. False cancels the enable (`app/servos.ts`).
    */
-  confirmEnable?: () => Promise<boolean>;
+  confirmEnable?: ServoAsk;
   /** The *Calibrate* button (P7-T26): shown in hardware mode once this is set. */
   openCalibration?: () => void;
   /** "✓ calibrated" (P7-T26, from the profile's `calibrated` blocks): the joints that are. */
@@ -170,7 +172,12 @@ export class HardwareShellView {
       return;
     }
     if (view.on) await this.shell.disable();
-    else if (!this.hooks.confirmEnable || (await this.hooks.confirmEnable())) await this.shell.enable();
+    else await this.shell.enable(this.hooks.confirmEnable ? (servos) => this.confirmServos(servos) : null);
+  }
+
+  /** The servo dialog (P7-T20), for every place that enables (the connect wizard too). False without one. */
+  confirmServos(servos: Readonly<Record<string, number>>): Promise<boolean> {
+    return this.hooks.confirmEnable ? this.hooks.confirmEnable(servos) : Promise.resolve(false);
   }
 
   /** The connect wizard at step ④, where each joint gets *Set zero here*. */
@@ -349,6 +356,10 @@ export class HardwareShellView {
           ? el('span', { id: 'sb-motors', class: 'sb-on' }, `Motors on · speed ${speedPercent(s.motion.speed)} %`)
           : el('span', { id: 'sb-motors' }, 'Motors off'),
       );
+      // Encoder-only joints (ADR-0026): measured, never moved.
+      if (s.motion.enabled && s.motion.measuredOnly?.length) {
+        parts.push(el('span', { id: 'sb-measured' }, `Measured only (no motor): ${s.motion.measuredOnly.join(', ')}`));
+      }
       if (s.stale) {
         parts.push(el('span', { id: 'sb-stale', class: 'sb-warn' }, 'Position data is late: the robot shown may be out of date'));
       }

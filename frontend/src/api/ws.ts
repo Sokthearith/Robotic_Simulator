@@ -141,8 +141,11 @@ export class WsClient {
     return true;
   }
 
-  /** Send a request and wait for its reply. */
-  request<T extends RequestType>(msg: OutgoingRequest<T>): Promise<ReplyMap[T]> {
+  /**
+   * Send a request and wait for its reply. `timeoutMs` overrides the client's
+   * timeout for a request that runs long on purpose (a calibration step, auto-tune).
+   */
+  request<T extends RequestType>(msg: OutgoingRequest<T>, opts: { timeoutMs?: number } = {}): Promise<ReplyMap[T]> {
     if (this.stopped) {
       return Promise.reject(new WsRequestError('CLOSED', 'not connected: call connect() first'));
     }
@@ -150,7 +153,7 @@ export class WsClient {
     const type = (msg as Outgoing).type;
     const json = JSON.stringify({ v: API_VERSION, ...msg, id });
     return new Promise<ReplyMap[T]>((resolve, reject) => {
-      const timeoutMs = this.opts.requestTimeoutMs ?? 10_000;
+      const timeoutMs = opts.timeoutMs ?? this.opts.requestTimeoutMs ?? 10_000;
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new WsRequestError('TIMEOUT', `no reply to '${type}' within ${timeoutMs} ms`));

@@ -1,6 +1,6 @@
 # 🧩 Phase 7: Parity with the owner's v7.4 prototype
 
-> **Status: 🟡 closed in simulation (2026-12-09); area G is a follow-up.** Rewritten short on 2026-12-08 at the owner's
+> **Status: 🟡 closed in simulation (2026-12-09); all areas A–G done, bench tests open.** Rewritten short on 2026-12-08 at the owner's
 > request: "you don't have to follow everything, you can do better… do not
 > overcomplicate it." The UI built here is plain and working; the owner
 > plans a **new UI after Phase 7**.
@@ -97,14 +97,16 @@ tests, just make it faster"); the full suite ran once at close.
 | D. Robot builder | ✅ templates, build list, undo/redo, stats, *Try in the simulator*; 4 new robots |
 | E. Hardware setup v2 | ✅ driver catalog, pair/supply/logic checks, wiring SVG, sketches per driver; bench sketch unchanged |
 | F. Protocol + firmware | ✅ `encoder2`/`pos2`, `rc_servo`, `none`, `GET_GAINS`, `TEST_MOVE` (bounded on the device), AS5047/AS5600, dual-PWM; FakeDevice gearbox/backlash/miswired; 252 native tests; Mega 75.0 % RAM. 🟡 not flashed |
-| G. Lab + calibration | 📋 follow-up: session wiring (servo enable dialog, encoder-only joints, gains save), motor lab, calibration wizard, SAFETY.md rules 11 and 12 |
+| G. Lab + calibration | ✅ (resumed 2026-12-09) servo enable dialog (rule 12), encoder-only joints, gains read/save to the profile; motor lab: patterns, encoder compare (0.69° backlash found), step IAE + hints + last 5, auto telemetry rate, 2–60 s window; calibration wizard bench → wiring → direction → gear/protractor → zero → limits → auto-tune → save, ≤ 15° and ≤ 25 % speed (rule 11). 🟡 not on hardware |
 
-**Until G lands**, `hw.enable` refuses RC servo and encoder-only joints in
-plain words (no servo dialog yet, SAFETY.md rule 12), and nothing in the app
-sends `TEST_MOVE`. Known gaps from F: the firmware's line-size check assumes
+**Area G** was resumed and done the same day (`calibration.spec.ts`; backend
+`test_p7_calibration.py`, `test_p7_lab.py`). Its known gaps: no request picks
+the profile in use (a save makes one; the first `hw.calib.save` needs a name);
+the gear step needs `encoder2` (else the protractor); `pos2` isn't in the CSV
+export; a TCP device's profile can't be saved yet; "✓ calibrated" marks last
+while the page is open (no API reads them back). Known gaps from F: the firmware's line-size check assumes
 ≤ 5 telemetry fields; the joint encoder's cpr isn't taken from the profile;
 `native_easy` answers `TEST_MOVE` with `NOT_SUPPORTED`; an ODrive refuses
 `pid_source: joint`.
 
-Bench tests now: HT-30, HT-31, HT-39 ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
-HT-32…HT-38 come with G.
+Bench tests for the owner: HT-30…HT-39 ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).

@@ -7,7 +7,7 @@
 import type { StepMetricsJson, TrackingErrorJson } from '../../api/messages';
 import { fmtAmount, fmtNumber, type JointUnits } from './units';
 
-export type MetricKey = 'overshoot' | 'rise' | 'peak' | 'settling' | 'steady' | 'tracking';
+export type MetricKey = 'overshoot' | 'rise' | 'peak' | 'settling' | 'steady' | 'tracking' | 'iae';
 
 export interface MetricLine {
   key: MetricKey;
@@ -79,6 +79,16 @@ export function metricLines(m: StepMetricsJson, tracking: TrackingErrorJson | nu
         ? `Steady-state error ${fmtAmount(0, u)} (it ended on the target)`
         : `Steady-state error ${fmtAmount(sse, u)} (how far from the target it ended up)`,
   });
+
+  // Phase 7 (P7-T23): one number to compare runs by.
+  if (!absent(m.iae) && Number.isFinite(m.iae)) {
+    const iae = m.iae * u.scale;
+    lines.push({
+      key: 'iae',
+      value: iae,
+      text: `IAE ${fmtNumber(iae, 3)}${u.symbol.trim()}·s (integrated absolute error: the area between the target and the position; smaller is better)`,
+    });
+  }
 
   if (tracking && tracking.samples > 0) {
     lines.push({

@@ -21,7 +21,7 @@ import type { AnalysisModel, ConfirmDetails, HwStepResult, JointJson, ModelKind 
 import { WsRequestError, type ConnectionStatus, type WsClient } from '../../api/ws';
 import type { HardwareShell, ShellState } from '../../app/hardware';
 import type { ViewMode } from '../viewMode';
-import { chartLines, drawChart, FIT_STYLE, STEP_STYLE, swatch, type ChartLine } from './chart';
+import { chartLines, drawChart, FIT_STYLE, STEP_STYLE, swatch, type ChartLine, type LineStyle } from './chart';
 import { tuningErrorWords, type TuningAction } from './errors';
 import { MODEL_CHOICES, modelLabel, modelSeriesIndex, paramLines, r2Words } from './fit';
 import {
@@ -42,6 +42,8 @@ import {
   type ConfirmTarget,
   type TuneTarget,
 } from './gains';
+import { MotorLab } from './lab';
+import { iaeTrend, keepLast, runLabel } from './labWords';
 import { metricLines, stepSummary } from './metrics';
 import {
   fitChoices,
@@ -94,7 +96,13 @@ function clearInvalid(ev: Event): void {
   (ev.currentTarget as HTMLElement).removeAttribute('aria-invalid');
 }
 
-type Busy = 'gains' | 'step' | 'record' | 'fit';
+type Busy = 'gains' | 'step' | 'record' | 'fit' | 'profile';
+
+/** The earlier runs of the overlay (Phase 7, P7-T23): muted, thinner, each its own dash. */
+const OVERLAY_DASHES: readonly number[][] = [[2, 3], [6, 3], [1, 4], [10, 4]];
+function overlayStyle(i: number, label: string): LineStyle {
+  return { label, color: '--text-muted', dash: OVERLAY_DASHES[i % OVERLAY_DASHES.length]!, width: 1 };
+}
 
 /** A `CONFIRM_NEEDED` answer waiting for the user: the joint *and* the channel the backend checked. */
 interface PendingConfirm extends ConfirmTarget {
@@ -133,6 +141,10 @@ export class TuningPanel {
   private recordings = NO_RECORDINGS;
   private recordingsKey = '';
   private readonly stepResults = new Map<string, HwStepResult>();
+  /** Phase 7 (P7-T23): the last 5 step results per joint (newest last), for the overlay. */
+  private readonly stepHistory = new Map<string, HwStepResult[]>();
+  /** Phase 7 (area G): the motor lab section. */
+  private readonly lab: MotorLab;
   private fit: AnalysisModel | null = null;
   /** A `CONFIRM_NEEDED` waiting for the user. */
   private pendingConfirm: PendingConfirm | null = null;
@@ -165,6 +177,9 @@ export class TuningPanel {
   private readonly stepLegend: HTMLElement;
   private readonly stepChartEl: HTMLElement;
   private readonly metrics: HTMLElement;
+  private readonly hints: HTMLElement;
+  private readonly readGains: Action;
+  private readonly saveGains: Action;
   private readonly recSeconds: HTMLInputElement;
   private readonly record: Action;
   private readonly stop: Action;
@@ -234,7 +249,10 @@ export class TuningPanel {
       step: msg('tn-step-msg'),
       record: msg('tn-rec-msg'),
       fit: msg('tn-fit-msg'),
+      profile: msg('tn-profile-msg'),
     };
+
+    this.lab = new MotorLab({ ws: deps.ws, hardware: deps.hardware });
 
     // ---- PID ----
     this.pidOff = h('p', { id: 'tn-pid-off', class: 'tn-note' });
@@ -243,6 +261,9 @@ export class TuningPanel {
     this.appliedNote = h('p', { id: 'tn-applied', class: 'tn-note' });
     this.restore = this.action('tn-restore', 'Restore previous gains', false, () => this.restoreGains());
     this.restoreNote = h('p', { id: 'tn-restore-note', class: 'tn-note' });
+    // Phase 7 (ADR-0027): what the board runs now, and keep the gains in the hardware profile.
+    this.readGains = this.action('tn-gains-read', 'Read from the board', false, () => void this.readFromBoard());
+    this.saveGains = this.action('tn-gains-save', 'Save to profile', false, () => void this.saveToProfile());
     this.restore.button.setAttribute('aria-describedby', 'tn-restore-note');
     this.restoreBox = h(
       'div',
@@ -273,6 +294,10 @@ export class TuningPanel {
       this.appliedNote,
       this.restoreBox,
       this.msg.gains,
+      h('div', { class: 'tn-actions' }, this.readGains.button, this.saveGains.button),
+      this.readGains.reason,
+      this.saveGains.reason,
+      this.msg.profile,
     );
 
     // ---- step test ----
@@ -298,6 +323,7 @@ export class TuningPanel {
         'Step response: the target (input) dashed and the position solid, over time. The numbers are below.',
     });
     this.metrics = h('ul', { id: 'tn-metrics', class: 'tn-metrics' });
+    this.hints = h('ul', { id: 'tn-step-hints', class: 'tn-hints', 'aria-label': 'Tuning hints' });
     this.stepResult = h(
       'div',
       { id: 'tn-step-result', class: 'tn-result', hidden: true },
@@ -305,6 +331,7 @@ export class TuningPanel {
       this.stepLegend,
       this.stepChartEl,
       this.metrics,
+      this.hints,
     );
 
     // ---- recordings ----
@@ -386,6 +413,7 @@ export class TuningPanel {
         this.msg.step,
         this.stepResult,
       ),
+      this.lab.el,
       section(
         'rec',
         'Recordings',
@@ -492,6 +520,11 @@ export class TuningPanel {
         const key = channelKey(m.device, m.channel);
         // A late reply for a channel that has gone (disconnected, unmapped): its gains went with it.
         if (!this.liveKeys().has(key)) return;
+        // Phase 7: read back from the board (`hw.gains.read`): fill the fields, but this tab sent nothing.
+        if (m.source === 'device') {
+          if (m.joint === this.selected) for (const [name, v] of Object.entries(m.gains)) this.setGainInput(name, v);
+          return;
+        }
         const before = this.applied.get(key);
         if (before && !sameGains(before, m.gains)) this.previous.set(key, before);
         this.applied.set(key, { ...m.gains });
@@ -502,6 +535,7 @@ export class TuningPanel {
         this.onRecordings({ type: 'recording', recording: m.recording, origin: 'record' }),
       ),
       deps.ws.on('hw.step_result', (m) => {
+        this.stepHistory.set(m.joint, keepLast(this.stepHistory.get(m.joint) ?? [], m, 5));
         this.stepResults.set(m.joint, m);
         this.onRecordings({ type: 'recording', recording: m.recording, origin: 'step' });
         if (m.joint === this.selected) this.drawCharts();
@@ -537,6 +571,7 @@ export class TuningPanel {
     if (this.dialog.open) this.dialog.close();
     this.stepChart?.destroy();
     this.fitChart?.destroy();
+    this.lab.dispose();
   }
 
   /** The loaded robot's moving joints: labels and display units (degrees, mm). */
@@ -545,6 +580,7 @@ export class TuningPanel {
     this.order = joints.map((j) => j.name);
     // A new robot: results keyed by joint name belong to the old one, even when the names match.
     this.stepResults.clear();
+    this.stepHistory.clear();
     this.fit = null;
     this.onShell(this.deps.hardware.state);
     this.drawCharts();
@@ -706,10 +742,11 @@ export class TuningPanel {
       this.emptyAction.textContent = empty.action;
       this.emptyAction.hidden = !this.deps.openWizard;
       this.summary.textContent = s.devices.length ? 'map a joint first' : 'no device';
+      this.lab.setTarget(null, null);
       return;
     }
     const u = this.unitsOf(t!.joint);
-    this.summary.textContent = `${u.label} · ${t!.pidTuning && t!.gains.length ? 'PID, ' : ''}step test, recordings`;
+    this.summary.textContent = `${u.label} · ${t!.pidTuning && t!.gains.length ? 'PID, ' : ''}step test, motor lab, recordings`;
     this.renderJoints();
     const where = `${t!.device}, channel ${t!.channel}.`;
     this.jointNote.textContent =
@@ -718,6 +755,7 @@ export class TuningPanel {
     this.renderStep(t!, s);
     this.renderRecordings(t!);
     this.renderFit();
+    this.lab.setTarget(t!, u);
   }
 
   private renderJoints(): void {
@@ -773,6 +811,18 @@ export class TuningPanel {
       : "Nothing applied from this tab yet, so the values the board runs now aren't shown here.";
     const notController = t.control === 'you' ? null : 'Another tab controls this device, so gains are set from there.';
     this.setAction(this.apply, notController, this.busy.has('gains') ? 'Applying…' : null);
+    const device = this.deps.hardware.state.devices.find((d) => d.device.device === t.device)?.device;
+    const canRead = device?.capabilities?.features.includes('get_gains') ?? false;
+    this.setAction(
+      this.readGains,
+      notController ?? (canRead ? null : "This board can't report its gains (no get_gains), so they can't be read back."),
+      this.busy.has('profile') ? 'Reading…' : null,
+    );
+    this.setAction(
+      this.saveGains,
+      notController ?? (applied ? null : 'Apply gains first: the ones applied from this tab are saved.'),
+      this.busy.has('profile') ? 'Saving…' : null,
+    );
     // The last good gains, one click away (Phase 5 plan risks: bad gains make a joint oscillate).
     const plan = restorePlan(this.previous.get(channel), applied, avail.names);
     this.restoreBox.hidden = plan === null;
@@ -812,6 +862,16 @@ export class TuningPanel {
           },
           line.text,
         ),
+      ),
+    );
+    // Phase 7 (P7-T23): the backend's hints, and how IAE changed since the run before.
+    const runs = this.stepHistory.get(t.joint) ?? [];
+    const trend = iaeTrend(result.metrics, runs.length > 1 ? runs[runs.length - 2]!.metrics : undefined);
+    const hintLines = [...(result.hints ?? []), ...(trend ? [trend] : [])];
+    this.hints.hidden = hintLines.length === 0;
+    this.hints.replaceChildren(
+      ...hintLines.map((line, i) =>
+        h('li', { class: 'tn-hint', id: i < (result.hints?.length ?? 0) ? null : 'tn-iae-trend' }, h('span', { class: 'tn-hint-icon', 'aria-hidden': 'true' }, 'i'), line),
       ),
     );
   }
@@ -908,9 +968,18 @@ export class TuningPanel {
       const { lines, unit } = chartLines(step.series, u, (s) => STEP_STYLE[s.name] ?? null);
       // Position and target share an axis; the error is small, so it goes in the words, not on this chart.
       const drawn = lines.filter((l) => l.style !== STEP_STYLE.err);
+      // Phase 7 (P7-T23): the earlier runs' positions, muted, to compare gains (the last 5 in all).
+      const runs = this.stepHistory.get(joint) ?? [];
+      const earlier = runs.slice(0, -1);
+      earlier.forEach((run, i) => {
+        const label = runLabel(i + 1, run.gains);
+        const pos = chartLines(run.series, u, (s) => (s.name === 'pos' ? overlayStyle(i, label) : null)).lines;
+        drawn.unshift(...pos);
+      });
       this.stepChart = drawChart(this.stepChartEl, drawn, unit);
       this.legend(this.stepLegend, drawn);
     }
+    this.lab.redraw();
     const fit = this.fit && this.fit.joint === joint ? this.fit : null;
     if (fit) {
       const model = modelSeriesIndex(fit.series);
@@ -1006,6 +1075,33 @@ export class TuningPanel {
       'gains',
       `Sent to ${this.unitsOf(joint).label}: ${sent.map((n) => `${n} ${reply.gains[n] ?? toSend[n]}`).join(', ')}.`,
     );
+  }
+
+  /** `hw.gains.read`: the gains the board runs now fill the fields (nothing is sent to it). */
+  private async readFromBoard(): Promise<void> {
+    const t = this.target;
+    if (!t || this.busy.has('profile')) return;
+    const reply = await this.request('profile', () => this.deps.ws.request({ type: 'hw.gains.read', joint: t.joint }));
+    if (reply instanceof Error) {
+      this.fail('profile', reply, 'gains');
+      return;
+    }
+    const words = Object.entries(reply.gains)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(', ');
+    this.note('profile', `The board runs ${words || 'no gains it can report'}. They are in the fields above; Apply sends them back unchanged.`);
+  }
+
+  /** `hw.gains.save`: the applied gains go into the hardware profile (sent again at every Enable motors). */
+  private async saveToProfile(): Promise<void> {
+    const t = this.target;
+    if (!t || this.busy.has('profile')) return;
+    const reply = await this.request('profile', () => this.deps.ws.request({ type: 'hw.gains.save', joint: t.joint }));
+    if (reply instanceof Error) {
+      this.fail('profile', reply, 'gains');
+      return;
+    }
+    this.note('profile', `Saved to profile “${reply.profile}”: ${reply.saved.join('; ')}.`);
   }
 
   private restoreGains(): void {

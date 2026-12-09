@@ -21,6 +21,7 @@
 > FakeDevice (P4-T1), the firmware side (P4-T4, tested on the PC) and the UI
 > notice (P4-T9); the path check of rule 7 (P4-T3, P4-H3) and synchronized
 > moves (P4-H1).
+> ✅ Phase 7 (area G): rules 11 and 12, in the backend against FakeDevice.
 
 ## 1. Layers of protection
 
@@ -104,6 +105,36 @@ emergency stopping needs the physical switch.
    faster joints are slowed so that all arrive together.
 10. **One controller per device:** a second browser tab can only watch, and
     press **STOP**. Stopping is always allowed, from any tab.
+11. **Bench motion is small, slow and confirmed** (Phase 7, ADR-0029). No
+    calibration move, automatic tuning step or test pattern runs on a device
+    before the user confirms, in this session, that the motor is **on the
+    bench** (off the mechanism, or the joint free to turn) and the **E-stop is
+    in reach** (`hw.bench.confirm`); until then they are refused with
+    `BENCH_NOT_CONFIRMED` and nothing is sent. The confirmation is cleared by a
+    disconnect or reconnect, a fault, STOP, a new robot and closing the tab
+    (an `hw.bench` message says why). Every such move is **at most 15° (15 mm)
+    from where it started, at ≤ 25 % of the joint's velocity limit**; a
+    `TEST_MOVE` uses ≤ 25 % duty, and the channel is configured with a
+    window of 15° + 5° around its start for the time of the step. Automatic
+    tuning steps are ≤ 5° (5 mm), stop on overshoot, and a gain above 10× its
+    starting value needs a second confirmation. Settings found are saved to
+    the **hardware profile, never to the board's flash**; a fix the board
+    sets at build time (a reversed motor of an open-loop stepper) is shown as
+    "regenerate the sketch". **Power-on pose zeroing is not adopted**: rule 8
+    stands. Programs stay simulator-only (`SIM_ONLY`).
+    ✅ Backend and FakeDevice (P7-T23, P7-T25); tested so that nothing sent
+    to the FakeDevice exceeds these bounds. 🟡 On a real board: HT-32 to
+    HT-38 ([HARDWARE_TESTS.md](HARDWARE_TESTS.md)).
+12. **RC servos jump at enable** (Phase 7, ADR-0026). A hobby servo has no
+    position feedback: when powered it moves at full speed to its pulse.
+    Before **every** *Enable motors* on a robot with RC servo joints, the
+    user confirms the list of servos and the angle each one will jump to (its
+    park angle, from the profile's `servo.park`, else the mapping's zero):
+    `hw.enable` without that exact list in `confirm_servos` is refused with
+    `CONFIRM_NEEDED` (`details.servos`) and nothing is sent. Servos count as
+    homed. A joint with **no motor** (encoder only) is configured and
+    streamed but never enabled or moved.
+    ✅ Backend and FakeDevice (P7-T20). 🟡 On a real board: HT-36.
 
 ## 3. Bench-test procedure for new hardware (Phase 3)
 

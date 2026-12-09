@@ -27,7 +27,6 @@ from robotic_simulator.api.app import create_app
 from robotic_simulator.hardware import discovery
 from robotic_simulator.hardware.devices.fake import FakeDevice
 from robotic_simulator.hardware.manager import ConnectSpec, DeviceManager
-from robotic_simulator.model import RobotCatalog
 
 ROBOTS = Path(__file__).resolve().parents[2] / "robots"
 BASELINE = Path(__file__).parent / "golden" / "v4_interference.json"
@@ -487,7 +486,9 @@ def test_not_available_without_a_device(client: TestClient) -> None:
 # ---------------------------------------------------------------------------
 # Collision in every state
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("name", RobotCatalog(ROBOTS).names())
+# Built-in robots only: the app under test has its own empty user folder, so a
+# draft in the developer's ~/.robotic_simulator would not load there.
+@pytest.mark.parametrize("name", sorted(p.stem for p in ROBOTS.glob("*.yaml")))
 def test_state_carries_the_collision_check_for_every_robot(client: TestClient, name: str) -> None:
     with client.websocket_connect("/ws") as ws:
         ask(ws, type="session.load_robot", name=name)

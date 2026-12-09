@@ -1547,6 +1547,8 @@ export interface HwCalibProgress extends WsReplyBase {
 export interface CalibProposalJson {
   gear_ratio?: number;
   direction?: 1 | -1;
+  /** The motor encoder counts against the drive (saved as the profile's encoder invert). */
+  encoder_invert?: boolean;
   encoder2_invert?: boolean;
   zero_offset?: number;
   gains?: Record<string, number>;

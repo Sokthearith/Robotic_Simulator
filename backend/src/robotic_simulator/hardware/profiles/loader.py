@@ -31,6 +31,7 @@ from robotic_simulator.hardware.profiles.profile import (
     DeviceConfig,
     HardwareProfile,
     PidConfig,
+    ServoConfig,
     TransportConfig,
 )
 from robotic_simulator.model.loader import Problem, did_you_mean
@@ -107,7 +108,16 @@ def check_against_model(profile: HardwareProfile, model: RobotModel) -> list[Pro
             f"robot: this profile is for '{profile.robot}', but the robot is '{model.name}'",
         )
     joints = {j.name: j for j in model.moving_joints}
+    mimics = {j.name: j.mimic.joint for j in model.mimic_joints if j.mimic is not None}
     for name in (*(c.joint for c in profile.mapping), *profile.unmapped):
+        if name in mimics:
+            leader = mimics[name]
+            error(
+                ("mapping", name),
+                f"mapping.{name}: '{name}' is a mimic joint: it follows '{leader}' and has"
+                f" no motor of its own, so map '{leader}' instead",
+            )
+            continue
         if name not in joints:
             error(
                 ("mapping", name),
@@ -124,6 +134,26 @@ def check_against_model(profile: HardwareProfile, model: RobotModel) -> list[Pro
                 f" {joints[name].type} joint, so {_a(needed)} is needed,"
                 f" like {EXAMPLES[needed]}",
             )
+    for name, (lower, upper) in profile.limits.items():
+        joint = joints.get(name)
+        if joint is None:
+            continue  # reported above
+        lim = joint.limits
+        where = ("mapping", name, "limits")
+        if lower is not None and lim.lower is not None and lower < lim.lower:
+            error(
+                where,
+                f"mapping.{name}.limits.lower: {lower:.6g} is below the robot file's"
+                f" {lim.lower:.6g}; a profile may only narrow the travel",
+            )
+        if upper is not None and lim.upper is not None and upper > lim.upper:
+            error(
+                where,
+                f"mapping.{name}.limits.upper: {upper:.6g} is above the robot file's"
+                f" {lim.upper:.6g}; a profile may only narrow the travel",
+            )
+        if lower is not None and upper is not None and lower >= upper:
+            error(where, f"mapping.{name}.limits: lower must be less than upper")
     return problems
 
 
@@ -263,6 +293,7 @@ class _Builder:
 
         mapping: list[ChannelMapping] = []
         unmapped: list[str] = []
+        limits: dict[str, tuple[float | None, float | None]] = {}
         offset_kinds: dict[str, Kind | None] = {}
         used: dict[ChannelKey, str] = {}
         for joint, entry in f.mapping.items():
@@ -311,6 +342,17 @@ class _Builder:
                 used[key] = joint
                 offset_kinds[joint] = kind
                 mapping.append(ChannelMapping(joint, entry.device, entry.channel, jm))
+            if entry.limits is not None:
+                ends: list[float | None] = []
+                for end in ("lower", "upper"):
+                    value = getattr(entry.limits, end)
+                    try:
+                        ends.append(None if value is None else _offset(value)[0])
+                    except ValueError as exc:
+                        self.error((*path, "limits", end), str(exc))
+                        ends.append(None)
+                if ends != [None, None]:
+                    limits[joint] = (ends[0], ends[1])
 
         return HardwareProfile(
             name=Path(self.filename).stem,
@@ -321,6 +363,7 @@ class _Builder:
             source=self.filename,
             lines=dict(self.doc.lines),
             offset_kinds=offset_kinds,
+            limits=limits,
         )
 
     def device(self, i: int, d: s.Device) -> DeviceConfig:
@@ -344,7 +387,28 @@ class _Builder:
                 continue
             seen.add(c.ch)
             pid = PidConfig(c.pid.kp, c.pid.ki, c.pid.kd, c.pid.i_max) if c.pid else None
-            channels.append(ChannelConfig(c.ch, _part(c.motor), _part(c.encoder), pid))
+            servo = None
+            if isinstance(c, s.ChannelEntry02) and c.servo is not None:
+                where: DataPath = (*path, "channels", k, "servo")
+                try:
+                    servo = ServoConfig(
+                        c.servo.min_us,
+                        c.servo.max_us,
+                        parse_quantity(c.servo.range, Kind.ANGLE),
+                        _offset(c.servo.park)[0],
+                    )
+                except ValueError as exc:
+                    self.error(where, str(exc))
+            extra: dict[str, Any] = {}
+            if isinstance(c, s.ChannelEntry02):
+                extra = {
+                    "encoder2": _part(c.encoder2) if c.encoder2 is not None else None,
+                    "pid_source": c.pid_source,
+                    "servo": servo,
+                    "gains": dict(c.gains) if c.gains is not None else None,
+                    "calibrated": c.calibrated.model_dump() if c.calibrated else None,
+                }
+            channels.append(ChannelConfig(c.ch, _part(c.motor), _part(c.encoder), pid, **extra))
         return DeviceConfig(d.name, transport, tuple(channels))
 
 

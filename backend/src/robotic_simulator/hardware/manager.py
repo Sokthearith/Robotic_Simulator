@@ -62,6 +62,7 @@ from robotic_simulator.hardware.devices.client import (
     RequestTimeout,
 )
 from robotic_simulator.hardware.devices.fake import FakeDevice, start_fake_device
+from robotic_simulator.hardware.protocol.json0 import FrameTooLong, encode
 from robotic_simulator.hardware.protocol.messages import (
     ClearFault,
     Fault,
@@ -94,6 +95,9 @@ HwErrorCode = Literal["BAD_MESSAGE", "HW_NOT_CONNECTED", "HW_BUSY", "HW_FAULT", 
 
 TELEMETRY_FIELDS: tuple[TelemetryField, ...] = ("pos", "vel", "cur", "err", "out")
 """Requested in this order, keeping only the fields every channel supports."""
+STREAMED_FIELDS: tuple[TelemetryField, ...] = (*TELEMETRY_FIELDS, "pos2")
+"""Phase 7 (P7-T23): ``pos2`` (the joint encoder) too, when every channel lists it
+and the frame still fits one v0 line (``_fits``); recordings keep it."""
 TELEMETRY_HZ = 50
 """Default telemetry rate for the UI (status bar, graphs); capped by the device's maximum."""
 STOP_TIMEOUT_S = 0.5
@@ -206,6 +210,16 @@ Listener = Callable[[HwEvent], None]
 
 
 # --------------------------------------------------------------------------
+def _fits(channels: int, fields: int) -> bool:
+    """Whether a worst-case ``TELEMETRY`` of this size fits one v0 line (§5)."""
+    row = [-123.456789] * fields
+    try:
+        encode(Telemetry(s=65535, t_us=10**15, d=[row] * channels))
+    except FrameTooLong:
+        return False
+    return True
+
+
 @dataclass(eq=False)
 class ManagedDevice:
     """One connected device. Read it; change it only through the manager."""
@@ -618,15 +632,24 @@ class DeviceManager:
         caps = dev.info.capabilities
         if self.telemetry_hz <= 0 or not caps.channels:
             return ()
-        fields = tuple(f for f in TELEMETRY_FIELDS if all(f in c.telemetry for c in caps.channels))
+        fields = tuple(f for f in STREAMED_FIELDS if all(f in c.telemetry for c in caps.channels))
+        if "pos2" in fields and not _fits(len(caps.channels), len(fields)):
+            fields = tuple(f for f in fields if f != "pos2")
         if not fields:
             return ()
         rate = min(self.telemetry_hz, caps.max_telemetry_hz)
         try:
             await dev.client.request(SetTelemetry, rate_hz=rate, fields=list(fields))
         except Nacked as exc:
-            log.warning("%s refused telemetry at %d Hz: %s", dev.id, rate, exc)
-            return ()
+            if "pos2" not in fields:
+                log.warning("%s refused telemetry at %d Hz: %s", dev.id, rate, exc)
+                return ()
+            fields = tuple(f for f in fields if f != "pos2")  # an older line-size check
+            try:
+                await dev.client.request(SetTelemetry, rate_hz=rate, fields=list(fields))
+            except Nacked as again:
+                log.warning("%s refused telemetry at %d Hz: %s", dev.id, rate, again)
+                return ()
         dev.telemetry_hz = rate
         return fields
 

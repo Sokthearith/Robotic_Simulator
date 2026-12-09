@@ -26,7 +26,7 @@ import numpy.typing as npt
 
 FloatArray = npt.NDArray[np.float64]
 
-TelemetryFieldName = Literal["pos", "vel", "cur", "err", "out"]
+TelemetryFieldName = Literal["pos", "vel", "cur", "err", "out", "pos2"]
 """A ``TELEMETRY`` field (DEVICE_PROTOCOL §4)."""
 
 SeriesName = Literal["pos", "vel", "cur", "err", "out", "target"]

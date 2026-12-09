@@ -53,6 +53,10 @@ _FUNCTIONS: dict[str, tuple[str, str]] = {
     "kalman_velocity": ("filters", "P5-T2"),
     "r_from_resolution": ("filters", "P5-T2"),
     "fit_model": ("sysid", "P5-T3"),
+    # Phase 7 (P7-T23): the motor lab
+    "iae": ("step", "P7-T23"),
+    "tuning_hints": ("hints", "P7-T23"),
+    "compare_encoders": ("encoders", "P7-T23"),
 }
 
 __all__ = [

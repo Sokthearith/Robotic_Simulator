@@ -28,7 +28,7 @@ from collections.abc import Mapping
 import numpy as np
 
 from robotic_simulator.analysis.filters import kalman_velocity, low_pass, r_from_resolution
-from robotic_simulator.analysis.step import step_metrics
+from robotic_simulator.analysis.step import iae, step_metrics
 from robotic_simulator.analysis.sysid import fit_model
 from robotic_simulator.analysis.tracking import tracking_error
 from robotic_simulator.analysis.types import FloatArray, JointTrace, ModelKind, Recording
@@ -47,6 +47,7 @@ def units(length: str) -> dict[str, str]:
     (``rad`` or ``m``)."""
     return {
         "pos": length,
+        "pos2": length,
         "target": length,
         "err": length,
         "vel": f"{length}/s",
@@ -174,6 +175,7 @@ def step_result(
             rise_time=metrics.rise_time,
             peak_time=metrics.peak_time,
             settling_time=metrics.settling_time,
+            iae=iae(t, pos, target, start),
         ),
         s.TrackingErrorJson(
             rms=tracking.rms,

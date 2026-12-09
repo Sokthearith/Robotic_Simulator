@@ -1,0 +1,478 @@
+/* Area G (Phase 7): the calibration wizard, the servo dialog and the motor lab's shared bits.
+   Colours are the theme tokens of styles.css (UI_DESIGN.md §3), so both themes follow.
+   `g-*` are shared by the three; `cal-*` belong to the wizard. */
+
+/* ---- shared ------------------------------------------------------------ */
+.g-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.g-muted {
+  color: var(--text-muted);
+}
+.g-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.g-help {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.g-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.g-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 26rem;
+}
+.g-field label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.g-input {
+  min-height: 36px;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.g-num {
+  width: 7rem;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.g-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.g-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 600 14px/1 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.g-btn:hover:not([aria-disabled='true']) {
+  border-color: var(--primary);
+}
+.g-btn-primary,
+.g-btn-primary:hover:not([aria-disabled='true']) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.g-btn[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.g-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+.g-icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.g-stop {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--danger);
+  color: #fff;
+  font: 700 15px/1 var(--font-sans);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.g-stop:hover {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
+/* A status line: icon + words; the colour is on the icon, the words stay readable. */
+.g-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-weight: 600;
+}
+.g-status-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  font: 700 12px/1 var(--font-mono);
+  color: var(--on-primary);
+  background: var(--primary);
+}
+.g-status-ok .g-status-icon,
+.g-callout-ok > .g-status-icon {
+  background: var(--live);
+  color: var(--on-live);
+}
+.g-status-warn .g-status-icon,
+.g-callout-warn > .g-status-icon {
+  background: var(--warn);
+  color: #1b1300;
+}
+.g-status-danger .g-status-icon,
+.g-callout-danger > .g-status-icon {
+  background: var(--danger);
+  color: #fff;
+}
+.g-status-danger {
+  color: var(--danger);
+}
+
+.g-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.g-callout p {
+  margin: 0;
+}
+.g-callout p + p,
+.g-callout p + .g-actions {
+  margin-top: 6px;
+}
+.g-callout-warn {
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+.g-callout-danger {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+
+/* The ⓘ after a robotics word, and its explanation. */
+.g-term-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary);
+  font-size: 14px;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: help;
+}
+.g-term-btn:hover {
+  background: var(--surface-2);
+}
+.g-term-text {
+  display: block;
+  margin: 4px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--primary);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+}
+.g-term-text[hidden] {
+  display: none;
+}
+
+/* Dialogs, like the connect wizard's. */
+.g-dialog,
+.cal-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  font: 14px/1.5 var(--font-sans);
+  box-shadow: 0 24px 64px rgb(2 6 23 / 0.45);
+}
+.g-dialog {
+  width: min(480px, calc(100vw - 32px));
+  padding: 20px;
+}
+.g-dialog::backdrop,
+.cal-dialog::backdrop {
+  background: rgb(2 6 23 / 0.62);
+}
+.g-dialog :focus-visible,
+.cal-dialog :focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.g-dialog-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.g-dialog > p,
+.g-dialog > .g-callout {
+  margin: 10px 0 0;
+}
+.g-dialog-actions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.g-servo-list {
+  margin: 10px 0 0;
+  padding-left: 20px;
+}
+.g-servo-list li + li {
+  margin-top: 4px;
+}
+
+/* ---- the calibration wizard -------------------------------------------- */
+.calibrate-panel {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.cal-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(860px, calc(100vh - 32px));
+  overflow: hidden;
+}
+.cal-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.cal-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.cal-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.cal-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.cal-joint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cal-joint label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.cal-spacer {
+  flex: 1;
+}
+.cal-stepper {
+  padding: 12px 20px 0;
+}
+.cal-stepper ol {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cal-step > span,
+.cal-step > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 0 8px;
+  border: 0;
+  border-bottom: 3px solid var(--border);
+  background: none;
+  color: var(--text-muted);
+  font: 600 12px/1.2 var(--font-sans);
+  text-align: left;
+}
+.cal-step > button {
+  cursor: pointer;
+}
+.cal-step > button:hover {
+  color: var(--text);
+}
+.cal-dot {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font: 600 11px/1 var(--font-mono);
+}
+.cal-step-current > span {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+}
+.cal-step-current .cal-dot {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.cal-step-done > * {
+  border-bottom-color: var(--live);
+}
+.cal-step-done .cal-dot {
+  border-color: var(--live);
+  background: var(--live);
+  color: var(--on-live);
+}
+.cal-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+.cal-body > p,
+.cal-body h3,
+.cal-body h4 {
+  margin: 0;
+}
+.cal-body h3 {
+  font-size: 16px;
+}
+.cal-body h3:focus {
+  outline: none;
+}
+.cal-sub {
+  margin-top: 6px !important;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.cal-rules {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  font-size: 13px;
+}
+.cal-howto {
+  margin: 0;
+  padding-left: 20px;
+}
+.cal-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.cal-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--primary);
+}
+.cal-motors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.cal-progress progress {
+  width: 100%;
+  accent-color: var(--primary);
+}
+.cal-progress p {
+  margin: 4px 0 0;
+}
+.cal-result {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.cal-findings,
+.cal-summary,
+.cal-saved ul,
+.cal-runs {
+  margin: 0;
+  padding-left: 20px;
+}
+.cal-summary > li + li {
+  margin-top: 8px;
+}
+.cal-ask {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--primary);
+  border-radius: 10px;
+}
+.cal-ask p {
+  margin: 0;
+}
+.g-position {
+  margin: 0;
+  color: var(--text-muted);
+}
+.cal-saved {
+  display: grid;
+  gap: 6px;
+}
+.cal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 720px) {
+  .cal-stepper ol {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}

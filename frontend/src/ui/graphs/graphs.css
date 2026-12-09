@@ -270,3 +270,23 @@
     transition: none;
   }
 }
+
+/* The time window (Phase 7 area G): 2-60 s. */
+.tg-window {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.tg-select {
+  min-height: 32px;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}

@@ -107,7 +107,7 @@ hardware work starts.
 | More robots: `dh_6dof`, `cartesian_gantry`, `dclab_arm` | ✅ P6-T11; 🟡 `dclab_arm` on the real arm: HT-21 |
 | Binary protocol v1 (`bin1`): COBS frames, fixed structs for the fast messages, v0 fallback ([ADR-0020](adr/0020-binary-protocol-v1.md)) | 🟡 host side (P6-T12) and firmware (P6-T13), tested on the PC: 22.2 % of a 921,600 baud link for 2 channels × 3 fields at 500 Hz (v0: 73 %); not flashed yet, bench test HT-22 pending |
 
-## Phase 7: Parity with the owner's v7.4 prototype · 🟡 done in simulation; lab + calibration follow-up ([detailed plan](PLAN-phase-7.md))
+## Phase 7: Parity with the owner's v7.4 prototype · 🟡 done in simulation (A–G); bench tests open ([detailed plan](PLAN-phase-7.md))
 
 Brings the owner's v7.4 prototype (`legacy/v7.4/`, reference only) into our
 architecture: math in Python, loops on the device, settings in the profile.
@@ -124,7 +124,7 @@ areas, the simplest version of each; cosmetic extras skipped.
 | D. Robot builder in the editor ([ADR-0023](adr/0023-robot-builder-in-the-editor.md)) | ✅ |
 | E. Hardware setup v2: driver catalog, checks, wiring diagram, sketches | ✅ (🟡 not flashed) |
 | F. Protocol + firmware: second encoder, RC servo, encoder-only, `GET_GAINS`, `TEST_MOVE` ([ADR-0025](adr/0025-dual-encoders-per-joint.md), [0026](adr/0026-rc-servo-and-encoder-only-channels.md)) | ✅ (🟡 not flashed) |
-| G. Motor lab + calibration wizard; SAFETY.md rules 11 and 12 ([ADR-0027](adr/0027-settings-saved-to-the-profile.md), [0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | 📋 follow-up (owner, 2026-12-09); until then `hw.enable` refuses servo and encoder-only joints |
+| G. Motor lab + calibration wizard; SAFETY.md rules 11 and 12 ([ADR-0027](adr/0027-settings-saved-to-the-profile.md), [0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | ✅ (🟡 not on hardware; HT-32…HT-38) |
 | Power-on pose zeroing (v7.4) | Not adopted ([ADR-0028](adr/0028-no-power-on-pose-zeroing.md), SAFETY.md rule 8) |
 
 ## Phase 8: The new UI (Studio) · 📋 planned ([plan](PLAN-phase-8.md))
@@ -138,7 +138,6 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 | S1 Shell and Studio design tokens, UI_DESIGN.md | 📋 |
 | S2 Build and Simulate places | 📋 |
 | S3 Hardware and Lab places | 📋 |
-| S4 Motor lab and calibration wizard (Phase 7 follow-up), optional | 📋 |
 
 ## Future · 🔮
 
@@ -155,7 +154,7 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 |---|---|---|---|
 | 3 | Project license: MIT or Apache-2.0 (software), and CERN-OHL for the PCB? | Before the first public release | Open |
 | 6 | Project or product name (repo is `Robotic_Simulator`; the Python package is `robotic_simulator`) | Before the first public release | Open |
-| 28 | Lab test patterns on real motors: bench motions under rule 11, or simulator only like programs? | Phase 7 (area G) | Open: the plan's default is rule 11 (ADR-0029); the owner may say simulator only |
+| 28 | Lab test patterns on real motors: bench motions under rule 11, or simulator only like programs? | Phase 7 (area G) | Open: built with the plan's default, rule 11 (bench confirmation, ≤ 15°, ≤ 25 % speed); the owner may still say simulator only |
 
 Every settled decision has its own record in [adr/](adr/) (0001–0030). The
 detailed plans of the closed Phases 1.5–6 were removed on 2026-12-08 once

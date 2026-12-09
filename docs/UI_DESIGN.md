@@ -337,6 +337,67 @@ words ("This version of the backend can't do that yet").
   Tab order; **Enter** presses a button (`Space` is STOP while a device is
   connected).
 
+## 7b. Motor lab, calibration and servos (Advanced · Phase 7 area G)
+
+🟡 Built in Phase 7 area G (`frontend/src/ui/calibrate/`, `ui/tuning/lab.ts`,
+`ui/calibrated.ts`, `app/bench.ts`, `app/servos.ts`), checked with axe in
+`frontend/tests/e2e/calibration.spec.ts`. The words and checks are DOM-free
+and unit-tested (`tests/unit/areaG.test.ts`). The bench tests on real motors
+(HT-34, HT-36…HT-38) are still to do.
+
+- **Servo dialog** (SAFETY.md rule 12, ADR-0026). Before **every** *Enable
+  motors* of a robot with RC servos (top bar, the connect wizard's step ④,
+  the calibration wizard), a dialog names each servo joint and the park angle
+  it will jump to, in the joint's display unit, explains in one line what an
+  RC servo is (ⓘ), and asks to keep hands away and STOP within reach.
+  **Cancel** has the focus and sends nothing more; **Turn the motors on**
+  sends `hw.enable` again with exactly the angles shown (`confirm_servos`).
+  A STOP, a lost device or a lost connection closes it, sending nothing. The
+  answer is never remembered.
+- **Bench confirmation** (SAFETY.md rule 11, ADR-0029). Anything that moves a
+  motor by itself (calibration moves, auto-tune, test patterns) first asks for
+  two ticked boxes: *the motors are on the bench* and *the E-stop is within
+  reach* (`hw.bench.confirm`). The bench rule is written in plain words where
+  it applies: "every test move goes at most 15° (or 15 mm) from where it
+  starts, at no more than 25 % of the joint's top speed". When the backend
+  clears the confirmation (reconnect, fault, new robot) the wizard goes back
+  to step 1 and says why.
+- **Calibrate** (top bar, hardware mode) opens a wizard with 8 steps and a
+  progress bar, for one mapped joint at a time (a joint picker in the header,
+  with "✓ calibrated" next to the ones that are): ① Safety → ② Wiring (motors
+  off, turn the joint by hand; live ticks per encoder) → ③ Direction (a test
+  move, then "which way did it turn?") → ④ Gear ratio (with the joint encoder,
+  or a protractor: move ≤ 15°, then type what you read) → ⑤ Zero (absolute
+  encoders only) → ⑥ Travel limits (motors off, mark each end by hand; the
+  live position is shown) → ⑦ Auto-tune (≤ 6 step tests, each run listed;
+  *Keep* or *Discard*; a gain over 10× its start asks first) → ⑧ Save (a
+  summary of what will be written, an optional profile name, **Save to
+  profile**; a note when a fix needs the sketch regenerated). Every step runs
+  with the motors off (the backend drives the one joint by itself) and shows
+  the motors' state, with *Turn motors off* when they are on,
+  what it measured and what it will save, in words. Steps can be skipped.
+  **STOP** sits in the wizard's header and `Space` works throughout; closing
+  the wizard during a move stops it. Robotics words have an ⓘ that opens a
+  one-line explanation (encoder, gear ratio, absolute encoder, travel limits,
+  gains, step test, hardware profile, E-stop).
+- **"✓ calibrated"** in the status bar (hardware mode) lists the joints the
+  last `hw.calib.save` wrote a `calibrated` block for; a new robot clears it.
+- **Motor lab** (a section of the tuning panel, §7a): the bench confirmation
+  inline; **Test pattern** (back and forth, sine or triangle; amplitude ≤ 15°
+  or 15 mm, seconds per cycle ≤ 60, cycles; *Start* / *Stop pattern*; the
+  state in words); **Encoder compare** on a recording of a joint with a second
+  encoder: backlash, drift and the gear check in words (a warning icon when
+  worth a look) and Δ = motor − joint over time; **Telemetry rate**: a box to
+  let the backend pick the fastest rate that keeps the link ≤ 50 % busy, with
+  the rate, the load and dropped frames in words.
+- **Step test, Phase 7 additions** (§7a): IAE among the metrics, the backend's
+  hints in plain words, the IAE change since the run before, and the last 5
+  runs' positions overlaid (muted, each its own dash, named by their gains).
+- **Gains** (§7a): **Read from the board** (`hw.gains.read`, when the board
+  lists `get_gains`) fills the fields without sending anything; **Save to
+  profile** (`hw.gains.save`) writes the applied gains and says where.
+- **Telemetry graphs** (§7): a **Window** choice of 2, 5, 10, 20, 30 or 60 s.
+
 ---
 
 ## 8. Motion
