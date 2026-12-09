@@ -139,14 +139,14 @@ a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md
 | S2 Build and Simulate places | ✅ |
 | S3 Hardware and Lab places | ✅ |
 
-## CAD look (2026-12-09) · 🟡 built, not yet checked in a browser test
+## CAD look (2026-12-09) · ✅ done
 
 The owner asked for their own CAD on the robot and a better generated model
 (2026-12-09).
 
 | Item | Status |
 |---|---|
-| STEP import: Build › Robot › *Import STEP…*, each CAD part assigned to a link, placed by the backend at the zero pose ([ADR-0032](adr/0032-step-import-in-the-browser.md), Proposed) | 🟡 works (backend tested; checked once by hand); no e2e spec; shown in the simulator and in Build's 3D preview |
+| STEP import: Build › Robot › *Import STEP…*, each CAD part assigned to a link, placed by the backend at the zero pose ([ADR-0032](adr/0032-step-import-in-the-browser.md), Accepted) | ✅ backend and browser tested (`step-import.spec.ts`); shown in the simulator and in Build's 3D preview |
 | Detailed generated parts (P7-T9): housings, flanges, T-slot beams, rails, carriages, yokes, tools | ✅ drawn in the simulator and in Build's 3D preview |
 
 ## Future · 🔮

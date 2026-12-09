@@ -1,6 +1,6 @@
 # ADR-0032: STEP import, read in the browser and placed by the backend
 
-- **Status:** Proposed
+- **Status:** Accepted (owner, 2026-12-09)
 - **Date:** 2026-12-09
 - **Deciders:** project owner
 - **Amends:** [ADR-0021](0021-mesh-formats-and-collision-capsules.md) (mesh formats)
