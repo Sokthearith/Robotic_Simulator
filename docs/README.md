@@ -11,7 +11,7 @@ Pick the path that fits you.
 ## 🧑‍💻 I want to contribute
 1. [Project Specification](PROJECT_SPEC.md): goals and requirements
 2. [Architecture](ARCHITECTURE.md): how the pieces fit
-3. [Roadmap](ROADMAP.md) → [Phase 7 plan](PLAN-phase-7.md) (🟡 closed in simulation with all areas A–G; bench tests HT-30…HT-39 are open). Phases 1.5–6 and Phase 8 (the Studio UI) are closed; their status is in the roadmap
+3. [Roadmap](ROADMAP.md) → [Phase 7 plan](PLAN-phase-7.md) (🟡 closed in simulation with all areas A–G; bench tests HT-30…HT-39 are open). Phases 1.5–6 and Phase 8 (the new UI, now in the Workbench look) are closed; their status is in the roadmap
 4. [Development Guide](DEVELOPMENT.md): setup, tests, conventions
 5. [Decision Records](adr/): why things are the way they are
 
@@ -31,9 +31,6 @@ Pick the path that fits you.
 1. [UI Design Guide](UI_DESIGN.md): layout, colours, components, accessibility
 2. [Browser ↔ Backend API](WEBSOCKET_API.md)
 
-## 📜 History
-- [v4 Prototype Audit](V4_AUDIT.md): what the original prototype does and what changes
-
 ---
 
 ### All documents
@@ -52,7 +49,7 @@ Pick the path that fits you.
 | [DEVICE_PROTOCOL](DEVICE_PROTOCOL.md) | ✅ v0 and `bin1`, host, FakeDevice and firmware; 🟡 `bin1` bench test | Backend ↔ device messages, framing, faults |
 | [HARDWARE_ABSTRACTION](HARDWARE_ABSTRACTION.md) | ✅ backend, mapping, firmware library; 🟡 ESP32 bench tests | Joint API, mapping, firmware interfaces |
 | [SAFETY](SAFETY.md) | ✅ backend and firmware; 🟡 bench tests on real hardware | Safety layers and rules |
-| [UI_DESIGN](UI_DESIGN.md) | Partly applied | Visual and interaction design |
+| [UI_DESIGN](UI_DESIGN.md) | ✅ applied (Phase 8, Workbench look) | Visual and interaction design, and where the shell's code and styles live |
 | [DEVELOPMENT](DEVELOPMENT.md) | Live | Tooling and workflow |
 | [GETTING_STARTED](GETTING_STARTED.md) | ✅ (incl. motion in hardware mode) | Beginner guide |
 | [HARDWARE_TESTS](HARDWARE_TESTS.md) | 📋 Waiting for the owner | Bench tests HT-1…HT-22 for real boards and the owner's ODrive bench |
@@ -60,5 +57,4 @@ Pick the path that fits you.
 | [ARDUINO_API](ARDUINO_API.md) | 🟡 tested on the PC, not flashed | `#include <RoboSim.h>`: a robot in a few lines of Arduino code |
 | [boards/](boards/) | 🟡 builds in CI, not flashed | One page per board: wiring, build, the bench tests that apply |
 | [GLOSSARY](GLOSSARY.md) | Living | Terms |
-| [V4_AUDIT](V4_AUDIT.md) | Snapshot | Prototype review |
-| [adr/](adr/) | — | Decision records 0001–0030 (0011–0030 accepted by delegation or by the owner, 2026-12-08) |
+| [adr/](adr/) | — | Decision records 0001–0032 (0011–0030 accepted by delegation or by the owner, 2026-12-08; 0031 and 0032 by the owner, 2026-12-09) |

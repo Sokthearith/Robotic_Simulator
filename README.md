@@ -8,12 +8,12 @@ An open-source, beginner-friendly robotics platform: 3D visualization,
 kinematics, simulation and hardware control in one local app.
 
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
-![Phase](https://img.shields.io/badge/phase-8%20Studio%20UI%20done-4F46E5)
+![Phase](https://img.shields.io/badge/phases-1%E2%80%938%20done%20in%20simulation-F97316)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/frontend-Vite%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Three.js](https://img.shields.io/badge/3D-Three.js-000000?logo=threedotjs)
 
-![The Studio UI: a 6-DOF arm in the Simulate place](docs/assets/studio-simulate.png)
+![The app: a 6-DOF arm in the Simulate place](docs/assets/workbench-simulate.png)
 
 [Getting Started](docs/GETTING_STARTED.md) ·
 [Docs](docs/README.md) ·
@@ -36,6 +36,18 @@ kinematics, simulation and hardware control in one local app.
 Both modes use the **same robot description and the same 3D view**. Only the
 source of joint positions changes.
 
+The app is one page with four places, as tabs in the top bar:
+
+| Place | What you do there |
+|---|---|
+| **Build** | Make or change a robot: parts, D-H table, 3D preview, kinematic diagram, hardware setup |
+| **Simulate** | Move the robot: tool target (IK), joint sliders (FK), paths, programs, jog, charts |
+| **Hardware** | Connect a board, map joints to channels, enable the motors |
+| **Lab** | Telemetry graphs, PID tuning, the motor lab, calibration (Advanced mode) |
+
+**STOP** is in the top bar on every place (and on `Space`). `Ctrl`+`K` jumps
+to any place, robot or action. Dark by default, with a light theme.
+
 ```mermaid
 flowchart LR
     F["📄 Robot file<br/>robots/my_arm.yaml"] --> B
@@ -53,8 +65,10 @@ flowchart LR
 
 | Feature | Status |
 |---|---|
-| 3D visualizer, themes, animation | ✅ Vite + TypeScript app, works offline |
+| 3D visualizer, dark and light themes, animation | ✅ Vite + TypeScript app, works offline |
+| One app with four places (Build, Simulate, Hardware, Lab), Basic / Advanced, `Ctrl`+`K` quick jump | ✅ ([UI design guide](docs/UI_DESIGN.md)) |
 | FK, IK, manual joint control | ✅ generic, in the Python backend, for any robot file |
+| Motion programs, tool jog, workspace cloud, joint charts | ✅ in Simulate; programs run in the backend |
 | Collision checking | ✅ backend check (in every state update) + browser highlight; colliding hardware moves refused |
 | Any robot from a YAML file | ✅ |
 | Python backend (FastAPI) | ✅ REST + WebSocket `/ws` |
@@ -65,13 +79,15 @@ flowchart LR
 | Connect over Wi-Fi / TCP | ✅ backend, firmware (tested on the PC) and the wizard's **Network (Wi-Fi)** option; 🟡 ESP32 Wi-Fi bench test (HT-7) pending |
 | Device conformance tool (`robotic-simulator conformance`) | ✅ test your own board ([how](docs/CONFORMANCE.md)) |
 | ESP32 → CAN → MKS ODrive Mini, and a simple Arduino API | 🟡 tested against a simulated ODrive; bench tests pending ([wiring](docs/boards/esp32-can-odrive.md), [Arduino API](docs/ARDUINO_API.md)) |
-| Telemetry graphs, PID tuning, step response, CSV, system identification | ✅ in Advanced mode, on the simulated device; 🟡 real boards pending |
+| Telemetry graphs, PID tuning, step response, CSV, system identification | ✅ in the **Lab** place (Advanced mode), on the simulated device; 🟡 real boards pending |
+| Motor lab and calibration wizard (wiring, direction, gear ratio, zero, limits, tuning) | ✅ in simulation; 🟡 bench tests (HT-30…HT-39) pending |
 | Robot editor (the **Build** place, `/#/build`): builder, D-H table, 3D preview, kinematic diagram | ✅ build or change a robot in the browser ([how](docs/ROBOT_EDITOR.md)) |
-| URDF import and export, GLB meshes | ✅ in the editor and the robot file |
-| Hardware setup per joint: board, CAN, pins, encoder, gear ratio; sketch generator | ✅ in the editor's Hardware tab ([how](docs/HARDWARE_SETUP.md)); 🟡 a generated sketch on a real board (HT-20) pending |
+| URDF import and export, GLB / STL / OBJ meshes | ✅ in the editor and the robot file |
+| STEP import: your own CAD on the robot, each part assigned to a link | ✅ Build › Robot › *Import STEP…* |
+| Hardware setup per joint: board, driver catalog, CAN, pins, dual encoders, RC servos, gear ratio; wiring diagram; sketch generator | ✅ at `/#/hardware/setup` and in Build's Hardware tab ([how](docs/HARDWARE_SETUP.md)); 🟡 a generated sketch on a real board (HT-20) pending |
 | More robots: D-H 6-DOF, Cartesian gantry, `dclab_arm` (like the owner's bench) | ✅ in `robots/` |
 | Binary device protocol (`bin1`), about 3× less bandwidth than v0 | ✅ backend and firmware, tested on the PC; 🟡 bench test (HT-22) pending |
-| STEP import, ROS 2 bridge | 🔮 future |
+| ROS 2 bridge | 🔮 future |
 
 ✅ implemented · 🟡 partial · 📋 planned · 🔮 future. Details are in the [roadmap](docs/ROADMAP.md).
 
@@ -95,8 +111,9 @@ npm --prefix frontend ci && npm --prefix frontend run build
 robotic-simulator
 ```
 
-Your browser opens http://localhost:8000. Drag the sliders, move the IK
-target, press play. More in [Getting Started](docs/GETTING_STARTED.md).
+Your browser opens http://localhost:8000 on the **Simulate** place. Drag the
+sphere in the 3D view or a slider on the left to move the tool, or pick a path
+under *Play a path*. More in [Getting Started](docs/GETTING_STARTED.md).
 
 ## 🧭 Design principles
 

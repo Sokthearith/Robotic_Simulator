@@ -16,7 +16,7 @@ one from parts in the **Builder**, or type each joint's Denavit–Hartenberg
 (D-H) row in the **Robot** tab, watch the robot change in 3D, and save it. Your robot then appears in
 the simulator's robot list, where you can move it by dragging the IK target.
 
-Open **Build** in the app's left rail, or go to
+Open the **Build** tab in the app's top bar, or go to
 <http://localhost:8000/#/build> (with `npm run dev`:
 <http://localhost:5173/#/build>). Old `/editor.html` links still work: they
 redirect there.
