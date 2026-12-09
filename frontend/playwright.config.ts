@@ -45,7 +45,7 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: 'npm run dev -- --strictPort',
+      command: 'npm run dev -- --strictPort --bypass-lock', // two runs at once on different ports (Vite's lock would refuse the second)
       url: `http://localhost:${uiPort}`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
