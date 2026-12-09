@@ -1,0 +1,18 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": ".venv/bin/robotic-simulator",
+      "runtimeArgs": ["--no-browser", "--port", "8130"],
+      "port": 8130
+    },
+    {
+      "name": "ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "frontend", "run", "dev", "--", "--bypass-lock"],
+      "env": { "BACKEND_PORT": "8130", "UI_PORT": "5230" },
+      "port": 5230
+    }
+  ]
+}

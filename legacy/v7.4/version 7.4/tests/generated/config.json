@@ -1,0 +1,77 @@
+{
+  "v": 2,
+  "board": "esp32",
+  "can": {
+    "type": "twai",
+    "tx": 5,
+    "rx": 4,
+    "bitrate": 500000,
+    "xcvr": "SN65HVD230"
+  },
+  "spi": {
+    "sck": 18,
+    "miso": 19,
+    "mosi": 23
+  },
+  "i2c": {
+    "sda": 21,
+    "scl": 22
+  },
+  "joints": [
+    {
+      "name": "base",
+      "drv": {
+        "type": "odrive_can",
+        "node": 0
+      },
+      "enc": {
+        "type": "driver"
+      },
+      "gear": 10,
+      "dir": 1,
+      "min": -3.1416,
+      "max": 3.1416
+    },
+    {
+      "name": "shoulder",
+      "drv": {
+        "type": "odrive_can",
+        "node": 2
+      },
+      "enc": {
+        "type": "as5600"
+      },
+      "gear": 20,
+      "dir": -1,
+      "min": -1.5708,
+      "max": 1.5708
+    },
+    {
+      "name": "aux_ab",
+      "drv": {
+        "type": "none"
+      },
+      "enc": {
+        "type": "quadrature",
+        "a": 32,
+        "b": 33,
+        "cpr": 4000
+      },
+      "gear": 1,
+      "dir": 1
+    },
+    {
+      "name": "aux_spi",
+      "drv": {
+        "type": "none"
+      },
+      "enc": {
+        "type": "as5047",
+        "cs": 15,
+        "rev": true
+      },
+      "gear": 1,
+      "dir": 1
+    }
+  ]
+}
