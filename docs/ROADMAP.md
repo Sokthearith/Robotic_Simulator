@@ -14,7 +14,8 @@ flowchart LR
     P4 --> P6["6 · Robot editor · URDF · GLB<br/>🟡 done in simulation"]
     P5 --> P7["7 · v7.4 parity<br/>🟡 done in simulation"]
     P6 --> P7
-    style P7 fill:#4F46E5,color:#fff
+    P7 --> P8["8 · New UI (Studio)<br/>📋 planned"]
+    style P8 fill:#4F46E5,color:#fff
 ```
 
 ---
@@ -125,6 +126,19 @@ areas, the simplest version of each; cosmetic extras skipped.
 | F. Protocol + firmware: second encoder, RC servo, encoder-only, `GET_GAINS`, `TEST_MOVE` ([ADR-0025](adr/0025-dual-encoders-per-joint.md), [0026](adr/0026-rc-servo-and-encoder-only-channels.md)) | ✅ (🟡 not flashed) |
 | G. Motor lab + calibration wizard; SAFETY.md rules 11 and 12 ([ADR-0027](adr/0027-settings-saved-to-the-profile.md), [0029](adr/0029-calibration-moves-and-automatic-tuning.md)) | 📋 follow-up (owner, 2026-12-09); until then `hw.enable` refuses servo and encoder-only joints |
 | Power-on pose zeroing (v7.4) | Not adopted ([ADR-0028](adr/0028-no-power-on-pose-zeroing.md), SAFETY.md rule 8) |
+
+## Phase 8: The new UI (Studio) · 📋 planned ([plan](PLAN-phase-8.md))
+
+The owner picked a new design in the **Studio** direction (2026-12-09): one
+app with four places (Build, Simulate, Hardware, Lab), dark by default with
+a light theme, robot-first, friendly hints ([ADR-0031](adr/0031-one-app-shell.md), Proposed).
+
+| Step | Status |
+|---|---|
+| S1 Shell and Studio design tokens, UI_DESIGN.md | 📋 |
+| S2 Build and Simulate places | 📋 |
+| S3 Hardware and Lab places | 📋 |
+| S4 Motor lab and calibration wizard (Phase 7 follow-up), optional | 📋 |
 
 ## Future · 🔮
 
