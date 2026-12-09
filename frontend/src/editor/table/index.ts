@@ -738,7 +738,8 @@ class JointTable implements TableApi {
     this.say(
       'ok',
       `Saved as ${name}. `,
-      el('a', { href: `/?robot=${encodeURIComponent(name)}`, class: 'ed-link' }, 'Open it in the simulator'),
+      // `data-open-robot`: the editor switches to Simulate in the same tab (editor/mount.ts).
+      el('a', { href: `/?robot=${encodeURIComponent(name)}#/simulate`, class: 'ed-link', 'data-open-robot': name }, 'Open it in the simulator'),
     );
     return { name };
   }

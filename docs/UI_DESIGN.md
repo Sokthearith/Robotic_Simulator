@@ -12,7 +12,18 @@
 > moved into their places with their old look; S2 (Build, Simulate) and S3
 > (Hardware, Lab) restyle them ([PLAN-phase-8.md](PLAN-phase-8.md),
 > [PHASE8-CHECKLIST.md](PHASE8-CHECKLIST.md)). Decision:
-> [ADR-0031](adr/0031-one-app-shell.md).
+> [ADR-0031](adr/0031-one-app-shell.md). S2 (2026-12-09) restyled Build (a
+> sticky sub-nav, flat cards, in-app *Open it in the simulator*) and Simulate
+> (collapsible sections), and the theme choice is remembered
+> (`src/shell/places/build.css`, `simulate.css`, `src/ui/sim/sections.ts`,
+> `src/ui/theme.ts`; checked in `app.spec.ts`, `editor*.spec.ts`). S3
+> (2026-12-09) restyled Hardware (device cards, the steps before *Enable
+> motors*, the hardware setup at `#/hardware/setup`) and Lab (the tuning panel
+> in the panel's flow, the dock across the bottom of the view), and shows why
+> the motors can't be enabled on every place that can enable them
+> (`src/shell/hardwarePlace.ts`, `src/ui/readiness.ts`,
+> `src/shell/places/hardware.css`, `lab.css`; checked in
+> `hardware-place.spec.ts`).
 
 ---
 
@@ -49,10 +60,10 @@
 
 | Place | Route | Middle | Context panel (right) |
 |---|---|---|---|
-| **Build** | `#/build/<tab>` (`builder`, `robot`, `diagram`, `hardware`) | the robot editor covers the view and scrolls (it has its own 3D preview) | none (the editor uses the width) |
-| **Simulate** (default) | `#/simulate` | 3D view, view toolbar, HUD | hardware note, IK/FK, tool target, paths, joint state, Program/Jog/Charts |
-| **Hardware** | `#/hardware` | 3D view, view toolbar, HUD | connect wizard entry, devices, link to *Build → Hardware* setup |
-| **Lab** | `#/lab` | 3D view, telemetry dock at the bottom | Calibration entry, tuning panel with the motor lab |
+| **Build** | `#/build/<tab>` (`builder`, `robot`, `diagram`, `hardware`) | the robot editor covers the view and scrolls (it has its own 3D preview); its sub-nav of four views stays at the top | none (the editor uses the width) |
+| **Simulate** (default) | `#/simulate` | 3D view, view toolbar, HUD | hardware note, then four collapsible sections: *Move the robot* (IK/FK switch, tool target or joint sliders), *Play a path* (IK only), *Joint state*, *Program, jog, charts* |
+| **Hardware** | `#/hardware`; `#/hardware/setup` | 3D view, view toolbar, HUD; the hardware setup covers the view at `#/hardware/setup` | *Devices* (a card per device, the connect wizard), *Motors* (the steps before *Enable motors*, the hardware note), *Hardware setup* |
+| **Lab** | `#/lab` | 3D view, telemetry dock across the bottom | *Motors* (the next step, the hardware note), Calibration entry, tuning panel with the motor lab; the panel is wider here (26 rem, 23 rem below 1440 px) for the charts |
 
 - **Routes** are hash routes (`src/shell/router.ts`): no server change, the
   query (`?robot=`, `?theme=light`, `?q=`, `?selftest`) is kept, Back and
@@ -132,11 +143,16 @@ Fonts come from npm (offline), never a CDN. Text is never smaller than 12 px.
 | **ⓘ tooltip** | `.term` + `.term-tip` button + `role="tooltip"` text (`aria-describedby`). Shows on hover after 400 ms and at once on keyboard focus; `Esc` hides it; max 280 px. |
 | **Help** | The `?` button opens a native popover: the four places in one line each, the keys, where the glossary is. |
 | **Buttons** | `.btn` (36 px; `.btn-44` for primary actions), `.btn-primary`, `.seg` for segmented and toggle buttons (`aria-pressed` / `aria-selected`), `.tb-btn` in the top bar. A button that can't be used now is `aria-disabled`, stays focusable and says why. |
-| **Cards** | `.card`: surface-2, thin border, 10 px radius. Never nested. |
+| **Cards** | `.card`: surface-2, thin border, 10 px radius. Never nested. Messages and problems (editor) are a light tint and outline of their state's colour with an icon and words; no thick coloured edge. |
+| **Build sub-nav** | The editor's views (Builder, Robot, Diagram, Hardware) as WAI-ARIA tabs drawn as an underlined bar, 44 px, sticky at the top of the Build place; the current one has a 2 px primary line and `aria-selected`. Arrows, Home and End move between them; the route follows (`#/build/<tab>`). *Saved as … Open it in the simulator* and *Try in the simulator* switch to Simulate in the same page (`data-open-robot`, `editor/mount.ts`). |
+| **Collapsible section** | Simulate's panel: native `<details>` with a 40 px summary (icon, uppercase title, a one-line summary that stays visible when closed, a chevron). Beginners start with *Move the robot*, *Play a path* and *Joint state* open and the tools closed; each section's open state is remembered (`localStorage` `robosim.simulate.sections`). Sliders sit in one flat card with a line between rows. |
 | **Mode switch** | Switching to Hardware opens the connect wizard if no device is connected. |
 | **Connect wizard** | 4 steps: ① port or network → ② identify → ③ map joints → ④ test and enable. It shows what the device says it can do (its `CAPABILITIES`), never what a board name suggests; errors in plain words with the code in the details. |
-| **Enable motors** | Next to STOP, 44 px. Outlined green off, filled green on. `aria-disabled` with the reason in words while it can't be pressed (fault, another tab, a joint not zeroed: *Set zeros in the connect wizard*). Every STOP, fault, reconnect or mode change turns the motors off. |
-| **Hardware note, speed limit** | In Simulate's panel in hardware mode: why the sliders are locked; with motors on, solid = measured, see-through = commanded, and the 5–100 % speed slider (starts at 25 %). |
+| **Enable motors** | Next to STOP, 44 px. Outlined green off, filled green on. `aria-disabled` with the reason in words while it can't be pressed (fault, another tab, a joint not zeroed: *Set zeros in the connect wizard*): a warning icon on the button, and the reason under it on hover and focus (`#btn-enable-tip`, visual; screen readers get `#hw-enable-reason`). In hardware mode while it isn't offered at all (joints not mapped), the top bar shows **Motors not ready** with the next step in its name, a link to Hardware (`#tb-motors-why`). Every STOP, fault, reconnect or mode change turns the motors off. |
+| **Steps before Enable** | Hardware › *Motors*: a checklist in words (`ui/readiness.ts`, the same state as Enable): device connected, Hardware mode, joints mapped, this tab controls the device, no faults, zeros set. Each has an icon **and** a word for screen readers (done, to do, later); a step that is ours to do has its button (*Connect a device*, *Switch to Hardware*, *Map joints*). The headline says *Motors off · N steps…*, *Ready: press Enable motors* or *Motors on · speed N %*. Lab shows the headline and the next step, with *See all steps*. It adds no rule: SAFETY.md is unchanged. |
+| **Hardware note, speed limit** | One element (`#hw-motion-note`), in hardware mode: why Enable can't be pressed, *Set zeros in the connect wizard*, and with motors on the 5–100 % speed slider (starts at 25 %). It moves into the panel of the place shown (Simulate, Hardware, Lab), so the reason is visible wherever Enable is; Simulate adds why the sliders are locked, solid = measured, see-through = commanded. |
+| **Device card** | Hardware › *Devices*, one per device, as it describes itself: name and a state badge (dot **and** word: Connected, Link slow / lost, N faults), connected by, firmware, channels and how many are mapped, link (good / slow / lost, round trip, telemetry rate), who controls it, faults. *Disconnect* (the device stops its motors first). No device: a dashed empty state and *Connect a device* (primary). |
+| **Hardware setup** | `#/hardware/setup` covers the view like Build, with *Back to the robot view*; the panel stays. One mount (`#editor-hardware`), shared with Build's Hardware tab (`#/build/hardware`): the element moves to the place that shows it, so its draft and ids stay one. The wiring diagram is a light sheet in both themes (its wire colours are made for it, and *Download SVG* saves the same). |
 | **Toast** | Bottom right of the view, 4–5 s, for non-blocking news and refusals in plain words. |
 | **Fault banner** | Full width under the top bar, red, on every place, until cleared; plain words with the code in small print and *Clear fault*. |
 | **Status bar** | Mode, device and who controls it, link, telemetry rate, motors, faults, "✓ calibrated". |
@@ -176,7 +192,8 @@ in `frontend/tests/e2e/telemetry-graphs.spec.ts`.
   choice is remembered (`localStorage` `robosim.ui.advanced`) and mirrored on
   `<html data-view="basic|advanced">`. The dock (and the tuning panel, P5-T8)
   show only in Advanced (`ui/viewMode.ts`, which both subscribe to).
-- ✅ **The dock:** at the bottom of the 3D view in the **Lab** place. It starts
+- ✅ **The dock:** across the bottom of the 3D view in the **Lab** place, flush
+  with its edges (a docked strip with a top border, not a floating card). It starts
   collapsed: a **Telemetry graphs** header button (`aria-expanded`) and a
   one-line summary (live, paused, waiting). Open, it is resizable: drag its top
   edge, or focus the handle (`role="separator"`) and use ↑ ↓ (Shift for bigger
@@ -234,9 +251,10 @@ in `frontend/tests/e2e/tuning.spec.ts`. What it sends (`hw.gains`, `hw.step`,
 a backend without it answers `NOT_AVAILABLE`, which the panel puts in plain
 words ("This version of the backend can't do that yet").
 
-- **Where:** in the **Lab** place's context panel, under *Calibration*.
-  Advanced mode only, collapsed by default: a
-  **Tuning** header button (`aria-expanded`) and a one-line summary.
+- **Where:** in the **Lab** place's context panel, under *Calibration*, as a
+  section of the panel (no card of its own). Advanced mode only, collapsed by
+  default: a **Tuning** header button (`aria-expanded`, styled like the other
+  section titles) and a one-line summary.
 - **One joint at a time**, chosen from the mapped joints (the device and
   channel are written under it). Empty states, each with its next action: no
   device → *Connect a device*; nothing mapped → *Open the connect wizard*.
@@ -380,8 +398,10 @@ off.
 - [x] Faults use `role="alert"`, toasts and the HUD `aria-live="polite"`.
 - [x] Targets: 32 px in dense panels, 44 px for STOP, Enable and primary
   actions, 56 px rail items.
-- [ ] The theme choice is not remembered yet, and `prefers-color-scheme` is
-  not read (dark by default; `?theme=light`).
+- [x] The theme choice is remembered (`localStorage` `robosim.ui.theme`,
+  `src/ui/theme.ts`, applied before the app talks to the backend); `?theme=light`
+  or `?theme=dark` wins for that page load. Dark is the default;
+  `prefers-color-scheme` is not read (3D reads better on dark).
 
 ## 10. Keyboard
 

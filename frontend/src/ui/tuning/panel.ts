@@ -362,7 +362,7 @@ export class TuningPanel {
     this.fitRecording = h('select', { id: 'tn-fit-recording', class: 'tn-input' });
     this.fitHelp = h('p', { id: 'tn-fit-help', class: 'tn-help' });
     this.fitRun = this.action('tn-fit-run', 'Fit', true, () => void this.runFit());
-    this.fitTitle = h('p', { id: 'tn-fit-title', class: 'tn-result-title' });
+    this.fitTitle = h('p', { id: 'tn-fit-result-title', class: 'tn-result-title' });
     this.fitParams = h('ul', { id: 'tn-fit-params', class: 'tn-metrics' });
     this.fitR2 = h('p', { id: 'tn-fit-r2', class: 'tn-r2' });
     this.fitWarning = h('p', { id: 'tn-fit-warning', class: 'tn-warning', hidden: true });
@@ -909,7 +909,7 @@ export class TuningPanel {
                   class: 'tn-link',
                   href,
                   download: `${it.recording.id}.csv`,
-                  'aria-label': `Download recording ${it.n} as CSV`,
+                  'aria-label': `Download CSV of recording ${it.n}`,
                 },
                 'Download CSV',
               ),

@@ -1,0 +1,59 @@
+/* The Lab place (Phase 8 S3, UI_DESIGN.md §7–§7b): the tuning panel and the motor lab in the
+   panel's flow, the telemetry dock across the bottom of the view. Unlayered, like the feature CSS. */
+
+/* A wider panel: the step test, the fit and the motor lab draw charts. */
+@media (min-width: 1024px) {
+  html[data-place='lab']:not([data-panel='closed']) .workspace {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 26rem;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1439px) {
+  html[data-place='lab']:not([data-panel='closed']) .workspace {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 23rem;
+  }
+}
+
+/* The tuning panel is a section of the panel, not a card of its own. */
+.context .tuning-panel.tn-panel {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  padding-top: 0.625rem;
+}
+.context .tn-panel .tn-head {
+  padding: 0;
+}
+.context .tn-panel .tn-toggle {
+  padding-left: 0;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.context .tn-panel .tn-body {
+  padding: 0;
+  border-top: 0;
+}
+.context .tn-panel .tn-section {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+}
+.context .tn-panel select.tn-input {
+  max-width: 14rem;
+}
+
+/* The telemetry dock spans the bottom of the view: a docked strip, not a floating card. */
+html[data-place='lab'] .stage .tg-dock {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: 0 -6px 20px -14px rgb(0 0 0 / 0.5);
+}
+.context .tn-panel .tn-toggle {
+  color: var(--text-muted);
+}
+.context .tn-panel .tn-toggle:hover {
+  color: var(--text);
+}

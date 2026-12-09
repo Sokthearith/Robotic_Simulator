@@ -49,6 +49,10 @@ async function axe(page: Page, include: string[]): Promise<void> {
 async function open(page: Page): Promise<void> {
   await page.goto(`/?robot=${ROBOT}`);
   await expect(page.locator('#hud-reach')).toHaveText('Reachable');
+  // Phase 8 S2: the tools are a collapsible section of the Simulate panel, closed at first; it stays
+  // open once opened (remembered), so a reload finds it open.
+  const tools = page.locator('#sim-sec-tools');
+  if ((await tools.getAttribute('open')) === null) await tools.locator('summary').click();
   await expect(page.locator('#sim-tools')).toBeVisible();
 }
 

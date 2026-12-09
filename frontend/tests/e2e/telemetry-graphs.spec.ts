@@ -83,7 +83,7 @@ test('telemetry dock: Advanced only, live graphs, pause, zoom, export CSV, keybo
     const frames = recordFrames(page);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    await page.goto(`/?robot=${ROBOT}`);
+    await page.goto(`/?robot=${ROBOT}#/lab`); // the dock and the panel live in the Lab place (Phase 8)
     await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(2, { timeout: 20_000 });
 
     // ---- 1. Basic by default: no dock. Advanced: the dock, collapsed -----------

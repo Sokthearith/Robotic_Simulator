@@ -76,8 +76,13 @@ test('four places on hash routes: rail, back and forward, no horizontal scroll, 
   await page.goto(`/?robot=${ROBOT}#/build/diagram`);
   await expect(page.getByRole('tab', { name: 'Diagram' })).toHaveAttribute('aria-selected', 'true');
   await page.locator('#hw-setup-link').evaluate((a: HTMLAnchorElement) => a.click()); // the Hardware place's link
+  // S3: the hardware setup covers the view in the Hardware place; one mount, moved from Build's tab.
+  await expect(page).toHaveURL(/#\/hardware\/setup$/);
+  await expect(page.locator('#place-hw-setup')).toBeVisible();
+  await expect(page.locator('#hw-setup-body #editor-hardware')).toContainText('Hardware setup');
+  await page.goto(`/?robot=${ROBOT}#/build/hardware`); // Build's Hardware tab still has it
   await expect(page.getByRole('tab', { name: 'Hardware' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page).toHaveURL(/#\/build\/hardware$/);
+  await expect(page.locator('#panel-hardware #editor-hardware')).toContainText('Hardware setup');
   // An unknown route is the default place.
   await page.goto(`/?robot=${ROBOT}#/nowhere`);
   await expect(page).toHaveURL(/#\/simulate$/);

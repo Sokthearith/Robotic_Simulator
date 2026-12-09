@@ -1,0 +1,80 @@
+/**
+ * Every Lucide icon the app draws, in one list. Each `createIcons` call scans
+ * the whole page and warns about any `data-lucide` name missing from the list
+ * it is given, so every caller draws with this one list (Phase 8).
+ */
+import {
+  ArrowLeft,
+  Blocks,
+  Bot,
+  Cable,
+  ChartSpline,
+  ChevronDown,
+  CircleAlert,
+  CircleHelp,
+  Cpu,
+  Crosshair,
+  FlaskConical,
+  Gauge,
+  Info,
+  Lightbulb,
+  ListChecks,
+  Moon,
+  Move3d,
+  OctagonX,
+  PanelRightClose,
+  PanelRightOpen,
+  PencilRuler,
+  Play,
+  Plug,
+  Power,
+  RotateCw,
+  Route,
+  Ruler,
+  SlidersHorizontal,
+  Sun,
+  Target,
+  Waypoints,
+  Wrench,
+  createIcons,
+} from 'lucide';
+
+export const ICONS = {
+  ArrowLeft,
+  Blocks,
+  Bot,
+  Cable,
+  ChartSpline,
+  ChevronDown,
+  CircleAlert,
+  CircleHelp,
+  Cpu,
+  Crosshair,
+  FlaskConical,
+  Gauge,
+  Info,
+  Lightbulb,
+  ListChecks,
+  Moon,
+  Move3d,
+  OctagonX,
+  PanelRightClose,
+  PanelRightOpen,
+  PencilRuler,
+  Play,
+  Plug,
+  Power,
+  RotateCw,
+  Route,
+  Ruler,
+  SlidersHorizontal,
+  Sun,
+  Target,
+  Waypoints,
+  Wrench,
+};
+
+/** Replace every `<i data-lucide="name">` on the page with its SVG. */
+export function drawIcons(): void {
+  createIcons({ icons: ICONS });
+}

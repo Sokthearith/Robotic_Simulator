@@ -14,13 +14,14 @@
  * and the table's `beforeunload` guard asks before a reload or a close loses
  * unsaved changes.
  */
-import { Blocks, Cpu, PencilRuler, Waypoints, createIcons } from 'lucide';
+import { drawIcons } from '../ui/icons';
 import { BUILDER_READY, mount as mountBuilder, type EditorTab } from './builder';
 import { mount as mountDiagram } from './diagram';
 import { mount as mountHardware } from './hardware';
 import { mount as mountPreview } from './preview';
 import { createEditorState } from './selection';
 import { mount as mountTable } from './table';
+import '../shell/places/build.css';
 
 type Tab = EditorTab;
 const TABS: readonly Tab[] = BUILDER_READY ? ['builder', 'robot', 'diagram', 'hardware'] : ['robot', 'diagram', 'hardware'];
@@ -44,29 +45,29 @@ export interface EditorHandle {
 }
 
 const MARKUP = `
-  <div role="tablist" aria-label="Editor views" class="mb-4 flex gap-2">
-    <button id="tab-robot" role="tab" type="button" aria-selected="true" aria-controls="panel-robot" class="seg min-h-11 px-4">
-      <i data-lucide="pencil-ruler" class="h-4 w-4" aria-hidden="true"></i> Robot
+  <div role="tablist" aria-label="Editor views" class="build-tabs">
+    <button id="tab-robot" role="tab" type="button" aria-selected="true" aria-controls="panel-robot" class="build-tab">
+      <i data-lucide="pencil-ruler" class="icon" aria-hidden="true"></i> Robot
     </button>
-    <button id="tab-diagram" role="tab" type="button" aria-selected="false" aria-controls="panel-diagram" tabindex="-1" class="seg min-h-11 px-4">
-      <i data-lucide="waypoints" class="h-4 w-4" aria-hidden="true"></i> Diagram
+    <button id="tab-diagram" role="tab" type="button" aria-selected="false" aria-controls="panel-diagram" tabindex="-1" class="build-tab">
+      <i data-lucide="waypoints" class="icon" aria-hidden="true"></i> Diagram
     </button>
-    <button id="tab-hardware" role="tab" type="button" aria-selected="false" aria-controls="panel-hardware" tabindex="-1" class="seg min-h-11 px-4">
-      <i data-lucide="cpu" class="h-4 w-4" aria-hidden="true"></i> Hardware
+    <button id="tab-hardware" role="tab" type="button" aria-selected="false" aria-controls="panel-hardware" tabindex="-1" class="build-tab">
+      <i data-lucide="cpu" class="icon" aria-hidden="true"></i> Hardware
     </button>
   </div>
 
-  <section id="panel-robot" role="tabpanel" aria-labelledby="tab-robot" tabindex="0" class="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-    <div id="editor-table" class="card rounded-xl p-4"></div>
-    <div id="editor-preview" class="card min-h-64 rounded-xl p-4"></div>
+  <section id="panel-robot" role="tabpanel" aria-labelledby="tab-robot" tabindex="0" class="build-panel build-split">
+    <div id="editor-table" class="card build-card"></div>
+    <div id="editor-preview" class="card build-card min-h-64"></div>
   </section>
 
-  <section id="panel-diagram" role="tabpanel" aria-labelledby="tab-diagram" tabindex="0" hidden>
-    <div id="editor-diagram" class="card rounded-xl p-4"></div>
+  <section id="panel-diagram" role="tabpanel" aria-labelledby="tab-diagram" tabindex="0" class="build-panel" hidden>
+    <div id="editor-diagram" class="card build-card"></div>
   </section>
 
-  <section id="panel-hardware" role="tabpanel" aria-labelledby="tab-hardware" tabindex="0" hidden>
-    <div id="editor-hardware" class="card rounded-xl p-4"></div>
+  <section id="panel-hardware" role="tabpanel" aria-labelledby="tab-hardware" tabindex="0" class="build-panel" hidden>
+    <div id="editor-hardware" class="card build-card"></div>
   </section>
 `;
 
@@ -91,7 +92,7 @@ export function mountEditor(host: HTMLElement, options: EditorOptions): EditorHa
   };
 
   const builderHost = BUILDER_READY ? addBuilderTab() : null;
-  createIcons({ icons: { Blocks, Cpu, PencilRuler, Waypoints } });
+  drawIcons();
   const state = createEditorState();
   const table = mountTable(document.getElementById('editor-table')!, state);
   const preview = document.getElementById('editor-preview')!;
@@ -109,6 +110,14 @@ export function mountEditor(host: HTMLElement, options: EditorOptions): EditorHa
       openInSimulator: options.openInSimulator,
     });
   }
+  // *Saved as … Open it in the simulator* (table and builder): switch places in this tab, like *Try in the
+  // simulator*, instead of loading the page again. A modified click (new tab or window) keeps the link.
+  host.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-open-robot]') : null;
+    if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    options.openInSimulator(link.dataset['openRobot']!);
+  });
   for (const name of TABS) {
     const button = document.getElementById(`tab-${name}`)!;
     button.addEventListener('click', () => showTab(name, false));
@@ -139,13 +148,14 @@ function addBuilderTab(): HTMLElement {
   tab.className = robotTab.className;
   tab.setAttribute('role', 'tab');
   tab.setAttribute('aria-controls', 'panel-builder');
-  tab.innerHTML = '<i data-lucide="blocks" class="h-4 w-4" aria-hidden="true"></i> Builder';
+  tab.innerHTML = '<i data-lucide="blocks" class="icon" aria-hidden="true"></i> Builder';
   robotTab.before(tab);
   const panel = document.createElement('section');
   panel.id = 'panel-builder';
   panel.setAttribute('role', 'tabpanel');
   panel.setAttribute('aria-labelledby', 'tab-builder');
   panel.tabIndex = 0;
+  panel.className = 'build-panel';
   panel.hidden = true;
   const host = document.createElement('div');
   host.id = 'editor-builder';

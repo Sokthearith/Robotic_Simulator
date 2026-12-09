@@ -167,7 +167,7 @@ test('tuning panel: Advanced only, follows the capabilities, axe and keyboard (n
     const frames = recordFrames(page);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    await page.goto(`/?robot=${ROBOT}`);
+    await page.goto(`/?robot=${ROBOT}#/lab`); // the dock and the panel live in the Lab place (Phase 8)
     await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(2, { timeout: 20_000 });
 
     // Basic hides it; Advanced shows it collapsed; the empty state offers the wizard.
@@ -258,7 +258,7 @@ test('tuning panel: gains with confirm, step test, recordings and CSV, model fit
     const frames = recordFrames(page);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    await page.goto(`/?robot=${ROBOT}`);
+    await page.goto(`/?robot=${ROBOT}#/lab`); // the dock and the panel live in the Lab place (Phase 8)
     await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(2, { timeout: 20_000 });
 
     const probe = await probeGains(page);

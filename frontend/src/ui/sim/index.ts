@@ -29,6 +29,8 @@ import type { WsClient } from '../../api/ws';
 import type { App } from '../../app/controller';
 import type { HardwareShell } from '../../app/hardware';
 import type { HardwareShellView } from '../hardwareShell';
+import '../../shell/places/simulate.css';
+import { wireSections } from './sections';
 
 /**
  * What every tool gets: the backend, the hardware state (mode, motors), the
@@ -111,11 +113,15 @@ function wireTabs(names: string[]): void {
     });
   }
   panel.hidden = false;
+  // Phase 8 S2: the tabs live in Simulate's collapsible *Program, jog, charts* section.
+  const section = panel.closest('details');
+  if (section) section.hidden = false;
   show(names[0]!, false);
 }
 
 /** Mount every tool that is present (P7-T1: none yet, so nothing changes on screen). */
 export function mountSimTools(ctx: SimToolContext): SimTools {
+  wireSections();
   const handles: SimToolHandle[] = [];
   const loaded = Object.keys(MODULES).sort();
   for (const file of loaded) {

@@ -10,7 +10,7 @@
  * (ADR-0001). The draft is the editor's shared one, so the Robot, Diagram and
  * Hardware tabs follow it; open and save go through the Robot tab's table.
  */
-import { FileUp, Play, Redo2, Save, Undo2 } from 'lucide';
+import { CircleCheck, CircleExclamationPoint, FileUp, Info, Play, Redo2, Save, Undo2 } from 'lucide';
 import type { BuilderCatalogEntry, BuilderCatalogJson, BuilderPartsResult, DraftStatsJson, EditorDraft, EditorProblem } from '../../api/messages';
 import { builderParts, draftStats, fetchBuilderCatalog, importV74, saveTryDraft } from '../../api/rest';
 import { el, icon } from '../table/dom';
@@ -171,7 +171,9 @@ class Builder implements BuilderActions {
   }
 
   say(kind: 'ok' | 'error' | 'info', text: string, ...extra: Node[]): void {
-    this.status.replaceChildren(el('p', { class: `ed-say ed-say-${kind}` }, text, ...extra));
+    // State is never colour alone (UI_DESIGN.md §3): an icon and the words, like the table's messages.
+    const glyph = kind === 'ok' ? CircleCheck : kind === 'error' ? CircleExclamationPoint : Info;
+    this.status.replaceChildren(el('div', { class: `ed-say ed-say-${kind}` }, icon(glyph, 16), el('p', { class: 'm-0' }, text, ...extra)));
   }
 
   // -------------------------------------------------------------------------
@@ -336,7 +338,9 @@ class Builder implements BuilderActions {
   private async save(): Promise<void> {
     const result = await this.ctx.table.save(false);
     if ('name' in result) {
-      this.say('ok', `Saved as ${result.name}. `, el('a', { href: `/?robot=${encodeURIComponent(result.name)}`, class: 'ed-link' }, 'Open it in the simulator'));
+      // `data-open-robot`: the editor switches to Simulate in the same tab (editor/mount.ts).
+      const href = `/?robot=${encodeURIComponent(result.name)}#/simulate`;
+      this.say('ok', `Saved as ${result.name}. `, el('a', { href, class: 'ed-link', 'data-open-robot': result.name }, 'Open it in the simulator'));
     } else if (result.error) {
       this.say('error', `Not saved: ${result.error}`);
     }

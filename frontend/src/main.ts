@@ -1,34 +1,8 @@
 import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
-import {
-  Blocks,
-  Bot,
-  Cable,
-  ChartSpline,
-  CircleHelp,
-  Cpu,
-  Crosshair,
-  FlaskConical,
-  Gauge,
-  Info,
-  Lightbulb,
-  Moon,
-  OctagonX,
-  PanelRightClose,
-  PanelRightOpen,
-  Play,
-  Plug,
-  Power,
-  RotateCw,
-  Route,
-  Ruler,
-  SlidersHorizontal,
-  Sun,
-  Target,
-  createIcons,
-} from 'lucide';
 import { WsClient } from './api/ws';
+import { drawIcons } from './ui/icons';
 import { App } from './app/controller';
 import { HardwareShell } from './app/hardware';
 import { PATH_TYPES } from './app/paths';
@@ -44,34 +18,7 @@ import { mountSimTools } from './ui/sim';
 import { mount as mountTuning } from './ui/tuning';
 import { bindViewButton } from './ui/viewMode';
 
-createIcons({
-  icons: {
-    Blocks,
-    Bot,
-    Cable,
-    ChartSpline,
-    CircleHelp,
-    Cpu,
-    Crosshair,
-    FlaskConical,
-    Gauge,
-    Info,
-    Lightbulb,
-    Moon,
-    OctagonX,
-    PanelRightClose,
-    PanelRightOpen,
-    Play,
-    Plug,
-    Power,
-    RotateCw,
-    Route,
-    Ruler,
-    SlidersHorizontal,
-    Sun,
-    Target,
-  },
-});
+drawIcons();
 
 /** What the 3D view shows, for Playwright (tests/e2e/hardware-motion.spec.ts). */
 interface ViewerTestHook {
@@ -92,7 +39,7 @@ declare global {
 const params = new URLSearchParams(window.location.search);
 const SELFTEST = params.has('selftest');
 
-/** URL parameters, as in v4: ?robot=<file name>, ?q=1,2,3 (display units), ?path=&t= (?theme=light is read at start). */
+/** URL parameters, as in v4: ?robot=<file name>, ?q=1,2,3 (display units), ?path=&t= (?theme= is read at start, ui/theme.ts). */
 function applyUrlParams(app: App): void {
   const q = params.get('q');
   if (q) {
@@ -170,7 +117,6 @@ async function boot(): Promise<void> {
     hardware,
     openWizard: () => wizard.open(),
   });
-  if (params.get('theme') === 'light') app.toggleTheme(); // before the editor may mount (Build)
   // Phase 8 (ADR-0031): one app, four places on hash routes (#/build, #/simulate, #/hardware, #/lab).
   mountShell({ app, hardware, wizard });
   app.start();

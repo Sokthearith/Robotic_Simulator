@@ -166,7 +166,9 @@ test('motor lab: bench first, a test pattern, the encoder compare of its recordi
     await page.locator('#btn-enable').click();
     await expect(page.locator('#sb-motors')).toContainText('Motors on', { timeout: 15_000 });
 
-    // Advanced view: the graphs' window and the tuning panel's motor lab.
+    // The Lab place, Advanced view: the graphs' window and the tuning panel's motor lab.
+    await page.locator('#nav-lab').click();
+    await expect(page.locator('html')).toHaveAttribute('data-place', 'lab');
     await page.locator('#btn-view').click();
     await page.locator('#tg-toggle').click();
     await page.locator('#tg-window').selectOption('30');

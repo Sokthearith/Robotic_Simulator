@@ -79,12 +79,17 @@ export class Ui {
     this.modeFk.setAttribute('aria-pressed', String(mode === 'fk'));
     byId('panel-ik').classList.toggle('hidden', mode !== 'ik');
     byId('panel-fk').classList.toggle('hidden', mode !== 'fk');
+    // Phase 8 S2: the Move section's summary says which way moves the robot; demo paths move the tool (IK only).
+    byId('sim-sec-move-line').textContent = mode === 'fk' ? 'Move joints (FK)' : 'Move the tool (IK)';
+    byId('sim-sec-paths').hidden = mode !== 'ik';
   }
 
   setPath(type: PathType | 'off'): void {
     for (const [name, btn] of Object.entries(this.pathButtons)) {
       btn.setAttribute('aria-pressed', String(name === type));
     }
+    // The path section's summary names the path playing, so it reads right when the section is closed.
+    byId('sim-sec-paths-line').textContent = type === 'off' ? 'Off' : this.pathButtons[type].textContent!.trim();
   }
 
   /**
@@ -148,16 +153,15 @@ export class Ui {
       const unit = UNITS[displayUnit(joint)];
       const [lo, hi] = fromSi([joint, joint], jointRange(joint));
       const div = document.createElement('div');
-      div.className = 'card rounded-xl p-2.5';
+      div.className = 'slider-row';
       const head = document.createElement('div');
-      head.className = 'mb-1 flex justify-between text-xs';
+      head.className = 'slider-row-head';
       const label = document.createElement('label');
       label.htmlFor = `slider-q${idx + 1}`;
-      label.className = 'font-semibold';
       label.textContent = joint.label;
       const value = document.createElement('span');
       value.id = `val-q${idx + 1}`;
-      value.className = 'num font-bold text-primary';
+      value.className = 'num';
       value.textContent = fmtJoint(shown[idx]!, unit.symbol);
       head.append(label, value);
 
@@ -179,13 +183,13 @@ export class Ui {
       const unit = UNITS[displayUnit(joints[idx]!)];
       const text = fmtJoint(val, unit.symbol);
       const box = document.createElement('div');
-      box.className = 'card rounded-lg p-2 text-center';
+      box.className = 'joint-cell';
       box.title = joints[idx]!.label;
-      const name = document.createElement('div');
-      name.className = 'text-xs font-bold text-muted';
+      const name = document.createElement('span');
+      name.className = 'joint-cell-name';
       name.textContent = `Q${idx + 1}`;
-      const v = document.createElement('div');
-      v.className = 'num text-primary';
+      const v = document.createElement('span');
+      v.className = 'num joint-cell-value';
       v.textContent = text;
       box.append(name, v);
       grid.appendChild(box);

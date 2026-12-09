@@ -17,9 +17,10 @@
  * (CLAUDE.md): devices are listed by what they report.
  */
 import type { App } from '../app/controller';
-import type { HardwareShell, ShellState } from '../app/hardware';
-import { deviceName, deviceWhere, type ConnectWizard } from '../ui/connectWizard';
+import type { HardwareShell } from '../app/hardware';
+import type { ConnectWizard } from '../ui/connectWizard';
 import { viewMode } from '../ui/viewMode';
+import { mountHardwarePlace } from './hardwarePlace';
 import { Router, type Place, type Route } from './router';
 
 export interface ShellDeps {
@@ -93,7 +94,8 @@ export function mountShell(deps: ShellDeps): Shell {
   });
 
   wireLab();
-  wireHardware(deps);
+  // Hardware (devices, motors, #/hardware/setup) and the Lab's motors (S3).
+  mountHardwarePlace({ ...deps, router, loadEditor });
   wireTooltips();
   router.start();
   return { router };
@@ -166,61 +168,6 @@ function wireLab(): void {
   entry.addEventListener('click', () => {
     if (!calibrate.hidden) calibrate.click();
   });
-}
-
-/** Hardware: the connect wizard entry and the connected devices, as they describe themselves. */
-function wireHardware({ hardware, wizard }: ShellDeps): void {
-  document.getElementById('hw-connect')!.addEventListener('click', () => wizard.open());
-  const list = document.getElementById('hw-devices')!;
-  let last = '';
-  const render = (s: Readonly<ShellState>): void => {
-    const rows = s.devices.map((entry) => {
-      const d = entry.device;
-      const mapped = s.mapping.filter((m) => m.device === d.device).length;
-      const fw = d.info ? ` · firmware ${d.info.fw}` : '';
-      const channels = d.info ? `${d.info.channels} channels, ${mapped} mapped` : `${mapped} joints mapped`;
-      const faults = entry.faults.length ? `${entry.faults.length} fault${entry.faults.length === 1 ? '' : 's'}` : '';
-      return { name: deviceName(d), where: `${deviceWhere(d)}${fw}`, channels, faults };
-    });
-    const key = JSON.stringify([rows, s.joints.length, s.mode]);
-    if (key === last) return;
-    last = key;
-    if (!rows.length) {
-      const p = document.createElement('p');
-      p.className = 'text-xs text-muted';
-      p.textContent =
-        s.mode === 'hardware'
-          ? 'No device connected yet. The connect wizard finds boards on USB or on the network.'
-          : 'No device connected. Switch to Hardware in the top bar, then connect a board with the wizard.';
-      list.replaceChildren(p);
-      return;
-    }
-    list.replaceChildren(
-      ...rows.map((r) => {
-        const card = document.createElement('div');
-        card.className = 'card hw-device';
-        const name = document.createElement('p');
-        name.className = 'hw-device-name';
-        name.append(statusDot(r.faults ? 'danger' : 'live'), ` ${r.name}`);
-        const where = document.createElement('p');
-        where.className = 'text-xs text-muted';
-        where.textContent = r.where;
-        const ch = document.createElement('p');
-        ch.className = 'text-xs';
-        ch.textContent = r.faults ? `${r.channels} · ${r.faults}` : `${r.channels} · connected`;
-        card.append(name, where, ch);
-        return card;
-      }),
-    );
-  };
-  hardware.subscribe(render);
-}
-
-function statusDot(tone: 'live' | 'danger'): HTMLElement {
-  const dot = document.createElement('span');
-  dot.className = `status-dot status-dot-${tone}`;
-  dot.setAttribute('aria-hidden', 'true');
-  return dot;
 }
 
 /** ⓘ tooltips show on hover and focus (CSS); Esc hides the one in focus (WCAG 1.4.13). */

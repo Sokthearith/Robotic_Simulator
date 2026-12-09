@@ -1,11 +1,9 @@
-/* Simulation 2.0's tools (Phase 7, P7-T8/T10/T11). Plain on purpose: the owner
-   redesigns the UI after Phase 7. Own file: nobody edits styles.css. Colours are
-   the design tokens of styles.css (UI_DESIGN.md §3), so both themes follow. */
+/* Simulation 2.0's tools (Phase 7, P7-T8/T10/T11), restyled for Studio in
+   Phase 8 S2 (UI_DESIGN.md §5). Colours are the design tokens of styles.css
+   (UI_DESIGN.md §3), so both themes follow. The Simulate panel's sections are
+   in shell/places/simulate.css. */
 
 #sim-tools {
-  /* Under the top bar, above the HUD (bottom right). */
-  max-height: calc(100vh - 6rem - 15rem);
-  overflow-y: auto;
   font-size: 12px;
   line-height: 1.45;
   user-select: text;
@@ -18,11 +16,6 @@
   outline-offset: 2px;
 }
 
-#sim-tools [role='tab'][aria-selected='true'] {
-  background: var(--primary);
-  color: var(--on-primary);
-}
-
 .sim-btn {
   display: inline-flex;
   align-items: center;
@@ -30,8 +23,8 @@
   gap: 0.25rem;
   min-height: 32px;
   padding: 0.25rem 0.625rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text);
   font-size: 12px;
@@ -39,12 +32,12 @@
   cursor: pointer;
 }
 .sim-btn:hover:not(:disabled) {
-  color: var(--primary);
-  border-color: var(--primary);
+  background: var(--surface-3);
 }
 .sim-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  color: var(--text-muted);
+  border-color: var(--border);
 }
 .sim-btn[aria-pressed='true'] {
   background: var(--primary);
@@ -86,7 +79,7 @@
 }
 
 .sim-h {
-  margin: 0.75rem 0 0.25rem;
+  margin: 1rem 0 0.375rem;
   font-size: 12px;
   font-weight: 700;
   color: var(--text-muted);
@@ -105,8 +98,8 @@
 .sim-select {
   min-height: 32px;
   padding: 0.125rem 0.375rem;
-  border: 1px solid var(--border);
-  border-radius: 0.375rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text);
   font-size: 12px;
@@ -133,18 +126,17 @@
 }
 .sim-wp {
   margin: 0 0 0.375rem;
-  padding: 0.375rem 0.5rem 0.5rem;
+  padding: 0.5rem 0.625rem 0.625rem;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
 .sim-wp[aria-current='step'] {
   border-color: var(--primary);
-  box-shadow: inset 3px 0 0 var(--primary);
+  background: var(--primary-soft);
 }
 .sim-wp[data-problem] {
   border-color: var(--danger);
-  box-shadow: inset 3px 0 0 var(--danger);
 }
 .sim-wp-head {
   display: flex;
@@ -214,26 +206,53 @@
   min-height: 36px;
   font-family: var(--font-mono);
 }
-.sim-axis-x {
-  border-left: 3px solid var(--axis-x);
+/* The axis colour as a dot before the label (X red, Y green, Z blue), never colour alone. */
+.sim-axis-x::before,
+.sim-axis-y::before,
+.sim-axis-z::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-right: 0.25rem;
+  border-radius: 9999px;
 }
-.sim-axis-y {
-  border-left: 3px solid var(--axis-y);
+.sim-axis-x::before {
+  background: var(--axis-x);
 }
-.sim-axis-z {
-  border-left: 3px solid var(--axis-z);
+.sim-axis-y::before {
+  background: var(--axis-y);
+}
+.sim-axis-z::before {
+  background: var(--axis-z);
 }
 
-/* View toolbar */
+/* View toolbar: one quiet bar on the view; buttons are flat until hovered,
+   toggles on read like the top bar's (primary-soft, primary outline). */
 #view-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem;
+  gap: 2px;
   font-size: 12px;
 }
 #view-toolbar:not([hidden]) {
   display: flex;
+}
+#view-toolbar .sim-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+}
+#view-toolbar .sim-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+#view-toolbar .sim-btn[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+#view-toolbar .sim-btn:disabled {
+  color: var(--text-muted);
 }
 .sim-sep {
   width: 1px;

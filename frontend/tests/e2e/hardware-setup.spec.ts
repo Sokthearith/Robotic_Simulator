@@ -1,6 +1,6 @@
 /**
  * P6-T10 (Phase 6 plan Step 5, Done-when 5): the hardware setup in the
- * robot editor (`/editor.html#hardware`).
+ * Hardware place (`/#/hardware/setup`, Phase 8; also Build's Hardware tab).
  *
  * 1. From the catalog (no board connected): the owner's bench (FireBeetle 2
  *    ESP32-E, MCP2515 CS 5, SPI 18/19/23, 250 kbit/s, 8 MHz; ODrive node 2;
@@ -31,7 +31,7 @@ async function axe(page: Page): Promise<void> {
 }
 
 async function openSetup(page: Page, robot: string): Promise<void> {
-  await page.goto('/editor.html#hardware');
+  await page.goto('/#/hardware/setup');
   await expect(page.locator('#hws-robot option')).not.toHaveCount(0, { timeout: 20_000 });
   await page.locator('#hws-robot').selectOption(robot);
   await expect(page.locator('#hws-j-shoulder-card')).toBeVisible();
@@ -165,7 +165,12 @@ test("a connected FakeDevice: each channel offers only what its CAPABILITIES lis
     });
 
     const sent: string[] = [];
-    page.on('websocket', (ws) => ws.on('framesent', (f) => sent.push((JSON.parse(String(f.payload)) as { type: string }).type)));
+    // Phase 8: the setup lives in the app (#/hardware/setup), so the page has the app's own socket too,
+    // and Vite's: only what goes to the backend counts, and none of it may be a device command.
+    page.on('websocket', (ws) => {
+      if (!new URL(ws.url()).pathname.startsWith('/ws')) return;
+      ws.on('framesent', (f) => sent.push((JSON.parse(String(f.payload)) as { type: string }).type));
+    });
     await openSetup(page, 'two_link_arm');
     await expect(page.locator('#hws-live')).toContainText(`Connected: ${device}`);
     await expect(page.locator('#hws-live')).toContainText('2 channels');
@@ -191,7 +196,7 @@ test("a connected FakeDevice: each channel offers only what its CAPABILITIES lis
     expect(await optionValues(page, 'hws-j-shoulder-channel')).toHaveLength(8);
 
     // The page only listened.
-    expect(sent).toEqual(['session.hello']);
+    expect(sent.filter((type) => type.startsWith('hw.'))).toEqual([]);
 
     // The device goes away: the page says so.
     other.send(JSON.stringify({ v: 1, id: 'd', type: 'hw.disconnect', device }));

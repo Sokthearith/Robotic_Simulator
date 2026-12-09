@@ -34,7 +34,7 @@ async function axe(page: Page): Promise<void> {
  * `state.preview`, as the table will.
  */
 async function mountWith(page: Page, robot: string, fetchPreview: boolean, hash = 'diagram', query = ''): Promise<void> {
-  await page.goto(`/editor.html${query}#${hash}`);
+  await page.goto(`/${query}#/build/${hash}`);
   await expect(page.getByRole('tab', { name: 'Diagram' })).toBeVisible();
   // A string, so the browser (through Vite) resolves the imports, not the test runner.
   await page.evaluate(`(async () => {

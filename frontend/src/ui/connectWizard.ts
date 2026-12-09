@@ -758,6 +758,20 @@ export class ConnectWizard {
     }
   }
 
+  /**
+   * Disconnect one device from outside the wizard (the Hardware place's device
+   * panel, Phase 8 S3). The backend sends STOP on disconnect (SAFETY.md rule 5).
+   * Resolves to the refusal in plain words, or null when it went.
+   */
+  async disconnectDevice(id: string): Promise<string | null> {
+    try {
+      await this.client.request({ type: 'hw.disconnect', device: id });
+      return null; // the hw.device "disconnected" message does the rest (onDevice)
+    } catch (err) {
+      return toWizardError(err).message;
+    }
+  }
+
   /** STOP every device. Never refused, whichever tab controls the device. */
   stop(): boolean {
     return this.client.send({ type: 'hw.stop' });

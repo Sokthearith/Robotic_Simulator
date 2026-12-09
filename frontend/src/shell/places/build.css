@@ -1,0 +1,96 @@
+/*
+ * The Build place (Phase 8 S2, docs/UI_DESIGN.md §2 and §5): the editor's
+ * sub-nav (Builder, Robot, Diagram, Hardware) and its flat Studio cards.
+ * Imported by editor/mount.ts. Colours are the Studio tokens of styles.css.
+ */
+
+/* The sub-nav: WAI-ARIA tabs drawn as an underlined bar that stays at the top
+   of the place while it scrolls, so another view is always one click away. */
+.build-tabs {
+  position: sticky;
+  top: -1.25rem; /* the place's top padding: the bar sticks to the very top edge */
+  z-index: 6;
+  display: flex;
+  gap: 0.25rem;
+  margin: 0 0 1.25rem;
+  padding-top: 0.25rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.build-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease-out,
+    color 0.15s ease-out;
+}
+.build-tab .icon {
+  width: 16px;
+  height: 16px;
+}
+.build-tab:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.build-tab[aria-selected='true'] {
+  color: var(--text);
+}
+.build-tab[aria-selected='true'] .icon {
+  color: var(--primary);
+}
+/* The current view: a 2 px primary line on the bar's edge (the state also reads from aria-selected). */
+.build-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--primary);
+}
+.build-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.build-panel[hidden] {
+  display: none;
+}
+.build-panel:focus-visible {
+  outline-offset: 4px;
+  border-radius: var(--radius);
+}
+.build-split {
+  display: grid;
+  gap: 1rem;
+}
+.build-card {
+  padding: 1rem 1.125rem;
+}
+
+/* Sticky previews sit under the sticky sub-nav, not behind it. */
+@media (min-width: 1024px) {
+  .build-place #editor-preview,
+  .build-place .bd-side {
+    top: 3.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .build-tab {
+    transition: none;
+  }
+}

@@ -27,6 +27,7 @@ import { checkerOptions, fetchRobotList, fetchRobotModel, toSi } from '../robots
 import type { ModelRig } from '../robots/types';
 import type { Mode } from '../ui/panels';
 import { Ui } from '../ui/panels';
+import { applyTheme, currentTheme, rememberTheme } from '../ui/theme';
 import { buildRobot } from '../viewer/buildRobot';
 import { DRAG_IK_HZ, RateGate, TargetDrag } from '../viewer/drag';
 import { GhostRobot } from '../viewer/ghost';
@@ -98,6 +99,8 @@ export class App {
     preserveDrawingBuffer: boolean,
   ) {
     this.viewer = new Viewer(container, preserveDrawingBuffer);
+    // The starting theme is on <html> already (ui/theme.ts: ?theme= or the remembered choice).
+    this.setTheme(currentTheme() === 'dark', false);
     if (this.viewer.renderer) {
       this.drag = new TargetDrag(this.viewer, {
         onDragging: (on) => {
@@ -260,10 +263,17 @@ export class App {
     this.ui.setPath(type);
   }
 
+  /** The theme button: switch, and remember the choice for the next visit (Phase 8 S2). */
   toggleTheme(): void {
-    this.dark = !this.dark;
-    this.ui.setTheme(this.dark);
-    this.viewer.setTheme(this.dark);
+    this.setTheme(!this.dark, true);
+  }
+
+  setTheme(dark: boolean, remember: boolean): void {
+    this.dark = dark;
+    applyTheme(dark ? 'dark' : 'light');
+    this.ui.setTheme(dark);
+    this.viewer.setTheme(dark);
+    if (remember) rememberTheme(dark ? 'dark' : 'light');
   }
 
   /** FK mode: command joints given in display units (degrees / mm), e.g. from `?q=`. */

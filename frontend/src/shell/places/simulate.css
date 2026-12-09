@@ -1,0 +1,231 @@
+/*
+ * The Simulate place's panel (Phase 8 S2, docs/UI_DESIGN.md §5): collapsible
+ * sections, the slider stacks and the joint state. Imported by ui/sim/index.ts.
+ * Colours are the Studio tokens of styles.css only, so both themes follow.
+ */
+
+/* ---- collapsible sections (native <details>, ui/sim/sections.ts) ---------- */
+
+.sim-sec {
+  border-top: 1px solid var(--border);
+}
+.sim-sec[hidden] {
+  display: none;
+}
+.sim-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 40px;
+  margin-top: 0.25rem;
+  padding: 0 0.25rem;
+  border-radius: var(--radius-sm);
+  list-style: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease-out;
+}
+.sim-sec-head::-webkit-details-marker {
+  display: none;
+}
+.sim-sec-head:hover {
+  background: var(--surface-2);
+}
+.sim-sec-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.sim-sec-head:hover .sim-sec-title,
+.sim-sec[open] > .sim-sec-head .sim-sec-title {
+  color: var(--text);
+}
+.sim-sec-title .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--primary);
+}
+/* The one-line summary stays visible when the section is closed (the path playing, IK or FK…). */
+.sim-sec-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.sim-sec-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease-out;
+}
+.sim-sec[open] > .sim-sec-head .sim-sec-chevron {
+  transform: none;
+}
+.sim-sec-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 0.5rem 0 0.25rem;
+}
+
+/* ---- Move: IK / FK switch, sub-heads, slider stacks ------------------------ */
+
+.sim-mode .seg,
+.sim-paths .seg {
+  white-space: nowrap;
+  padding-inline: 0.5rem;
+}
+.sim-mode .seg:not([aria-pressed='true']),
+.sim-paths .seg:not([aria-pressed='true']) {
+  background: transparent;
+}
+.sim-mode .seg:hover:not([aria-pressed='true']),
+.sim-paths .seg:hover:not([aria-pressed='true']) {
+  background: var(--surface-3);
+}
+.sim-paths .seg:disabled {
+  cursor: not-allowed;
+  color: var(--text-muted);
+  background: transparent;
+}
+/* The panel is 320 px below 1440 px: the IK / FK words keep one line without their icons. */
+@media (max-width: 1439px) {
+  .sim-mode .seg .icon {
+    display: none;
+  }
+}
+
+.sim-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.sim-sub.hidden {
+  display: none;
+}
+.sim-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.sim-sub-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Sliders in one flat card, a thin line between rows (not a card each). */
+.slider-stack {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.slider-stack:empty {
+  display: none;
+}
+.slider-row {
+  padding: 0.625rem 0.75rem 0.75rem;
+}
+.slider-row + .slider-row {
+  border-top: 1px solid var(--border);
+}
+.slider-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 12px;
+}
+.slider-row-head label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  font-weight: 600;
+}
+.slider-row-head label .text-muted {
+  font-weight: 500;
+}
+.slider-row-head .num {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ---- Joint state: label and value side by side, two columns --------------- */
+
+.joint-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+.joint-cell {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.joint-cell-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.joint-cell-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+/* ---- Program / Jog / Charts tabs ------------------------------------------- */
+
+.sim-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.sim-tabs .seg {
+  flex: 1 1 0;
+  transition: none; /* a tab switches at once; a fading fill would pass through low contrast */
+}
+.sim-tabs .seg:not([aria-selected='true']) {
+  background: transparent;
+}
+.sim-tabs .seg:hover:not([aria-selected='true']) {
+  background: var(--surface-3);
+}
+.sim-tabs .seg[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sim-sec-head,
+  .sim-sec-chevron {
+    transition: none;
+  }
+}

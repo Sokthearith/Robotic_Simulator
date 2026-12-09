@@ -1,13 +1,26 @@
 /*
- * The robot editor's table and 3D preview (P6-T7). Colours come only from the
- * theme tokens in styles.css (docs/UI_DESIGN.md §3), so both themes work.
- * Text is always --text or --text-muted; status colours mark borders and icons
- * only, which keeps every text at AA contrast on both surfaces.
+ * The robot editor's table and 3D preview (P6-T7), in the Studio style since
+ * Phase 8 S2 (flat, thin borders, docs/UI_DESIGN.md §5). Colours come only
+ * from the theme tokens in styles.css (UI_DESIGN.md §3), so both themes work.
+ * Text is always --text or --text-muted; status colours mark borders, tints and
+ * icons only (always with words), which keeps every text at AA contrast.
  */
 
-/* The joint table is wide: give the page more room than the shell's 80rem. */
-body > main {
-  max-width: 100rem;
+/* A warning icon drawn from Lucide's triangle-alert (a mask, so it takes the colour it is given). */
+.ed-hint-bad::before,
+.ed-cell-problem::before {
+  content: '';
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 0.3rem;
+  vertical-align: -2px;
+  background: var(--danger);
+  -webkit-mask: var(--ed-icon-alert) center / contain no-repeat;
+  mask: var(--ed-icon-alert) center / contain no-repeat;
+}
+:root {
+  --ed-icon-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E");
 }
 
 @media (min-width: 1024px) {
@@ -113,10 +126,6 @@ body > main {
 .ed-hint:empty {
   display: none;
 }
-.ed-hint-bad::before {
-  content: '⚠ ';
-  color: var(--danger);
-}
 .ed-link {
   color: var(--text);
   font-weight: 600;
@@ -129,8 +138,8 @@ body > main {
 .ed-input {
   min-height: 36px;
   padding: 0.375rem 0.5rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -140,7 +149,7 @@ body > main {
     box-shadow 0.15s ease-out;
 }
 .ed-input:hover {
-  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border-strong));
 }
 .ed-input:focus-visible {
   outline: none;
@@ -178,9 +187,9 @@ body > main {
   gap: 0.4rem;
   min-height: 40px;
   padding: 0.5rem 0.875rem;
-  border-radius: 0.625rem;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
   color: var(--text);
   font: inherit;
   font-size: 13px;
@@ -192,14 +201,16 @@ body > main {
     transform 0.1s ease-out;
 }
 .ed-btn:hover:not(:disabled) {
-  border-color: var(--primary);
+  background: var(--surface-3);
 }
 .ed-btn:active:not(:disabled) {
   transform: translateY(1px);
 }
 .ed-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  color: var(--text-muted);
+  border-color: var(--border);
+  background: var(--surface-2);
 }
 .ed-btn-primary {
   background: var(--primary);
@@ -226,7 +237,7 @@ body > main {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
@@ -234,8 +245,7 @@ body > main {
 }
 .ed-icon-btn:hover:not(:disabled) {
   color: var(--text);
-  background: var(--surface);
-  border-color: var(--border);
+  background: var(--surface-3);
 }
 .ed-icon-btn:disabled {
   opacity: 0.35;
@@ -246,38 +256,28 @@ body > main {
 .ed-status:empty {
   display: none;
 }
+/* A message: a light tint and outline of its state's colour, an icon, and words. */
 .ed-say {
+  --tone: var(--primary);
   display: flex;
   gap: 0.5rem;
   align-items: flex-start;
   margin-top: 0.75rem;
   padding: 0.625rem 0.75rem;
-  border-radius: 0.625rem;
-  border: 1px solid var(--border);
-  border-left-width: 4px;
-  background: var(--surface);
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, var(--border));
+  background: color-mix(in srgb, var(--tone) 8%, var(--surface));
   font-size: 13px;
 }
 .ed-say .ed-icon {
   margin-top: 0.1rem;
+  color: var(--tone);
 }
 .ed-say-ok {
-  border-left-color: var(--live);
-}
-.ed-say-ok .ed-icon {
-  color: var(--live);
+  --tone: var(--live);
 }
 .ed-say-error {
-  border-left-color: var(--danger);
-}
-.ed-say-error .ed-icon {
-  color: var(--danger);
-}
-.ed-say-info {
-  border-left-color: var(--primary);
-}
-.ed-say-info .ed-icon {
-  color: var(--primary);
+  --tone: var(--danger);
 }
 .ed-details {
   margin-top: 0.25rem;
@@ -297,7 +297,7 @@ body > main {
 .ed-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 .ed-table {
@@ -339,17 +339,17 @@ body > main {
   color: var(--text-muted);
 }
 .ed-row-selected {
-  background: color-mix(in srgb, var(--primary) 12%, transparent) !important;
-  box-shadow: inset 3px 0 0 var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent) !important;
 }
+/* A row with a problem: a faint red tint; the cell says what is wrong, with an icon. */
 .ed-row-bad {
-  box-shadow: inset 3px 0 0 var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
 }
 .ed-tag {
   min-width: 2.5rem;
   min-height: 32px;
   padding: 0.25rem 0.5rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
@@ -418,29 +418,25 @@ body > main {
   line-height: 1.35;
   color: var(--text);
 }
-.ed-cell-problem::before {
-  content: '⚠ ';
-  color: var(--danger);
-}
 
 /* ---- problems under the table ---- */
 .ed-problems:empty {
   display: none;
 }
 .ed-problem-box {
+  --tone: var(--primary);
   margin-top: 0.75rem;
   padding: 0.625rem 0.75rem;
-  border-radius: 0.625rem;
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--primary);
-  background: var(--surface);
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, var(--border));
+  background: color-mix(in srgb, var(--tone) 8%, var(--surface));
   font-size: 13px;
 }
-.ed-problem-bad {
-  border-left-color: var(--danger);
+.ed-problem-box .ed-problem-title .ed-icon {
+  color: var(--tone);
 }
-.ed-problem-bad .ed-problem-title .ed-icon {
-  color: var(--danger);
+.ed-problem-bad {
+  --tone: var(--danger);
 }
 .ed-problem-title {
   display: flex;
@@ -456,14 +452,13 @@ body > main {
   width: min(460px, calc(100vw - 32px));
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 24px 64px rgb(2 6 23 / 0.45);
 }
 .ed-dialog::backdrop {
   background: rgb(2 6 23 / 0.62);
-  backdrop-filter: blur(2px);
 }
 .ed-dialog-body {
   display: flex;
@@ -494,7 +489,7 @@ body > main {
 }
 .ed-canvas {
   height: clamp(300px, 46vh, 520px);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   border: 1px solid var(--border);
   background: var(--bg);
@@ -509,12 +504,22 @@ body > main {
   bottom: 0.75rem;
   margin: 0;
   padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--warn);
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border));
   background: var(--surface);
   color: var(--text);
   font-size: 12px;
+}
+.ed-canvas-note::before {
+  content: '';
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 0.375rem;
+  vertical-align: -2px;
+  background: var(--warn);
+  -webkit-mask: var(--ed-icon-alert) center / contain no-repeat;
+  mask: var(--ed-icon-alert) center / contain no-repeat;
 }
 .ed-summary {
   margin: 0.5rem 0 0;
@@ -526,8 +531,8 @@ body > main {
   display: inline-flex;
   gap: 0.25rem;
   padding: 0.2rem;
-  border-radius: 0.625rem;
-  background: var(--surface);
+  border-radius: var(--radius);
+  background: var(--bg);
   border: 1px solid var(--border);
 }
 .ed-seg {

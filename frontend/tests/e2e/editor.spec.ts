@@ -81,7 +81,7 @@ test('build a robot from D-H rows, see it follow each edit, save it, move it by 
     if (!['localhost', '127.0.0.1'].includes(new URL(req.url()).hostname)) external.push(req.url());
   });
 
-  await page.goto('/editor.html#robot'); // the Builder is the start view (builder.spec.ts)
+  await page.goto('/#/build/robot'); // the Builder is the start view (builder.spec.ts)
   // The editor opens on its custom preset: three revolute joints in D-H rows, drawn in 3D.
   await expect(page.locator('#ed-start-from')).toHaveValue('new:custom');
   await expect(rows(page)).toHaveCount(3);
@@ -188,9 +188,11 @@ test('build a robot from D-H rows, see it follow each edit, save it, move it by 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.ed-chip')).toHaveText('Saved');
 
-  // Open it in the main app and move it by IK.
+  // Open it in the Simulate place (Phase 8 S2: in the same page, no reload) and move it by IK.
+  await page.evaluate(() => ((window as unknown as { __samePage: boolean }).__samePage = true));
   await page.getByRole('link', { name: 'Open it in the simulator' }).click();
-  await expect(page).toHaveURL(new RegExp(`/\\?robot=${name}`));
+  await expect(page).toHaveURL(new RegExp(`/\\?robot=${name}#/simulate$`));
+  expect(await page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage)).toBe(true);
   await expect(page.locator('#select-robot-type')).toHaveValue(name);
   await expect(page.locator('#joint-telemetry-grid > div')).toHaveCount(3);
   await expect(page.locator('#hud-reach')).toHaveText('Reachable');
@@ -209,7 +211,7 @@ test('build a robot from D-H rows, see it follow each edit, save it, move it by 
 test('import a URDF fixture, keep or discard unsaved changes, light theme axe clean', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/editor.html?theme=light#robot');
+  await page.goto('/?theme=light#/build/robot');
   await expect(rows(page)).toHaveCount(3);
 
   // Import URDF: the file picker, then the robot as an unsaved draft and what didn't carry over.

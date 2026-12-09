@@ -20,34 +20,41 @@
 
 ## S2: Build and Simulate
 
+✅ Done 2026-12-09 (S2). Ids unchanged; specs moved to `/#/build/…`.
+
 | Feature | Where now | Restyle / to do |
 |---|---|---|
-| Builder (templates, build list, parts, stats, undo, save, *Try in the simulator*) | Build › Builder tab (`#/build/builder`) | editor cards to Studio (flat, thin borders); *Try* now switches to Simulate in the same tab |
-| D-H table, open/save/import/export URDF | Build › Robot tab | *Saved as … Open it in the simulator* links still do a full page load (`/?robot=`): make them in-app like *Try* |
-| 3D preview (editor) | Build, beside the builder or the table | its own viewer; follows the theme now |
+| Builder (templates, build list, parts, stats, undo, save, *Try in the simulator*) | Build › Builder tab (`#/build/builder`) | ✅ Studio cards (flat, thin borders, 10 px), messages with an icon and words; *Try* switches to Simulate in the same tab |
+| D-H table, open/save/import/export URDF | Build › Robot tab | ✅ *Saved as … Open it in the simulator* (table and builder) switches to Simulate in the same page (`data-open-robot`); a modified click still opens a new tab |
+| 3D preview (editor) | Build, beside the builder or the table | its own viewer; follows the theme |
 | Kinematic diagram | Build › Diagram tab | — |
-| Hardware setup (boards, wiring, profile, sketch) | Build › Hardware tab (`#/build/hardware`) | S3 may move it into the Hardware place |
-| Editor tabs | Build header | could become a sub-nav; the old page header ("Back to the simulator") is gone |
-| IK / FK switch, tool target, paths, joint sliders | Simulate panel | `.seg` IK/FK labels wrap at 320 px |
-| Joint state | Simulate panel | — |
-| Program / Jog / Charts tabs | Simulate panel, below joint state | long; consider collapsible sections |
-| View toolbar | on the view, top left (Simulate, Hardware, Lab) | — |
-| HUD (TCP, reach, interference, touching pairs, solver time, IK error) | on the view, bottom right (Simulate, Hardware) | latency and IK error moved here from the old top bar |
+| Hardware setup (boards, wiring, profile, sketch) | Build › Hardware tab (`#/build/hardware`) | S3's |
+| Editor tabs | Build, under the header | ✅ a sub-nav: underlined tab bar, 44 px, sticky at the top of the place (`src/shell/places/build.css`) |
+| IK / FK switch, tool target, paths, joint sliders | Simulate › *Move the robot*, *Play a path* | ✅ IK/FK words on one line at 320 px (icons drop below 1440 px); sliders in one flat card; paths show with IK only |
+| Joint state | Simulate › *Joint state* | ✅ two columns, label and value |
+| Program / Jog / Charts tabs | Simulate › *Program, jog, charts* | ✅ collapsible sections (`<details>`, open state remembered, `src/ui/sim/sections.ts`); the tools start closed |
+| View toolbar | on the view, top left (Simulate, Hardware, Lab) | ✅ one quiet bar: flat buttons, toggles in primary-soft |
+| HUD (TCP, reach, interference, touching pairs, solver time, IK error) | on the view, bottom right (Simulate, Hardware) | — |
 | Workspace cloud | Jog tab / view toolbar | — |
-| URL params `?robot= ?q= ?path= ?t= ?theme=light ?selftest` | all work | the editor writes `?robot=` too (shared by both) |
+| URL params `?robot= ?q= ?path= ?t= ?theme= ?selftest` | all work | ✅ the theme choice is remembered (`src/ui/theme.ts`); `?theme=` wins |
 
 ## S3: Hardware and Lab
 
+✅ Done 2026-12-09 (S3). Ids unchanged; new: `#tb-motors-why`, `#btn-enable-tip`,
+`#hw-ready-*`, `#lab-ready-*`, `#hw-dev-*`, `#place-hw-setup`. Code:
+`src/shell/hardwarePlace.ts`, `src/ui/readiness.ts`, `src/shell/places/{hardware,lab}.css`.
+
 | Feature | Where now | Restyle / to do |
 |---|---|---|
-| Connect wizard entry | Hardware panel (`#hw-connect`) + top bar device button | — |
-| Device list (name, link, firmware, channels mapped, faults) | Hardware panel (`#hw-devices`, `src/shell/index.ts`) | basic for now; add link health, control, disconnect |
-| Hardware setup v2 | link from Hardware panel to `#/build/hardware` | decide: keep in Build or move |
-| Hardware note, *Set zeros*, speed limit | **Simulate** panel (`#hw-motion-note`) | the Enable reason (`#hw-enable-reason`) is invisible on Hardware/Lab; show it there too |
-| Telemetry graphs dock | Lab, bottom of the view (`#telemetry-dock`) | Advanced only |
-| Tuning panel + motor lab | Lab panel (`#tuning-panel`) | Advanced only; was a floating card, now in flow |
+| Connect wizard entry | Hardware › *Devices* (`#hw-connect`, primary *Connect a device* with no device) + top bar device button | ✅ |
+| Device list | Hardware › *Devices* (`#hw-devices`) | ✅ a card per device: state badge (dot + word), connected by, firmware, channels mapped, link health and round trip, telemetry rate, who controls it, faults, *Disconnect* |
+| Hardware setup v2 | Hardware › `#/hardware/setup` (covers the view, *Back to the robot view*); still Build's Hardware tab too | ✅ one mount (`#editor-hardware`) that moves to the place showing it; the wiring sheet stays light in both themes |
+| Hardware note, *Set zeros*, speed limit | `#hw-motion-note` moves into Simulate, Hardware › *Motors* or Lab › *Motors* | ✅ the Enable reason shows on all three; the top bar shows it under Enable (hover, focus) and *Motors not ready* while Enable isn't offered |
+| Steps before Enable | Hardware › *Motors* (checklist), Lab › *Motors* (the next step) | ✅ new (`ui/readiness.ts`, unit-tested); no new rule |
+| Telemetry graphs dock | Lab, across the bottom of the view (`#telemetry-dock`) | ✅ docked strip, Advanced only |
+| Tuning panel + motor lab | Lab panel (`#tuning-panel`) | ✅ a section of the panel, no card; the Lab panel is wider (26 rem); duplicate id `tn-fit-title` fixed (`tn-fit-result-title`) |
 | Calibration wizard entry | Lab panel (`#lab-calibrate`, opens `#btn-calibrate`) | `aria-disabled` outside hardware mode |
-| Lab in Basic mode | a card with *Show Advanced tools* (`#lab-show-advanced`) | — |
+| Lab in Basic mode | a card with *Show Advanced tools* (`#lab-show-advanced`); *Motors* shows in Basic too | — |
 
 ## Specs
 
@@ -61,5 +68,8 @@
   *Advanced*: they now need `#/lab` (S3). The `/editor.html#…` specs
   (`editor`, `diagram`, `hardware-setup*`) go through the redirect and should
   pass; move them to `/#/build/…` when touched.
-- Known, not S1: the tuning panel has two elements with id `tn-fit-title`
-  (`ui/tuning/panel.ts`).
+- Changed in S3: `telemetry-graphs.spec.ts`, `tuning.spec.ts` (open `#/lab`),
+  `calibration.spec.ts` (goes to Lab before the motor lab), `hardware-setup*.spec.ts`
+  (`/#/hardware/setup`), `shell.spec.ts` (*Open the hardware setup* goes to
+  `#/hardware/setup`). New: `hardware-place.spec.ts`, `tests/unit/readiness.test.ts`.
+- Fixed in S3: the tuning panel's duplicate id `tn-fit-title`.

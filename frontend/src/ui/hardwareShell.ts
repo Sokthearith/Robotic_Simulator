@@ -16,6 +16,7 @@
  * button (P7-T26) and the "✓ calibrated" marks in the status bar (P7-T26).
  * Until a hook is set, the shell looks and behaves as before.
  */
+import { OctagonAlert, createElement as lucideElement } from 'lucide';
 import type { Mode } from '../api/messages';
 import {
   faultKey,
@@ -28,6 +29,7 @@ import {
 import { enableButtonView, speedPercent, zeroStatus, zeroWords } from '../app/motion';
 import type { ServoAsk } from '../app/servos';
 import { byId } from './dom';
+import { readiness } from './readiness';
 import { deviceName, type ConnectWizard } from './connectWizard';
 
 /** How often the status bar's telemetry rate is refreshed. */
@@ -58,6 +60,15 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (props.text !== undefined) e.textContent = props.text;
   e.append(...children);
   return e;
+}
+
+/** The fault banner's icon (a drawn icon, not a glyph); the words say what happened. */
+function faultIcon(): SVGElement {
+  const svg = lucideElement(OctagonAlert);
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('aria-hidden', 'true');
+  return svg;
 }
 
 const CONTROL_WORDS = { you: 'you control it', other: 'watching: another tab controls it', none: 'nobody controls it' };
@@ -91,6 +102,9 @@ export class HardwareShellView {
   private readonly enableButton = byId<HTMLButtonElement>('btn-enable');
   private readonly enableLabel = byId('btn-enable-label');
   private readonly enableReason = byId('hw-enable-reason');
+  /** Phase 8 S3: the reason under Enable (hover, focus), and *Motors not ready* while Enable isn't offered. */
+  private readonly enableTip = document.getElementById('btn-enable-tip');
+  private readonly motorsWhy = document.getElementById('tb-motors-why');
   private readonly openZero = byId<HTMLButtonElement>('hw-open-zero');
   private readonly speedSlider = byId<HTMLInputElement>('hw-speed-slider');
   private readonly speedValue = byId('hw-speed-value');
@@ -266,14 +280,34 @@ export class HardwareShellView {
     this.enableButton.dataset['on'] = String(view.on);
     // aria-disabled, not disabled: the button stays focusable, so the reason is read out.
     this.enableButton.setAttribute('aria-disabled', String(view.blocked !== null));
-    this.enableButton.title =
-      view.blocked ??
-      (view.on
+    // Blocked: the reason shows under the button (#btn-enable-tip), so no native title on top of it.
+    const title = view.blocked
+      ? ''
+      : view.on
         ? 'Turn the motors off: the robot stops where it is'
-        : 'Turn the motors on, so the joint sliders and the IK target move the real robot');
+        : 'Turn the motors on, so the joint sliders and the IK target move the real robot';
+    if (title) this.enableButton.title = title;
+    else this.enableButton.removeAttribute('title');
     const reason = view.shown && !view.on ? view.blocked : null;
     if (this.enableReason.textContent !== (reason ?? '')) this.enableReason.textContent = reason ?? '';
     this.enableReason.hidden = reason === null;
+    if (this.enableTip) {
+      if (this.enableTip.textContent !== (view.blocked ?? '')) this.enableTip.textContent = view.blocked ?? '';
+      this.enableTip.hidden = !view.shown || view.blocked === null;
+    }
+    if (this.motorsWhy) {
+      // Hardware mode, but Enable isn't offered yet: say so, and lead to the Hardware place's checklist.
+      const why = s.mode === 'hardware' && s.connection === 'open' && !view.shown;
+      this.motorsWhy.hidden = !why;
+      if (why) {
+        const next = readiness(s, (id) => this.nameOf(id)).next;
+        const label = `Motors not ready${next ? `: ${next.text}` : ''}. Open Hardware to see every step.`;
+        if (this.motorsWhy.getAttribute('aria-label') !== label) {
+          this.motorsWhy.setAttribute('aria-label', label);
+          this.motorsWhy.title = label;
+        }
+      }
+    }
     // Waiting for zeros (SAFETY.md rule 8): offer the way there.
     const zeros = zeroWords(zeroStatus(s.joints, s.mapping, s.devices.map((d) => d.device), s.zeroed));
     this.openZero.hidden = reason === null || zeros === null || !reason.startsWith(zeros);
@@ -322,7 +356,7 @@ export class HardwareShellView {
     return el(
       'div',
       { class: 'fault-row' },
-      el('span', { class: 'fault-icon', text: '!' }),
+      el('span', { class: 'fault-icon' }, faultIcon()),
       el(
         'div',
         { class: 'fault-text' },
@@ -337,6 +371,11 @@ export class HardwareShellView {
       ),
       action,
     );
+  }
+
+  private nameOf(id: string): string {
+    const d = this.shell.state.devices.find((e) => e.device.device === id);
+    return d ? deviceName(d.device) : id;
   }
 
   private jointLabel(device: string, channel: number): string {

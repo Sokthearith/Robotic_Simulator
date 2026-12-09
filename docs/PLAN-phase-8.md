@@ -1,6 +1,6 @@
 # 🎨 Phase 8: The new UI (Studio)
 
-> **Status: 🟡 in progress (S1 started 2026-12-09).** The owner picked a **new design** in the
+> **Status: ✅ done (2026-12-09): S1–S3; the full suite passed (560 unit, 40 browser).** The owner picked a **new design** in the
 > **Studio** direction on 2026-12-09. Short on purpose: simplest version,
 > two builders at a time, each runs only its own tests, the full suite once
 > at the end (owner's rules).

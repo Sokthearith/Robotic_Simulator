@@ -1,6 +1,6 @@
 /**
  * Phase 7 (area E): hardware setup v2 in the robot editor
- * (`/editor.html#hardware`).
+ * (`/#/hardware/setup`, Phase 8).
  *
  * 1. Architecture → motor → driver: impossible motors are greyed out with
  *    the reason; the driver card shows its limits and source; the supply is
@@ -25,7 +25,7 @@ async function axe(page: Page): Promise<void> {
 }
 
 async function openSetup(page: Page): Promise<void> {
-  await page.goto('/editor.html#hardware');
+  await page.goto('/#/hardware/setup');
   await expect(page.locator('#hws-robot option')).not.toHaveCount(0, { timeout: 20_000 });
   await page.locator('#hws-robot').selectOption('two_link_arm');
   await expect(page.locator('#hws-j-shoulder-card')).toBeVisible();
