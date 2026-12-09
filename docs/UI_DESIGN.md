@@ -370,9 +370,9 @@ and unit-tested (`tests/unit/areaG.test.ts`). The bench tests on real motors
 
 | Width | What changes |
 |---|---|
-| ≥ 1536 px | The app name and the word *Advanced* show in the top bar. |
+| ≥ 1536 px | The app name shows in the top bar. |
 | 1440 px | Everything fits: robot picker 13 rem, device button 14 rem, panel 360 px. |
-| 1280 px | The words *Robot* and *Calibrate* hide (the controls keep their names), the picker and device button narrow to 10 rem, the panel is 320 px. Hardware mode with Enable, Calibrate and STOP fits without a horizontal scroll (checked in `shell.spec.ts`). |
+| 1280 px | The word *Advanced* still shows next to its icon (from 1280 px up). The words *Robot* and *Calibrate* hide (the controls keep their names), the picker and device button narrow to 10 rem, the panel is 320 px. Hardware mode with Enable, Calibrate and STOP fits without a horizontal scroll (checked in `shell.spec.ts`). |
 | < 1024 px | The context panel becomes a drawer over the view, closed at start. |
 | < 768 px | View and joint sliders only (teaching on tablets); not built yet. |
 

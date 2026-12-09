@@ -1,4 +1,6 @@
-/* ---- responsive top bar (UI_DESIGN.md §8): 1536+, 1440, 1280 ---------------- */
+/* ---- responsive top bar (UI_DESIGN.md §8): 1536+, 1440, 1280 ----------------
+   The app name shows from 1536 px (at 1440 px hardware mode needs the room);
+   the word Advanced from 1280 px. */
 
 @media (min-width: 1536px) {
   .tb-brand {
@@ -13,6 +15,8 @@
     overflow: visible;
     clip-path: none;
   }
+}
+@media (min-width: 1280px) {
   .tb-xwide {
     display: inline;
   }
